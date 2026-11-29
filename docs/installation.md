@@ -96,13 +96,8 @@ make build      # needs Go 1.26.11+ and Node.js 22
 
 ## Upgrading
 
-Database migrations run on start and are idempotent (`TestMigrationsIdempotent`). Back up the data volume first
-([disaster-recovery.md](disaster-recovery.md)), then pull and restart:
-
-```bash
-git pull
-docker compose up -d --build
-```
+Back up the data volume, then pull and rebuild; migrations run on start. See [upgrading.md](upgrading.md) for the
+binary path, what has been tested and version-specific notes.
 
 ## Forgotten password
 

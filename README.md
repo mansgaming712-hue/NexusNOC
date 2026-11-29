@@ -184,12 +184,13 @@ The full list is in [docs/limitations.md](docs/limitations.md). The most importa
 
 ## Roadmap
 
-Next up: browser end-to-end tests and recorded demos, SNMP polling, remote probe agents, then flow analytics. See
-[ROADMAP.md](ROADMAP.md).
+Next up (0.2): browser end-to-end tests and real UI screenshots, a Grafana dashboard, Kubernetes manifests, and public
+status pages. Then SNMP polling, remote probe agents and discovery (0.3). [ROADMAP.md](ROADMAP.md) explains the order.
 
 ## Contributing
 
 Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); `make check` runs what CI runs.
+[docs/good-first-issues.md](docs/good-first-issues.md) lists small tasks to start with.
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Questions go to [SUPPORT.md](SUPPORT.md).
 
 ## Security reporting

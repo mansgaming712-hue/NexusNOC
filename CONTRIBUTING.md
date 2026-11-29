@@ -30,12 +30,14 @@ For UI work, run the Go server with `make demo` and the Vite dev server with `cd
 ## What CI runs
 
 - `gofmt`, `go vet`, `go test -race ./...`, `govulncheck`
-- `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm audit --omit=dev`
+- `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, `npm audit --omit=dev`, and a WCAG contrast check of the
+  colour tokens (`python3 tools/contrast/check.py`)
 - `scripts/secret-scan.sh`
 - A container build and a Compose smoke test that waits for the demo to report healthy
 - CodeQL for Go and TypeScript
 
-Please run `make check` and `scripts/secret-scan.sh` before you open a pull request.
+Please run `make check` and `scripts/secret-scan.sh` before you open a pull request. Looking for something to do?
+See [docs/good-first-issues.md](docs/good-first-issues.md).
 
 ## Code style
 
