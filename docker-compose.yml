@@ -23,6 +23,11 @@ services:
     image: nexusnoc:local
     ports:
       - "127.0.0.1:8080:8080"
+    # Settings from an untracked .env next to this file (see .env.example) reach
+    # the container; the file is optional.
+    env_file:
+      - path: .env
+        required: false
     environment:
       NEXUSNOC_PUBLIC_URL: ${NEXUSNOC_PUBLIC_URL:-http://localhost:8080}
       # Optional: set a key you manage. Otherwise one is generated into the volume.

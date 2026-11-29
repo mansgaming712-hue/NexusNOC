@@ -51,9 +51,18 @@ MTR targets must then fall inside both the server-wide policy and the tenant's l
 never widen it. Tenant admins can't change their own scope. Running checks restart with the new scope, and a check
 whose target is now outside it fails with a policy error instead of probing. An empty list removes the limit.
 
+API tokens can't carry `tenants:manage`, so this needs a super admin's session: sign in, take the CSRF token from the
+reply, and send it with the change. If two-factor sign-in is on, `POST /api/v1/auth/mfa` with the code comes between
+the two steps.
+
 ```bash
-curl -X PUT -H "Authorization: Bearer $NEXUSNOC_TOKEN" -H 'Content-Type: application/json' \
-  https://noc.example.com/api/v1/tenants/2/targets -d '{"allow": ["10.20.0.0/16", "198.51.100.0/24"]}'
+B=https://noc.example.com
+CSRF=$(curl -s -c cookies.txt -H "Origin: $B" -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"your-password"}' $B/api/v1/auth/login \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf"])')
+curl -X PUT -b cookies.txt -H "Origin: $B" -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
+  $B/api/v1/tenants/2/targets -d '{"allow": ["10.20.0.0/16", "198.51.100.0/24"]}'
+rm cookies.txt
 ```
 
 The change is recorded in the audit log as `tenant.targets`. Notification webhooks follow the server-wide policy only.
@@ -68,4 +77,6 @@ NEXUSNOC_ALLOW_CIDRS=10.0.0.0/8,192.168.0.0/16,203.0.113.0/24
 NEXUSNOC_ASN_LOOKUP=false
 ```
 
-Keep `.env` out of version control. The repository's `.gitignore` and `.dockerignore` already exclude it.
+With Docker Compose, copy [`.env.example`](../.env.example) to `.env` next to `docker-compose.yml`; Compose passes it to
+the `nexusnoc` service (the demo service ignores it). Keep `.env` out of version control. The repository's `.gitignore`
+and `.dockerignore` already exclude it.
