@@ -1,0 +1,29 @@
+# Build output
+/bin/
+/dist/
+/nexusnoc
+web/dist/*
+!web/dist/.gitkeep
+web/node_modules/
+web/.vite/
+coverage.out
+*.test
+
+# Local data and secrets: never commit
+/data/
+*.db
+*.db-wal
+*.db-shm
+secret.key
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,631 @@
+// Package api serves the NexusNOC REST API (/api/v1), the live event stream,
+// health and metrics endpoints, and the embedded web UI.
+//
+// Every handler resolves the caller (session cookie or API token), checks the
+// required permission server side, and scopes every query to the caller's
+// tenant. Cookie-authenticated writes need the session's CSRF token.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
+	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+)
+
+// Server wires the API to the rest of the system.
+type Server struct {
+	Cfg    *config.Config
+	Store  *store.Store
+	Box    *secret.Box
+	Policy *policy.Policy
+	Hub    *hub.Hub
+	Sched  *monitor.Scheduler
+	MTR    *monitor.MTRRunner
+	Alerts *alert.Engine
+	Queue  *alert.Queue
+	Log    *slog.Logger
+	Static fs.FS // built web UI; nil serves a placeholder
+	// PolicyFor picks the destination policy per tenant (nil = Policy).
+	PolicyFor func(tenantID int64) *policy.Policy
+	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
+	RawSocket bool
+
+	started  time.Time
+	trusted  []netip.Prefix
+	loginIP  *limiter
+	apiRate  *limiter
+	mfaTries sync.Map // session hash -> *int
+}
+
+// Session lifetimes.
+const (
+	SessionIdle     = 12 * time.Hour
+	SessionAbsolute = 7 * 24 * time.Hour
+	CookieName      = "nexusnoc_session"
+	MaxBody         = 1 << 20
+	LockAfter       = 5
+	LockFor         = 15 * time.Minute
+)
+
+// New builds a server.
+func New(s *Server) *Server {
+	s.started = time.Now()
+	for _, p := range s.Cfg.TrustedProxies {
+		if pr, err := netip.ParsePrefix(p); err == nil {
+			s.trusted = append(s.trusted, pr)
+		} else if a, err := netip.ParseAddr(p); err == nil {
+			s.trusted = append(s.trusted, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+	s.loginIP = newLimiter(10, 5*time.Minute)
+	s.apiRate = newLimiter(1200, time.Minute)
+	return s
+}
+
+type ctxKey int
+
+const principalKey ctxKey = 1
+
+// principal is the authenticated caller.
+type principal struct {
+	User     *store.User
+	TenantID int64
+	Session  *store.Session
+	Token    *store.APIToken
+}
+
+func (p *principal) actor() string {
+	if p.Token != nil {
+		return p.User.Email + " (token " + p.Token.Prefix + ")"
+	}
+	return p.User.Email
+}
+
+func (p *principal) can(perm auth.Permission) bool {
+	if p.User == nil || !auth.RoleHas(p.User.Role, perm) {
+		return false
+	}
+	if p.Token != nil {
+		for _, s := range p.Token.Scopes {
+			if s == string(perm) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func getP(r *http.Request) *principal { p, _ := r.Context().Value(principalKey).(*principal); return p }
+
+func (s *Server) policy(tenantID int64) *policy.Policy {
+	if s.PolicyFor != nil {
+		return s.PolicyFor(tenantID)
+	}
+	return s.Policy
+}
+
+// ---------- responses ----------
+
+type apiError struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(true)
+	_ = enc.Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, apiError{Error: msg, Code: code})
+}
+
+func bad(w http.ResponseWriter, msg string) { fail(w, http.StatusBadRequest, "invalid_request", msg) }
+
+func notFound(w http.ResponseWriter) { fail(w, http.StatusNotFound, "not_found", "not found") }
+
+func internal(w http.ResponseWriter, s *Server, err error) {
+	if s.Log != nil {
+		s.Log.Error("internal error", "err", err)
+	}
+	fail(w, http.StatusInternalServerError, "internal", "internal error")
+}
+
+func storeErr(w http.ResponseWriter, s *Server, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		notFound(w)
+		return
+	}
+	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint") {
+		fail(w, http.StatusConflict, "conflict", "already exists")
+		return
+	}
+	internal(w, s, err)
+}
+
+// decode reads a JSON body strictly: size-limited, unknown fields refused.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "application/json") {
+		fail(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json")
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			fail(w, http.StatusRequestEntityTooLarge, "too_large", "request body too large")
+			return false
+		}
+		bad(w, "invalid JSON: "+trimErr(err))
+		return false
+	}
+	if dec.More() {
+		bad(w, "invalid JSON: trailing data")
+		return false
+	}
+	return true
+}
+
+func trimErr(err error) string {
+	s := err.Error()
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
+}
+
+func pathID(r *http.Request, name string) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	return id, err == nil && id > 0
+}
+
+func queryInt(r *http.Request, k string, def, lo, hi int64) int64 {
+	v, err := strconv.ParseInt(r.URL.Query().Get(k), 10, 64)
+	if err != nil {
+		return def
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// ---------- client IP and rate limiting ----------
+
+func (s *Server) clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	if !s.isTrusted(a) {
+		return a.String()
+	}
+	// Walk X-Forwarded-For from the right, skipping trusted proxies.
+	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		c, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		if err != nil {
+			break
+		}
+		if !s.isTrusted(c) {
+			return c.String()
+		}
+	}
+	return a.String()
+}
+
+func (s *Server) isTrusted(a netip.Addr) bool {
+	a = a.Unmap()
+	for _, p := range s.trusted {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+type limiter struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	hits   map[string][]time.Time
+	last   time.Time
+}
+
+func newLimiter(max int, window time.Duration) *limiter {
+	return &limiter{max: max, window: window, hits: map[string][]time.Time{}}
+}
+
+// allow records a hit for key and reports whether it is within the limit.
+func (l *limiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if now.Sub(l.last) > l.window { // periodic cleanup bounds memory
+		for k, v := range l.hits {
+			if len(v) == 0 || now.Sub(v[len(v)-1]) > l.window {
+				delete(l.hits, k)
+			}
+		}
+		l.last = now
+	}
+	h := l.hits[key]
+	cut := 0
+	for cut < len(h) && now.Sub(h[cut]) > l.window {
+		cut++
+	}
+	h = h[cut:]
+	if len(h) >= l.max {
+		l.hits[key] = h
+		return false
+	}
+	l.hits[key] = append(h, now)
+	return true
+}
+
+// ---------- middleware ----------
+
+func (s *Server) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		if s.Cfg.CookieSecure {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				if s.Log != nil {
+					s.Log.Error("panic", "value", fmt.Sprint(v), "stack", string(debug.Stack()))
+				}
+				fail(w, http.StatusInternalServerError, "internal", "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) rateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiRate.allow(s.clientIP(r)) {
+			w.Header().Set("Retry-After", "60")
+			fail(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHeader(c) }
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (s *Server) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, code: 200}
+		next.ServeHTTP(sw, r)
+		if s.Log != nil && (sw.code >= 400 || r.Method != http.MethodGet) && r.URL.Path != "/api/v1/events" {
+			// Query strings are not logged: they could carry identifiers users consider private.
+			s.Log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
+		}
+	})
+}
+
+// sameOrigin checks Origin/Referer on cookie-authenticated writes, in
+// addition to the CSRF token.
+func (s *Server) sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		o = r.Header.Get("Referer")
+	}
+	if o == "" {
+		return true // non-browser client; the CSRF token still applies
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	if s.Cfg.PublicURL != "" {
+		pu, _ := url.Parse(s.Cfg.PublicURL)
+		if pu != nil && strings.EqualFold(pu.Host, u.Host) && pu.Scheme == u.Scheme {
+			return true
+		}
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
+
+func unsafeMethod(m string) bool {
+	return m != http.MethodGet && m != http.MethodHead && m != http.MethodOptions
+}
+
+// authenticate resolves the caller from a bearer token or session cookie.
+func (s *Server) authenticate(r *http.Request) (*principal, string) {
+	ctx := r.Context()
+	if h := r.Header.Get("Authorization"); h != "" {
+		tok, ok := strings.CutPrefix(h, "Bearer ")
+		if !ok || !strings.HasPrefix(tok, "nxn_") {
+			return nil, "invalid authorization header"
+		}
+		t, err := s.Store.TokenByHash(ctx, auth.HashToken(tok))
+		if err != nil || t.Revoked || (t.ExpiresAt > 0 && t.ExpiresAt < store.Now()) {
+			return nil, "invalid or expired token"
+		}
+		u, err := s.Store.TenantUser(ctx, t.TenantID, t.UserID)
+		if err != nil || u.Disabled {
+			return nil, "invalid or expired token"
+		}
+		_ = s.Store.TouchToken(ctx, t.ID)
+		return &principal{User: u, TenantID: t.TenantID, Token: t}, ""
+	}
+	c, err := r.Cookie(CookieName)
+	if err != nil || c.Value == "" {
+		return nil, "authentication required"
+	}
+	sess, err := s.Store.GetSession(ctx, auth.HashToken(c.Value))
+	now := store.Now()
+	if err != nil || sess.ExpiresAt < now || now-sess.CreatedAt > SessionAbsolute.Milliseconds() {
+		return nil, "session expired"
+	}
+	u, err := s.Store.UserByID(ctx, sess.UserID)
+	if err != nil || u.Disabled {
+		return nil, "session expired"
+	}
+	if now-sess.LastSeen > 60_000 {
+		_ = s.Store.TouchSession(ctx, sess.IDHash, now, min(now+SessionIdle.Milliseconds(), sess.CreatedAt+SessionAbsolute.Milliseconds()))
+	}
+	tenant := u.TenantID
+	if u.Role == store.RoleSuperAdmin {
+		if v := r.Header.Get("X-NexusNOC-Tenant"); v != "" {
+			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
+				if _, err := s.Store.GetTenant(ctx, id); err == nil {
+					tenant = id
+				}
+			}
+		}
+	}
+	return &principal{User: u, TenantID: tenant, Session: sess}, ""
+}
+
+// guard wraps a handler with authentication, MFA, CSRF and permission checks.
+func (s *Server) guard(perm auth.Permission, h http.HandlerFunc) http.HandlerFunc {
+	return s.guardOpt(perm, false, h)
+}
+
+func (s *Server) guardOpt(perm auth.Permission, allowPendingMFA bool, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, why := s.authenticate(r)
+		if p == nil {
+			fail(w, http.StatusUnauthorized, "unauthenticated", why)
+			return
+		}
+		if p.Session != nil {
+			if !p.Session.MFAOK && !allowPendingMFA {
+				fail(w, http.StatusUnauthorized, "mfa_required", "multi-factor verification required")
+				return
+			}
+			if unsafeMethod(r.Method) {
+				if !auth.EqualHash(r.Header.Get("X-CSRF-Token"), p.Session.CSRF) || !s.sameOrigin(r) {
+					fail(w, http.StatusForbidden, "csrf", "missing or invalid CSRF token")
+					return
+				}
+			}
+		}
+		if perm != "" && !p.can(perm) {
+			fail(w, http.StatusForbidden, "forbidden", "you do not have permission for this action")
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+	}
+}
+
+func (s *Server) audit(r *http.Request, action, target, outcome string) {
+	p := getP(r)
+	e := store.AuditEntry{Action: action, Target: target, IP: s.clientIP(r), Outcome: outcome}
+	if p != nil {
+		e.TenantID, e.UserID, e.Actor = p.TenantID, p.User.ID, p.actor()
+	}
+	_ = s.Store.Audit(context.WithoutCancel(r.Context()), e)
+}
+
+// ---------- routing ----------
+
+// Handler returns the full HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	s.routes(mux)
+	var h http.Handler = mux
+	h = s.rateLimit(h)
+	h = s.accessLog(h)
+	h = s.recoverer(h)
+	h = s.headers(h)
+	return h
+}
+
+// route is one API endpoint. auth: "public" (no login), "" (login needed).
+type route struct {
+	Method, Path string
+	Perm         auth.Permission
+	PendingMFA   bool // reachable before the second factor is verified
+	H            http.HandlerFunc
+	Auth         string
+}
+
+func (s *Server) table() []route {
+	return []route{
+		{"GET", "/healthz", "", false, s.healthz, "public"},
+		{"GET", "/readyz", "", false, s.readyz, "public"},
+		{"GET", "/metrics", "", false, s.metrics, "public"},
+		{"GET", "/api/v1/openapi.json", "", false, s.openapi, "public"},
+		{"GET", "/api/v1/setup", "", false, s.setupStatus, "public"},
+		{"POST", "/api/v1/setup", "", false, s.setup, "public"},
+		{"POST", "/api/v1/auth/login", "", false, s.login, "public"},
+		{"POST", "/api/v1/auth/mfa", "", true, s.mfaVerify, ""},
+		{"POST", "/api/v1/auth/logout", "", true, s.logout, ""},
+		{"GET", "/api/v1/auth/me", "", true, s.me, ""},
+		{"POST", "/api/v1/auth/password", "", false, s.changePassword, ""},
+		{"POST", "/api/v1/auth/mfa/setup", "", false, s.mfaSetup, ""},
+		{"POST", "/api/v1/auth/mfa/enable", "", false, s.mfaEnable, ""},
+		{"POST", "/api/v1/auth/mfa/disable", "", false, s.mfaDisable, ""},
+		{"GET", "/api/v1/auth/sessions", "", false, s.listSessions, ""},
+		{"DELETE", "/api/v1/auth/sessions", "", false, s.revokeOtherSessions, ""},
+		{"GET", "/api/v1/overview", auth.PermRead, false, s.overview, ""},
+		{"GET", "/api/v1/events", auth.PermRead, false, s.events, ""},
+		{"GET", "/api/v1/system", auth.PermRead, false, s.system, ""},
+		{"GET", "/api/v1/sites", auth.PermRead, false, s.listSites, ""},
+		{"POST", "/api/v1/sites", auth.PermMonitorsWrite, false, s.createSite, ""},
+		{"DELETE", "/api/v1/sites/{id}", auth.PermMonitorsWrite, false, s.deleteSite, ""},
+		{"GET", "/api/v1/monitors", auth.PermRead, false, s.listMonitors, ""},
+		{"POST", "/api/v1/monitors", auth.PermMonitorsWrite, false, s.createMonitor, ""},
+		{"POST", "/api/v1/monitors/test", auth.PermMonitorsWrite, false, s.testMonitorSpec, ""},
+		{"GET", "/api/v1/monitors/{id}", auth.PermRead, false, s.getMonitor, ""},
+		{"PUT", "/api/v1/monitors/{id}", auth.PermMonitorsWrite, false, s.updateMonitor, ""},
+		{"DELETE", "/api/v1/monitors/{id}", auth.PermMonitorsWrite, false, s.deleteMonitor, ""},
+		{"GET", "/api/v1/monitors/{id}/samples", auth.PermRead, false, s.monitorSamples, ""},
+		{"GET", "/api/v1/monitors/{id}/rollups", auth.PermRead, false, s.monitorRollups, ""},
+		{"GET", "/api/v1/monitors/{id}/sla", auth.PermRead, false, s.monitorSLA, ""},
+		{"GET", "/api/v1/mtr", auth.PermRead, false, s.listMTR, ""},
+		{"POST", "/api/v1/mtr", auth.PermMonitorsWrite, false, s.createMTR, ""},
+		{"GET", "/api/v1/mtr/{id}", auth.PermRead, false, s.getMTR, ""},
+		{"DELETE", "/api/v1/mtr/{id}", auth.PermMonitorsWrite, false, s.deleteMTR, ""},
+		{"GET", "/api/v1/mtr/{id}/history", auth.PermRead, false, s.mtrHistory, ""},
+		{"GET", "/api/v1/mtr/{id}/changes", auth.PermRead, false, s.mtrChanges, ""},
+		{"GET", "/api/v1/incidents", auth.PermRead, false, s.listIncidents, ""},
+		{"GET", "/api/v1/incidents/{id}", auth.PermRead, false, s.getIncident, ""},
+		{"POST", "/api/v1/incidents/{id}/ack", auth.PermIncidentsWrite, false, s.ackIncident, ""},
+		{"POST", "/api/v1/incidents/{id}/assign", auth.PermIncidentsWrite, false, s.assignIncident, ""},
+		{"POST", "/api/v1/incidents/{id}/note", auth.PermIncidentsWrite, false, s.noteIncident, ""},
+		{"POST", "/api/v1/incidents/{id}/resolve", auth.PermIncidentsWrite, false, s.resolveIncident, ""},
+		{"GET", "/api/v1/rules", auth.PermRead, false, s.listRules, ""},
+		{"POST", "/api/v1/rules", auth.PermAlertsWrite, false, s.createRule, ""},
+		{"PUT", "/api/v1/rules/{id}", auth.PermAlertsWrite, false, s.updateRule, ""},
+		{"DELETE", "/api/v1/rules/{id}", auth.PermAlertsWrite, false, s.deleteRule, ""},
+		{"GET", "/api/v1/channels", auth.PermRead, false, s.listChannels, ""},
+		{"POST", "/api/v1/channels", auth.PermAlertsWrite, false, s.createChannel, ""},
+		{"PUT", "/api/v1/channels/{id}", auth.PermAlertsWrite, false, s.updateChannel, ""},
+		{"DELETE", "/api/v1/channels/{id}", auth.PermAlertsWrite, false, s.deleteChannel, ""},
+		{"POST", "/api/v1/channels/{id}/test", auth.PermAlertsWrite, false, s.testChannel, ""},
+		{"GET", "/api/v1/deliveries", auth.PermRead, false, s.listDeliveries, ""},
+		{"GET", "/api/v1/maintenance", auth.PermRead, false, s.listMaintenance, ""},
+		{"POST", "/api/v1/maintenance", auth.PermAlertsWrite, false, s.createMaintenance, ""},
+		{"DELETE", "/api/v1/maintenance/{id}", auth.PermAlertsWrite, false, s.deleteMaintenance, ""},
+		{"GET", "/api/v1/users", auth.PermUsersManage, false, s.listUsers, ""},
+		{"POST", "/api/v1/users", auth.PermUsersManage, false, s.createUser, ""},
+		{"PUT", "/api/v1/users/{id}", auth.PermUsersManage, false, s.updateUser, ""},
+		{"GET", "/api/v1/roles", auth.PermRead, false, s.roles, ""},
+		{"GET", "/api/v1/tokens", auth.PermTokensManage, false, s.listTokens, ""},
+		{"POST", "/api/v1/tokens", auth.PermTokensManage, false, s.createToken, ""},
+		{"DELETE", "/api/v1/tokens/{id}", auth.PermTokensManage, false, s.revokeToken, ""},
+		{"GET", "/api/v1/audit", auth.PermAuditRead, false, s.listAudit, ""},
+		{"GET", "/api/v1/tenants", auth.PermTenantsManage, false, s.listTenants, ""},
+		{"POST", "/api/v1/tenants", auth.PermTenantsManage, false, s.createTenant, ""},
+		{"GET", "/api/v1/reports/sla", auth.PermRead, false, s.slaReport, ""},
+		{"GET", "/api/v1/reports/isp", auth.PermRead, false, s.ispReport, ""},
+	}
+}
+
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]string{"status": "ok"})
+}
+
+func (s *Server) routes(mux *http.ServeMux) {
+	for _, rt := range s.table() {
+		h := rt.H
+		if rt.Auth != "public" {
+			h = s.guardOpt(rt.Perm, rt.PendingMFA, rt.H)
+		}
+		mux.HandleFunc(rt.Method+" "+rt.Path, h)
+	}
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { notFound(w) })
+	mux.HandleFunc("/", s.static)
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		fail(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	if s.Static == nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "NexusNOC API is running. The web UI was not built into this binary (run `make web`).\n")
+		return
+	}
+	p := strings.TrimPrefix(r.URL.Path, "/")
+	if p == "" {
+		p = "index.html"
+	}
+	if f, err := s.Static.Open(p); err == nil {
+		st, _ := f.Stat()
+		f.Close()
+		if st != nil && !st.IsDir() {
+			if strings.HasPrefix(p, "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			http.ServeFileFS(w, r, s.Static, p)
+			return
+		}
+	}
+	// SPA fallback for client-side routes.
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFileFS(w, r, s.Static, "index.html")
+}

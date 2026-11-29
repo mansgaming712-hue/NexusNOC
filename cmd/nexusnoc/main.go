@@ -1,0 +1,293 @@
+// Command nexusnoc runs the NexusNOC network observability server.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
+	"github.com/mansgaming712-hue/nexusnoc/internal/api"
+	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/nexusnoc/internal/demo"
+	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
+	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
+	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
+	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/version"
+	"github.com/mansgaming712-hue/nexusnoc/web"
+)
+
+func main() {
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve()
+	case "version", "--version", "-v":
+		fmt.Printf("nexusnoc %s (%s, %s)\n", version.Version, version.Commit, version.Date)
+	case "healthcheck":
+		err = healthcheck()
+	case "migrate":
+		err = migrate()
+	case "reset-password":
+		err = resetPassword(os.Args[2:])
+	case "help", "-h", "--help":
+		usage()
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "nexusnoc:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Println(`Usage: nexusnoc [command]
+
+Commands:
+  serve            run the server (default)
+  migrate          apply database migrations and exit
+  reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NEXUSNOC_NEW_PASSWORD)
+  healthcheck      exit 0 if the local server answers /healthz (for container health checks)
+  version          print the version
+
+Configuration is read from NEXUSNOC_* environment variables; see docs/CONFIGURATION.md.`)
+}
+
+func logger(level string) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: l}))
+}
+
+func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return nil, err
+	}
+	return store.Open(ctx, filepath.Join(cfg.DataDir, "nexusnoc.db"))
+}
+
+func migrate() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	st, err := openStore(context.Background(), cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	v, _ := st.SchemaVersion(context.Background())
+	fmt.Println("schema version", v)
+	return nil
+}
+
+func resetPassword(args []string) error {
+	fs := flag.NewFlagSet("reset-password", flag.ContinueOnError)
+	email := fs.String("email", "", "user email")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	pw := os.Getenv("NEXUSNOC_NEW_PASSWORD")
+	if *email == "" || pw == "" {
+		return errors.New("need -email and NEXUSNOC_NEW_PASSWORD")
+	}
+	if err := auth.PasswordPolicy(pw, *email); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	u, err := st.UserByEmail(ctx, *email)
+	if err != nil {
+		return errors.New("user not found")
+	}
+	h, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	if err := st.SetPassword(ctx, u.ID, h); err != nil {
+		return err
+	}
+	_ = st.DeleteUserSessions(ctx, u.ID, "")
+	_ = st.Audit(ctx, store.AuditEntry{TenantID: u.TenantID, UserID: u.ID, Actor: "cli", Action: "auth.password_reset", Target: "user:" + strconv.FormatInt(u.ID, 10)})
+	fmt.Println("password updated; existing sessions were signed out")
+	return nil
+}
+
+func healthcheck() error {
+	addr := os.Getenv("NEXUSNOC_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	host := "127.0.0.1"
+	_, port, err := splitPort(addr)
+	if err != nil {
+		return err
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get("http://" + host + ":" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func splitPort(addr string) (string, string, error) {
+	for i := len(addr) - 1; i >= 0; i-- {
+		if addr[i] == ':' {
+			return addr[:i], addr[i+1:], nil
+		}
+	}
+	return "", "", errors.New("NEXUSNOC_ADDR needs a port")
+}
+
+func canRawICMP() bool {
+	t, err := mtr.NewICMPTracer(false)
+	if err != nil {
+		return false
+	}
+	_ = t.Close()
+	return true
+}
+
+func serve() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log := logger(cfg.LogLevel)
+	generated, err := cfg.EnsureSecret()
+	if err != nil {
+		return err
+	}
+	if generated {
+		log.Warn("no NEXUSNOC_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := openStore(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	pol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: cfg.AllowLoopback, AllowLinkLocal: cfg.AllowLinkLocal})
+	if err != nil {
+		return err
+	}
+	policyFor := func(int64) *policy.Policy { return pol }
+	if cfg.Demo {
+		lab := &demo.Lab{Log: log}
+		if err := lab.Start(ctx); err != nil {
+			return err
+		}
+		defer lab.Close()
+		pw, err := demo.Seed(ctx, st, os.Getenv("NEXUSNOC_DEMO_PASSWORD"), true)
+		if err != nil {
+			return err
+		}
+		if pw != "" && os.Getenv("NEXUSNOC_DEMO_PASSWORD") == "" {
+			log.Warn("DEMO MODE: demo tenant created", "email", demo.DemoEmail, "password", pw)
+		} else {
+			log.Warn("DEMO MODE: demo tenant active", "email", demo.DemoEmail)
+		}
+		demoUser, err := st.UserByEmail(ctx, demo.DemoEmail)
+		if err != nil {
+			return err
+		}
+		// Only the demo tenant may probe the loopback lab.
+		demoPol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: true, AllowLinkLocal: cfg.AllowLinkLocal})
+		if err != nil {
+			return err
+		}
+		demoTenant := demoUser.TenantID
+		policyFor = func(t int64) *policy.Policy {
+			if t == demoTenant {
+				return demoPol
+			}
+			return pol
+		}
+	}
+
+	h := hub.New()
+	notifyPol := pol
+	sender := &notify.Sender{Policy: notifyPol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
+	queue := alert.NewQueue(ctx, st, box, sender, 4)
+	engine := alert.New(st, queue, h)
+	engine.Demo = cfg.Demo
+	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
+	sched.PolicyFor = policyFor
+	sched.RawRetention, sched.AggRetention = cfg.RawRetention, cfg.AggRetention
+	runner := monitor.NewMTRRunner(st, pol, h, enrich.New(cfg.ASNLookup))
+	runner.PolicyFor = policyFor
+	raw := canRawICMP()
+	if !raw {
+		log.Warn(monitor.PermissionHint + "; MTR targets will show an error until it is granted")
+	}
+
+	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Hub: h, Sched: sched, MTR: runner,
+		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
+	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+
+	done := make(chan struct{}, 2)
+	go func() { sched.Run(ctx); done <- struct{}{} }()
+	go func() { runner.Run(ctx); done <- struct{}{} }()
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("NexusNOC listening", "addr", cfg.Addr, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+	select {
+	case err := <-errc:
+		stop()
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(sctx)
+	<-done
+	<-done
+	queue.Wait()
+	return nil
+}

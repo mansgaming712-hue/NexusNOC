@@ -1,0 +1,108 @@
+package notify
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+)
+
+func sender(t *testing.T) *Sender {
+	p, _ := policy.New(policy.Config{AllowLoopback: true})
+	return &Sender{Policy: p, Timeout: 2 * time.Second}
+}
+
+func TestWebhookSigned(t *testing.T) {
+	var got []byte
+	var sig, ts string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, _ = io.ReadAll(r.Body)
+		sig, ts = r.Header.Get("X-NexusNOC-Signature"), r.Header.Get("X-NexusNOC-Timestamp")
+	}))
+	defer srv.Close()
+	s := sender(t)
+	m := Message{Event: "incident.opened", Title: "gw down", Severity: "critical", Incident: 4}
+	if err := s.Send(context.Background(), KindWebhook, Config{URL: srv.URL, Secret: "k"}, m); err != nil {
+		t.Fatal(err)
+	}
+	if sig != "sha256="+Sign("k", ts, got) {
+		t.Fatal("signature mismatch")
+	}
+	var back Message
+	if json.Unmarshal(got, &back) != nil || back.Incident != 4 {
+		t.Fatal(string(got))
+	}
+}
+
+func TestChatFormatsAndRetry(t *testing.T) {
+	var calls atomic.Int32
+	var last string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		last = r.URL.Path + " " + string(b)
+		if calls.Add(1) == 1 {
+			w.WriteHeader(502)
+		}
+	}))
+	defer srv.Close()
+	s := sender(t)
+	s.TelegramBase = srv.URL
+	n, err := s.Retry(context.Background(), KindTelegram, Config{BotToken: "123:abc", ChatID: "42"}, Message{Title: "x", Severity: "warning", Demo: true}, 3)
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	if !strings.Contains(last, "/bot123:abc/sendMessage") || !strings.Contains(last, "[DEMO DATA]") {
+		t.Fatal(last)
+	}
+	_ = s.Send(context.Background(), KindDiscord, Config{URL: srv.URL}, Message{Title: "@everyone hi"})
+	if !strings.Contains(last, `"allowed_mentions":{"parse":[]}`) {
+		t.Fatal("discord mentions not disabled: " + last)
+	}
+}
+
+func TestPolicyBlocksMetadataWebhook(t *testing.T) {
+	s := sender(t)
+	n, err := s.Retry(context.Background(), KindWebhook, Config{URL: "http://169.254.169.254/x"}, Message{}, 3)
+	if err == nil || n != 1 || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("metadata webhook: n=%d err=%v", n, err)
+	}
+}
+
+func TestNoRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://169.254.169.254/", 302)
+	}))
+	defer srv.Close()
+	if err := sender(t).Send(context.Background(), KindWebhook, Config{URL: srv.URL}, Message{}); err == nil {
+		t.Fatal("redirect followed")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	bad := []struct {
+		k string
+		c Config
+	}{
+		{KindSlack, Config{URL: "http://hooks.example/x"}},
+		{KindWebhook, Config{URL: "ftp://x"}},
+		{KindWebhook, Config{URL: "https://u:p@x/"}},
+		{KindTelegram, Config{BotToken: "a/b", ChatID: "1"}},
+		{KindEmail, Config{SMTPHost: "m", SMTPPort: 587, From: "a@b", To: "x@y\r\nBcc: z@q"}},
+		{"pager", Config{}},
+	}
+	for _, b := range bad {
+		if Validate(b.k, b.c) == nil {
+			t.Errorf("%s %+v accepted", b.k, b.c)
+		}
+	}
+	if Validate(KindEmail, Config{SMTPHost: "m", SMTPPort: 587, From: "a@b.c", To: "x@y.z,w@v.u"}) != nil {
+		t.Fatal("valid email refused")
+	}
+}

@@ -1,0 +1,136 @@
+package alert
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
+	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+)
+
+// ChannelAAD is the associated data a channel's sealed config is bound to.
+func ChannelAAD(id int64) string { return "channel:" + strconv.FormatInt(id, 10) }
+
+// QueueSize bounds pending notifications. When full, new ones are recorded as dropped.
+const QueueSize = 1000
+
+type job struct {
+	tenantID, channelID int64
+	incidentID          *int64
+	msg                 notify.Message
+}
+
+// Queue is the asynchronous notification dispatcher.
+type Queue struct {
+	Store    *store.Store
+	Box      *secret.Box
+	Sender   *notify.Sender
+	Attempts int
+
+	jobs    chan job
+	wg      sync.WaitGroup
+	Dropped atomic.Int64
+	Sent    atomic.Int64
+	Failed  atomic.Int64
+}
+
+// NewQueue starts workers that run until ctx is cancelled.
+func NewQueue(ctx context.Context, st *store.Store, box *secret.Box, s *notify.Sender, workers int) *Queue {
+	q := &Queue{Store: st, Box: box, Sender: s, Attempts: 3, jobs: make(chan job, QueueSize)}
+	for i := 0; i < workers; i++ {
+		q.wg.Add(1)
+		go q.worker(ctx)
+	}
+	return q
+}
+
+// Pending is the queue depth.
+func (q *Queue) Pending() int { return len(q.jobs) }
+
+// Dispatch enqueues one job per channel without blocking.
+func (q *Queue) Dispatch(tenantID int64, channelIDs []int64, incidentID *int64, m notify.Message) {
+	for _, c := range channelIDs {
+		select {
+		case q.jobs <- job{tenantID, c, incidentID, m}:
+		default:
+			q.Dropped.Add(1)
+			_ = q.Store.AddDelivery(context.Background(), store.Delivery{TenantID: tenantID, ChannelID: c, IncidentID: incidentID, Event: m.Event, Status: "dropped", Error: "notification queue full"})
+		}
+	}
+}
+
+// Wait blocks until workers exit (after ctx cancellation).
+func (q *Queue) Wait() { q.wg.Wait() }
+
+func (q *Queue) worker(ctx context.Context) {
+	defer q.wg.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case j := <-q.jobs:
+			q.deliver(ctx, j)
+		}
+	}
+}
+
+// Deliver sends synchronously (used by the API's "send test" button).
+func (q *Queue) Deliver(ctx context.Context, tenantID, channelID int64, m notify.Message) store.Delivery {
+	return q.deliver(ctx, job{tenantID: tenantID, channelID: channelID, msg: m})
+}
+
+func (q *Queue) deliver(ctx context.Context, j job) store.Delivery {
+	d := store.Delivery{TenantID: j.tenantID, ChannelID: j.channelID, IncidentID: j.incidentID, Event: j.msg.Event, TS: time.Now().UnixMilli()}
+	ch, err := q.Store.GetChannel(ctx, j.tenantID, j.channelID) // tenant-scoped: a rule cannot reach another tenant's channel
+	if err != nil {
+		d.Status, d.Error = "failed", "channel not found"
+	} else if !ch.Enabled {
+		d.Status, d.Error = "skipped", "channel disabled"
+	} else if cfg, err := q.config(ch); err != nil {
+		d.Status, d.Error = "failed", err.Error()
+	} else {
+		n, err := q.Sender.Retry(ctx, ch.Kind, cfg, j.msg, q.Attempts)
+		d.Attempts = n
+		if err != nil {
+			d.Status, d.Error = "failed", sanitize(err.Error(), cfg)
+		} else {
+			d.Status = "sent"
+		}
+	}
+	if d.Status == "sent" {
+		q.Sent.Add(1)
+	} else if d.Status == "failed" {
+		q.Failed.Add(1)
+	}
+	_ = q.Store.AddDelivery(context.Background(), d)
+	return d
+}
+
+func (q *Queue) config(ch *store.Channel) (notify.Config, error) {
+	var c notify.Config
+	raw, err := q.Box.Open(ch.ConfigEnc, ChannelAAD(ch.ID))
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal([]byte(raw), &c)
+	return c, err
+}
+
+// sanitize removes secrets from error text before it is stored or shown.
+func sanitize(s string, c notify.Config) string {
+	for _, secretVal := range []string{c.URL, c.Secret, c.BotToken, c.Password} {
+		if len(secretVal) >= 4 {
+			s = strings.ReplaceAll(s, secretVal, "[redacted]")
+		}
+	}
+	if len(s) > 300 {
+		s = s[:300]
+	}
+	return s
+}

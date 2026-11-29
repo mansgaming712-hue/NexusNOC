@@ -1,0 +1,179 @@
+// Package config reads NexusNOC's settings from environment variables.
+// Secrets come only from the environment or from files named by *_FILE
+// variables; they are never written to logs.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds runtime settings.
+type Config struct {
+	Addr           string
+	DataDir        string
+	PublicURL      string
+	CookieSecure   bool
+	SecretKey      string `json:"-"`
+	SecretKeyFile  string // where the generated key lives when none was given
+	Demo           bool
+	Workers        int
+	RawRetention   time.Duration
+	AggRetention   time.Duration
+	AllowLoopback  bool
+	AllowLinkLocal bool
+	Allow, Deny    []string
+	ASNLookup      bool
+	TrustedProxies []string
+	MetricsToken   string `json:"-"`
+	LogLevel       string
+	SMTPInsecure   bool
+}
+
+func env(k, def string) string {
+	if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return def
+}
+
+func envBool(k string, def bool) (bool, error) {
+	v := env(k, "")
+	if v == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return def, fmt.Errorf("%s must be true or false", k)
+	}
+	return b, nil
+}
+
+func envInt(k string, def, lo, hi int) (int, error) {
+	v := env(k, "")
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		return def, fmt.Errorf("%s must be an integer %d-%d", k, lo, hi)
+	}
+	return n, nil
+}
+
+func list(k string) []string {
+	var out []string
+	for _, s := range strings.Split(env(k, ""), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func secretFrom(k string) (string, error) {
+	if f := env(k+"_FILE", ""); f != "" {
+		b, err := os.ReadFile(f) // #nosec G304 -- operator-provided path
+		if err != nil {
+			return "", fmt.Errorf("%s_FILE: %w", k, err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return env(k, ""), nil
+}
+
+// Load reads the environment.
+func Load() (*Config, error) {
+	c := &Config{
+		Addr:      env("NEXUSNOC_ADDR", ":8080"),
+		DataDir:   env("NEXUSNOC_DATA_DIR", "./data"),
+		PublicURL: strings.TrimRight(env("NEXUSNOC_PUBLIC_URL", ""), "/"),
+		LogLevel:  env("NEXUSNOC_LOG_LEVEL", "info"),
+		Allow:     list("NEXUSNOC_ALLOW_CIDRS"),
+		Deny:      list("NEXUSNOC_DENY_CIDRS"),
+	}
+	var errs []error
+	var err error
+	add := func(e error) {
+		if e != nil {
+			errs = append(errs, e)
+		}
+	}
+	c.Demo, err = envBool("NEXUSNOC_DEMO", false)
+	add(err)
+	c.AllowLoopback, err = envBool("NEXUSNOC_ALLOW_LOOPBACK", false)
+	add(err)
+	c.AllowLinkLocal, err = envBool("NEXUSNOC_ALLOW_LINK_LOCAL", false)
+	add(err)
+	c.ASNLookup, err = envBool("NEXUSNOC_ASN_LOOKUP", true)
+	add(err)
+	c.SMTPInsecure, err = envBool("NEXUSNOC_SMTP_ALLOW_PLAINTEXT", false)
+	add(err)
+	c.Workers, err = envInt("NEXUSNOC_WORKERS", 128, 1, 4096)
+	add(err)
+	raw, err := envInt("NEXUSNOC_RETENTION_RAW_DAYS", 7, 1, 365)
+	add(err)
+	agg, err := envInt("NEXUSNOC_RETENTION_AGG_DAYS", 90, 1, 3650)
+	add(err)
+	c.RawRetention, c.AggRetention = time.Duration(raw)*24*time.Hour, time.Duration(agg)*24*time.Hour
+	if agg < raw {
+		add(errors.New("NEXUSNOC_RETENTION_AGG_DAYS must be >= NEXUSNOC_RETENTION_RAW_DAYS"))
+	}
+	c.TrustedProxies = list("NEXUSNOC_TRUSTED_PROXIES")
+	c.MetricsToken, err = secretFrom("NEXUSNOC_METRICS_TOKEN")
+	add(err)
+	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")
+	add(err)
+	secure := strings.HasPrefix(c.PublicURL, "https://")
+	if c.PublicURL != "" {
+		u, err := url.Parse(c.PublicURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			add(errors.New("NEXUSNOC_PUBLIC_URL must be an http(s) URL"))
+		}
+	}
+	c.CookieSecure, err = envBool("NEXUSNOC_COOKIE_SECURE", secure)
+	add(err)
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return c, nil
+}
+
+// EnsureSecret makes sure a secret key exists. If none was configured it
+// generates one into DataDir/secret.key (mode 0600) and reuses it on restart.
+func (c *Config) EnsureSecret() (generated bool, err error) {
+	if c.SecretKey != "" {
+		if len(c.SecretKey) < 32 {
+			return false, errors.New("NEXUSNOC_SECRET_KEY must be at least 32 characters")
+		}
+		return false, nil
+	}
+	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
+		return false, err
+	}
+	c.SecretKeyFile = filepath.Join(c.DataDir, "secret.key")
+	if b, err := os.ReadFile(c.SecretKeyFile); err == nil {
+		c.SecretKey = strings.TrimSpace(string(b))
+		if len(c.SecretKey) < 32 {
+			return false, errors.New(c.SecretKeyFile + " is too short")
+		}
+		return false, nil
+	}
+	buf := make([]byte, 48)
+	if _, err := rand.Read(buf); err != nil {
+		return false, err
+	}
+	c.SecretKey = base64.RawURLEncoding.EncodeToString(buf)
+	if err := os.WriteFile(c.SecretKeyFile, []byte(c.SecretKey+"\n"), 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
+}

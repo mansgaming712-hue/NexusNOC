@@ -1,0 +1,293 @@
+package api
+
+import (
+	"context"
+	"encoding/csv"
+	"fmt"
+	"io"
+	"net/http"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/version"
+)
+
+func hubEvent(tenantID int64, typ string, data any) hub.Event {
+	return hub.Event{TenantID: tenantID, Type: typ, Data: data}
+}
+
+// csvWriter neutralises spreadsheet formulas (CSV injection) in every cell.
+type csvWriter struct{ w *csv.Writer }
+
+func newCSV(w io.Writer) *csvWriter { return &csvWriter{w: csv.NewWriter(w)} }
+
+func safeCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
+
+func (c *csvWriter) row(cells ...string) {
+	for i := range cells {
+		cells[i] = safeCell(cells[i])
+	}
+	_ = c.w.Write(cells)
+}
+
+func (c *csvWriter) flush() { c.w.Flush() }
+
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.Store.DB.PingContext(ctx); err != nil {
+		fail(w, http.StatusServiceUnavailable, "not_ready", "database unavailable")
+		return
+	}
+	writeJSON(w, 200, map[string]string{"status": "ready"})
+}
+
+func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
+	p := getP(r)
+	ctx := r.Context()
+	live := s.Sched.LiveFor(p.TenantID)
+	counts := map[string]int{"up": 0, "down": 0, "degraded": 0, "pending": 0}
+	for _, l := range live {
+		counts[l.Status]++
+	}
+	mons, _ := s.Store.ListMonitors(ctx, p.TenantID)
+	paused := 0
+	for _, m := range mons {
+		if !m.Enabled {
+			paused++
+		}
+	}
+	active, _ := s.Store.ListIncidents(ctx, p.TenantID, "active", 50)
+	mtrs := s.MTR.StatusFor(p.TenantID)
+	sort.Slice(mtrs, func(i, j int) bool { return mtrs[i].Name < mtrs[j].Name })
+	maint, _ := s.Store.ListMaintenance(ctx, p.TenantID, store.Now())
+	writeJSON(w, 200, map[string]any{
+		"monitors": map[string]any{"total": len(mons), "paused": paused, "by_status": counts},
+		"live":     emptyIfNil(live), "incidents": emptyIfNil(active), "mtr": emptyIfNil(mtrs),
+		"maintenance": emptyIfNil(maint), "demo": s.Cfg.Demo, "generated_at": time.Now().UnixMilli(),
+	})
+}
+
+// events streams live updates for the caller's tenant (Server-Sent Events).
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, http.StatusInternalServerError, "internal", "streaming unsupported")
+		return
+	}
+	p := getP(r)
+	if s.Hub.Subscribers() > 2000 {
+		fail(w, http.StatusServiceUnavailable, "busy", "too many live connections")
+		return
+	}
+	ch, cancel := s.Hub.Subscribe(p.TenantID)
+	defer cancel()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(200)
+	_, _ = io.WriteString(w, "retry: 3000\n\n")
+	fl.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	// Re-check the session periodically so a revoked session stops streaming.
+	recheck := time.NewTicker(60 * time.Second)
+	defer recheck.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case b := <-ch:
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+				return
+			}
+			fl.Flush()
+		case <-ping.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			fl.Flush()
+		case <-recheck.C:
+			if np, _ := s.authenticate(r); np == nil || np.TenantID != p.TenantID {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) system(w http.ResponseWriter, r *http.Request) {
+	m := &s.Sched.M
+	probes := m.Probes.Load()
+	var avgDelay float64
+	if probes > 0 {
+		avgDelay = float64(m.DelayTotalUS.Load()) / float64(probes) / 1000
+	}
+	out := map[string]any{
+		"version": version.Version, "commit": version.Commit, "go": runtime.Version(), "uptime_s": int(time.Since(s.started).Seconds()),
+		"demo":         s.Cfg.Demo,
+		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
+		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
+			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
+			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
+			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load()},
+		"notifications": map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()},
+		"live":          map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()},
+		"retention":     map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
+	}
+	if getP(r).can(auth.PermSettingsManage) {
+		if st, err := s.Store.StorageStats(r.Context()); err == nil {
+			out["storage"] = st
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// metrics exposes Prometheus text format. If NEXUSNOC_METRICS_TOKEN is set,
+// the request needs "Authorization: Bearer <token>".
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	if s.Cfg.MetricsToken != "" {
+		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !auth.EqualHash(auth.HashToken(tok), auth.HashToken(s.Cfg.MetricsToken)) {
+			fail(w, http.StatusUnauthorized, "unauthenticated", "metrics token required")
+			return
+		}
+	}
+	m := &s.Sched.M
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	line := func(name, help, typ string, v any) {
+		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n", name, help, name, typ, name, v)
+	}
+	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
+	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
+	line("nexusnoc_scheduler_missed_ticks_total", "Scheduled attempts skipped because the previous attempt or the worker pool was busy.", "counter", m.Missed.Load())
+	line("nexusnoc_scheduler_delay_seconds_sum", "Sum of delays between scheduled and actual start.", "counter", float64(m.DelayTotalUS.Load())/1e6)
+	line("nexusnoc_scheduler_delay_seconds_max", "Largest scheduling delay observed.", "gauge", float64(m.DelayMaxUS.Load())/1e6)
+	line("nexusnoc_scheduler_loops", "Running monitor loops.", "gauge", m.Running.Load())
+	line("nexusnoc_scheduler_in_flight", "Probe attempts in progress.", "gauge", m.InFlight.Load())
+	line("nexusnoc_scheduler_workers", "Worker pool size.", "gauge", s.Sched.Workers())
+	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
+	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
+	line("nexusnoc_write_failures_total", "Samples that failed to write.", "counter", m.WritesFailed.Load())
+	line("nexusnoc_write_dropped_total", "Samples dropped because the write queue was full.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())
+	line("nexusnoc_notifications_failed_total", "Notifications that failed after retries.", "counter", s.Queue.Failed.Load())
+	line("nexusnoc_notifications_dropped_total", "Notifications dropped because the queue was full.", "counter", s.Queue.Dropped.Load())
+	line("nexusnoc_notification_queue_depth", "Notifications waiting.", "gauge", s.Queue.Pending())
+	line("nexusnoc_sse_subscribers", "Live event subscribers.", "gauge", s.Hub.Subscribers())
+	line("nexusnoc_sse_dropped_total", "Live events dropped for slow subscribers.", "counter", s.Hub.Dropped.Load())
+	line("nexusnoc_go_goroutines", "Goroutines.", "gauge", runtime.NumGoroutine())
+	line("nexusnoc_go_heap_bytes", "Heap in use.", "gauge", ms.HeapInuse)
+	line("nexusnoc_uptime_seconds", "Process uptime.", "gauge", int(time.Since(s.started).Seconds()))
+}
+
+// slaReport returns availability for every monitor in the tenant.
+func (s *Server) slaReport(w http.ResponseWriter, r *http.Request) {
+	p := getP(r)
+	from, to := s.timeRange(r, 30*24*time.Hour)
+	mons, err := s.Store.ListMonitors(r.Context(), p.TenantID)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	rows := make([]SLA, 0, len(mons))
+	for _, m := range mons {
+		rows = append(rows, s.computeSLA(r.Context(), m, from, to))
+	}
+	if r.URL.Query().Get("format") == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="sla-report.csv"`)
+		cw := newCSV(w)
+		cw.row("monitor", "from_utc", "to_utc", "expected_checks", "measured_checks", "successful_checks", "availability_pct", "measured_uptime_pct", "coverage_pct", "source", "note")
+		f := func(p *float64) string {
+			if p == nil {
+				return ""
+			}
+			return fmt.Sprintf("%.4f", *p)
+		}
+		for _, x := range rows {
+			cw.row(x.Name, time.UnixMilli(x.From).UTC().Format(time.RFC3339), time.UnixMilli(x.To).UTC().Format(time.RFC3339),
+				fmt.Sprint(x.Expected), fmt.Sprint(x.Measured), fmt.Sprint(x.Successful), f(x.AvailabilityPct), f(x.MeasuredUptime), f(x.CoveragePct), x.Source, x.Note)
+		}
+		cw.flush()
+		s.audit(r, "export.sla", "", "ok")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"from": from, "to": to, "monitors": rows,
+		"method": "availability = successful checks / expected checks; periods without measurements count as unavailable. measured_uptime ignores gaps; coverage shows how much of the period was measured."})
+}
+
+// ispReport assembles measured evidence for one monitor (and optionally one
+// MTR target) over a period, to hand to an ISP. It states what was measured
+// and what was not; it does not assign blame.
+func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
+	p := getP(r)
+	ctx := r.Context()
+	id := queryInt(r, "monitor_id", 0, 0, 1<<62)
+	m, err := s.Store.GetMonitor(ctx, p.TenantID, id)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	from, to := s.timeRange(r, 24*time.Hour)
+	sla := s.computeSLA(ctx, *m, from, to)
+	roll, _ := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
+	var worst []store.Rollup
+	for _, x := range roll {
+		if x.Sent > 0 && x.Recv < x.Sent {
+			worst = append(worst, x)
+		}
+	}
+	sort.Slice(worst, func(i, j int) bool {
+		return float64(worst[i].Sent-worst[i].Recv)/float64(worst[i].Sent) > float64(worst[j].Sent-worst[j].Recv)/float64(worst[j].Sent)
+	})
+	if len(worst) > 20 {
+		worst = worst[:20]
+	}
+	incs, _ := s.Store.IncidentsBetween(ctx, p.TenantID, from, to)
+	var mine []store.Incident
+	for _, x := range incs {
+		if x.MonitorID != nil && *x.MonitorID == m.ID {
+			mine = append(mine, x)
+		}
+	}
+	out := map[string]any{
+		"title":   "Network evidence report: " + m.Name,
+		"monitor": m, "from": from, "to": to, "generated_at": time.Now().UnixMilli(), "demo": s.Cfg.Demo || m.Demo,
+		"availability": sla, "worst_loss_buckets": emptyIfNil(worst), "incidents": emptyIfNil(mine),
+		"limitations": []string{
+			"Measurements are from this NexusNOC instance's vantage point only.",
+			"Loss at an intermediate MTR hop that does not continue to later hops usually reflects ICMP rate limiting, not forwarding loss.",
+			"Periods without measurements are reported as gaps, not as uptime.",
+		},
+	}
+	if mid := queryInt(r, "mtr_id", 0, 0, 1<<62); mid > 0 {
+		if t, err := s.Store.GetMTRTarget(ctx, p.TenantID, mid); err == nil {
+			ch, _ := s.Store.RouteChanges(ctx, p.TenantID, t.ID, 200)
+			var inRange []store.RouteChangeRow
+			for _, c := range ch {
+				if c.TS >= from && c.TS < to {
+					inRange = append(inRange, c)
+				}
+			}
+			hist, _ := s.Store.MTRHistory(ctx, p.TenantID, t.ID, from, to, 1)
+			out["mtr"] = map[string]any{"target": t, "route_changes": emptyIfNil(inRange), "latest_snapshot": emptyIfNil(hist)}
+			if st, ok := s.MTR.StatusOne(p.TenantID, t.ID); ok {
+				out["mtr_live"] = st.Snapshot
+			}
+		}
+	}
+	s.audit(r, "report.isp", "monitor:"+idStr(m.ID), "ok")
+	writeJSON(w, 200, out)
+}

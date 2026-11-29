@@ -1,0 +1,292 @@
+// Package notify delivers incident notifications to Slack, Discord, Microsoft
+// Teams, Telegram, email (SMTP) and generic signed webhooks.
+//
+// Deliveries run on a bounded worker pool with per-attempt timeouts and
+// retries. Every outbound connection goes through the destination policy, so
+// a webhook URL cannot be pointed at cloud metadata or loopback services.
+package notify
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+)
+
+// Kinds of channel.
+const (
+	KindWebhook  = "webhook"
+	KindSlack    = "slack"
+	KindDiscord  = "discord"
+	KindTeams    = "teams"
+	KindTelegram = "telegram"
+	KindEmail    = "email"
+)
+
+// Kinds lists supported channel kinds.
+var Kinds = []string{KindWebhook, KindSlack, KindDiscord, KindTeams, KindTelegram, KindEmail}
+
+// Config is a channel's decrypted configuration.
+type Config struct {
+	URL      string `json:"url,omitempty"`       // webhook, slack, discord, teams
+	Secret   string `json:"secret,omitempty"`    // webhook HMAC key
+	BotToken string `json:"bot_token,omitempty"` // telegram
+	ChatID   string `json:"chat_id,omitempty"`   // telegram
+	SMTPHost string `json:"smtp_host,omitempty"`
+	SMTPPort int    `json:"smtp_port,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	From     string `json:"from,omitempty"`
+	To       string `json:"to,omitempty"` // comma-separated
+}
+
+// Validate checks a configuration for its kind.
+func Validate(kind string, c Config) error {
+	switch kind {
+	case KindWebhook, KindSlack, KindDiscord, KindTeams:
+		u, err := url.Parse(c.URL)
+		if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil {
+			return errors.New("url must be http(s) with a host and no credentials")
+		}
+		if kind != KindWebhook && u.Scheme != "https" {
+			return errors.New(kind + " webhooks must use https")
+		}
+	case KindTelegram:
+		if c.BotToken == "" || c.ChatID == "" || strings.ContainsAny(c.BotToken, "/?#") {
+			return errors.New("telegram needs bot_token and chat_id")
+		}
+	case KindEmail:
+		if c.SMTPHost == "" || c.From == "" || c.To == "" {
+			return errors.New("email needs smtp_host, from and to")
+		}
+		if c.SMTPPort == 0 {
+			return errors.New("email needs smtp_port")
+		}
+		for _, a := range append(strings.Split(c.To, ","), c.From) {
+			if strings.ContainsAny(a, "\r\n") || !strings.Contains(a, "@") {
+				return errors.New("invalid email address")
+			}
+		}
+	default:
+		return fmt.Errorf("unknown channel kind %q", kind)
+	}
+	return nil
+}
+
+// Message is a rendered notification.
+type Message struct {
+	Event    string    `json:"event"` // incident.opened, incident.resolved, test
+	Title    string    `json:"title"`
+	Severity string    `json:"severity"`
+	Status   string    `json:"status"`
+	Body     string    `json:"body"`
+	Incident int64     `json:"incident_id"`
+	At       time.Time `json:"at"`
+	Demo     bool      `json:"demo,omitempty"`
+}
+
+// Sender delivers to one channel.
+type Sender struct {
+	Policy  *policy.Policy
+	Timeout time.Duration
+	// TelegramBase is overridable in tests.
+	TelegramBase string
+	// SMTPInsecure allows unauthenticated plain SMTP to a local relay (tests/labs).
+	SMTPInsecure bool
+}
+
+func (s *Sender) client() *http.Client {
+	return &http.Client{
+		Timeout: s.Timeout,
+		Transport: &http.Transport{
+			Proxy:             nil,
+			DialContext:       (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext,
+			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+			DisableKeepAlives: true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are not followed") },
+	}
+}
+
+func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers map[string]string) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "NexusNOC-notify/1")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if sig, ok := headers["X-NexusNOC-Signature"]; ok && sig == "" {
+		req.Header.Set("X-NexusNOC-Signature", "")
+	}
+	resp, err := s.client().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("http %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// Sign computes the webhook signature: hex(HMAC-SHA256(secret, timestamp + "." + body)).
+func Sign(secret, ts string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write([]byte(ts + "."))
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func text(m Message) string {
+	icon := map[string]string{"critical": "[CRITICAL]", "warning": "[WARNING]", "info": "[INFO]"}[m.Severity]
+	if m.Event == "incident.resolved" {
+		icon = "[RESOLVED]"
+	}
+	t := strings.TrimSpace(icon + " " + m.Title)
+	if m.Demo {
+		t = "[DEMO DATA] " + t
+	}
+	if m.Body != "" {
+		t += "\n" + m.Body
+	}
+	return t
+}
+
+// Send delivers one message once (no retry).
+func (s *Sender) Send(ctx context.Context, kind string, c Config, m Message) error {
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	switch kind {
+	case KindWebhook:
+		body, _ := json.Marshal(m)
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		h := map[string]string{"X-NexusNOC-Event": m.Event, "X-NexusNOC-Timestamp": ts}
+		if c.Secret != "" {
+			h["X-NexusNOC-Signature"] = "sha256=" + Sign(c.Secret, ts, body)
+		}
+		return s.postJSON(ctx, c.URL, json.RawMessage(body), h)
+	case KindSlack:
+		return s.postJSON(ctx, c.URL, map[string]string{"text": text(m)}, nil)
+	case KindDiscord:
+		return s.postJSON(ctx, c.URL, map[string]any{"content": text(m), "allowed_mentions": map[string]any{"parse": []string{}}}, nil)
+	case KindTeams:
+		return s.postJSON(ctx, c.URL, map[string]string{"text": text(m)}, nil)
+	case KindTelegram:
+		base := s.TelegramBase
+		if base == "" {
+			base = "https://api.telegram.org"
+		}
+		return s.postJSON(ctx, base+"/bot"+url.PathEscape(c.BotToken)+"/sendMessage", map[string]any{"chat_id": c.ChatID, "text": text(m), "disable_web_page_preview": true}, nil)
+	case KindEmail:
+		return s.sendMail(ctx, c, m)
+	}
+	return fmt.Errorf("unknown channel kind %q", kind)
+}
+
+func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, c.SMTPHost)
+	if err != nil || len(ips) == 0 {
+		return fmt.Errorf("smtp host: %w", err)
+	}
+	if err := s.Policy.Check(ips[0].IP); err != nil {
+		return err
+	}
+	addr := net.JoinHostPort(ips[0].IP.String(), strconv.Itoa(c.SMTPPort))
+	conn, err := (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	var cl *smtp.Client
+	if c.SMTPPort == 465 {
+		tc := tls.Client(conn, &tls.Config{ServerName: c.SMTPHost, MinVersion: tls.VersionTLS12})
+		cl, err = smtp.NewClient(tc, c.SMTPHost)
+	} else {
+		cl, err = smtp.NewClient(conn, c.SMTPHost)
+	}
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer cl.Close()
+	if c.SMTPPort != 465 {
+		if ok, _ := cl.Extension("STARTTLS"); ok {
+			if err := cl.StartTLS(&tls.Config{ServerName: c.SMTPHost, MinVersion: tls.VersionTLS12}); err != nil {
+				return err
+			}
+		} else if !s.SMTPInsecure {
+			return errors.New("smtp server does not offer STARTTLS")
+		}
+	}
+	if c.Username != "" {
+		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.Password, c.SMTPHost)); err != nil {
+			return err
+		}
+	}
+	if err := cl.Mail(c.From); err != nil {
+		return err
+	}
+	to := strings.Split(c.To, ",")
+	for _, r := range to {
+		if err := cl.Rcpt(strings.TrimSpace(r)); err != nil {
+			return err
+		}
+	}
+	w, err := cl.Data()
+	if err != nil {
+		return err
+	}
+	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(text(Message{Event: m.Event, Severity: m.Severity, Title: m.Title, Demo: m.Demo}))
+	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nDate: %s\r\n\r\n%s\r\n",
+		c.From, c.To, subject, time.Now().UTC().Format(time.RFC1123Z), strings.ReplaceAll(text(m), "\n", "\r\n"))
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return cl.Quit()
+}
+
+// Retry sends with up to attempts tries and exponential backoff. It returns
+// the number of attempts made and the last error.
+func (s *Sender) Retry(ctx context.Context, kind string, c Config, m Message, attempts int) (int, error) {
+	var err error
+	backoff := time.Second
+	for i := 1; i <= attempts; i++ {
+		if err = s.Send(ctx, kind, c, m); err == nil {
+			return i, nil
+		}
+		if errors.Is(err, policy.ErrDenied) || i == attempts {
+			return i, err
+		}
+		select {
+		case <-ctx.Done():
+			return i, ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff *= 3
+	}
+	return attempts, err
+}

@@ -1,0 +1,506 @@
+// Package monitor runs every enabled check on its interval with bounded
+// concurrency, writes samples in batches, feeds the alert engine and the live
+// event hub, and runs the rollup and retention jobs.
+package monitor
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
+	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
+	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+)
+
+// Limits.
+const (
+	MinInterval  = 1 * time.Second
+	MaxInterval  = 24 * time.Hour
+	WindowSize   = 300 // samples kept in memory per monitor for live stats and alerting
+	WriteQueue   = 20000
+	BatchSize    = 500
+	BatchMaxWait = time.Second
+)
+
+// Metrics are exported on /metrics. All counters are cumulative.
+type Metrics struct {
+	Probes       atomic.Int64
+	ProbeFails   atomic.Int64
+	Missed       atomic.Int64 // ticks skipped because the previous attempt or the worker pool was still busy
+	DelayTotalUS atomic.Int64 // sum of scheduling delays
+	DelayMaxUS   atomic.Int64
+	WritesOK     atomic.Int64
+	WritesFailed atomic.Int64
+	WriteDropped atomic.Int64 // samples dropped because the write queue was full
+	Running      atomic.Int64 // monitor loops
+	InFlight     atomic.Int64
+	RollupRows   atomic.Int64
+	RetentionDel atomic.Int64
+}
+
+// Live is the in-memory state of one monitor.
+type Live struct {
+	MonitorID int64          `json:"monitor_id"`
+	TenantID  int64          `json:"-"`
+	Name      string         `json:"name"`
+	Kind      string         `json:"kind"`
+	Target    string         `json:"target"`
+	Status    string         `json:"status"` // up, down, degraded, pending, paused
+	LastAt    time.Time      `json:"last_at"`
+	LastOK    bool           `json:"last_ok"`
+	LastRTTms *float64       `json:"last_rtt_ms"`
+	LastError string         `json:"last_error,omitempty"`
+	Detail    map[string]any `json:"detail,omitempty"`
+	Summary   stats.Summary  `json:"summary"` // over the in-memory window
+	Demo      bool           `json:"demo"`
+}
+
+type loop struct {
+	cancel context.CancelFunc
+	sig    string
+	ring   *stats.Ring
+	mu     sync.Mutex
+	live   Live
+}
+
+// Scheduler owns the monitor loops.
+type Scheduler struct {
+	wake   chan struct{}
+	Store  *store.Store
+	Policy *policy.Policy
+	Alerts *alert.Engine
+	Hub    *hub.Hub
+	Log    *slog.Logger
+	M      Metrics
+	// PolicyFor, when set, picks the destination policy per tenant (the demo
+	// tenant may probe its loopback lab; nobody else can).
+	PolicyFor func(tenantID int64) *policy.Policy
+	// RawRetention and AggRetention control the retention job.
+	RawRetention, AggRetention time.Duration
+
+	sem    chan struct{}
+	writes chan store.SampleRow
+	mu     sync.Mutex
+	loops  map[int64]*loop
+	wg     sync.WaitGroup
+}
+
+// New creates a scheduler with at most workers concurrent probe attempts.
+func New(st *store.Store, pol *policy.Policy, al *alert.Engine, h *hub.Hub, log *slog.Logger, workers int) *Scheduler {
+	if workers < 1 {
+		workers = 64
+	}
+	return &Scheduler{wake: make(chan struct{}, 1), Store: st, Policy: pol, Alerts: al, Hub: h, Log: log, RawRetention: 7 * 24 * time.Hour, AggRetention: 90 * 24 * time.Hour,
+		sem: make(chan struct{}, workers), writes: make(chan store.SampleRow, WriteQueue), loops: map[int64]*loop{}}
+}
+
+// Workers is the pool size.
+func (s *Scheduler) Workers() int { return cap(s.sem) }
+
+// QueueDepth is the number of samples waiting to be written.
+func (s *Scheduler) QueueDepth() int { return len(s.writes) }
+
+// Run blocks until ctx is cancelled, then flushes pending writes.
+func (s *Scheduler) Run(ctx context.Context) {
+	writerCtx, stopWriter := context.WithCancel(context.Background())
+	writerDone := make(chan struct{})
+	go func() { s.writer(writerCtx); close(writerDone) }()
+
+	s.Reconcile(ctx)
+	reconcile := time.NewTicker(5 * time.Second)
+	rollup := time.NewTicker(time.Minute)
+	retention := time.NewTicker(time.Hour)
+	defer reconcile.Stop()
+	defer rollup.Stop()
+	defer retention.Stop()
+	s.retention(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			s.mu.Lock()
+			for _, l := range s.loops {
+				l.cancel()
+			}
+			s.mu.Unlock()
+			s.wg.Wait()
+			stopWriter()
+			<-writerDone
+			return
+		case <-reconcile.C:
+			s.Reconcile(ctx)
+		case <-s.wake:
+			s.Reconcile(ctx)
+		case <-rollup.C:
+			now := time.Now().UnixMilli()
+			if n, err := s.Store.BuildRollups(ctx, now-30*60*1000, now); err == nil {
+				s.M.RollupRows.Add(int64(n))
+			} else if s.Log != nil {
+				s.Log.Warn("rollup failed", "err", err)
+			}
+		case <-retention.C:
+			s.retention(ctx)
+		}
+	}
+}
+
+func (s *Scheduler) retention(ctx context.Context) {
+	now := time.Now()
+	n, err := s.Store.Retention(ctx, now.Add(-s.RawRetention).UnixMilli(), now.Add(-s.AggRetention).UnixMilli())
+	if err == nil {
+		s.M.RetentionDel.Add(n)
+	}
+	_ = s.Store.PurgeExpiredSessions(ctx)
+}
+
+func signature(m store.Monitor) string {
+	b, _ := json.Marshal([]any{m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, m.Options, m.Demo, m.Tags})
+	return string(b)
+}
+
+// Reconcile starts, restarts and stops loops to match the database.
+func (s *Scheduler) Reconcile(ctx context.Context) {
+	mons, err := s.Store.AllEnabledMonitors(ctx)
+	if err != nil {
+		if s.Log != nil {
+			s.Log.Error("load monitors", "err", err)
+		}
+		return
+	}
+	want := map[int64]store.Monitor{}
+	for _, m := range mons {
+		want[m.ID] = m
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, l := range s.loops {
+		m, ok := want[id]
+		if !ok || signature(m) != l.sig {
+			l.cancel()
+			delete(s.loops, id)
+		}
+	}
+	for id, m := range want {
+		if _, ok := s.loops[id]; ok {
+			continue
+		}
+		p, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, s.policy(m.TenantID))
+		lctx, cancel := context.WithCancel(ctx)
+		l := &loop{cancel: cancel, sig: signature(m), ring: stats.NewRing(WindowSize),
+			live: Live{MonitorID: m.ID, TenantID: m.TenantID, Name: m.Name, Kind: m.Kind, Target: m.Target, Status: "pending", Demo: m.Demo}}
+		s.loops[id] = l
+		if err != nil {
+			l.live.Status, l.live.LastError = "down", "invalid configuration: "+err.Error()
+			cancel()
+			continue
+		}
+		s.wg.Add(1)
+		go s.run(lctx, m, p, l)
+	}
+}
+
+func (s *Scheduler) policy(tenantID int64) *policy.Policy {
+	if s.PolicyFor != nil {
+		return s.PolicyFor(tenantID)
+	}
+	return s.Policy
+}
+
+// Wake runs a reconcile soon (after an API change).
+// Wake asks the running scheduler to reload monitors now. It never blocks
+// and does nothing when Run is not running.
+func (s *Scheduler) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func interval(m store.Monitor) time.Duration {
+	d := time.Duration(m.IntervalS) * time.Second
+	if d < MinInterval {
+		d = MinInterval
+	}
+	if d > MaxInterval {
+		d = MaxInterval
+	}
+	return d
+}
+
+func (s *Scheduler) run(ctx context.Context, m store.Monitor, p probe.Prober, l *loop) {
+	defer s.wg.Done()
+	s.M.Running.Add(1)
+	defer s.M.Running.Add(-1)
+	iv := interval(m)
+	// Spread first runs so a restart doesn't fire every check at once.
+	jitter := time.Duration(m.ID%97) * iv / 97
+	next := time.Now().Add(jitter)
+	timer := time.NewTimer(jitter)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		scheduled := next
+		// Backpressure: wait for a worker slot, but never past the next tick.
+		acquire := time.NewTimer(iv)
+		select {
+		case s.sem <- struct{}{}:
+			acquire.Stop()
+			s.attempt(ctx, m, p, l, scheduled)
+			<-s.sem
+		case <-acquire.C:
+			s.M.Missed.Add(1)
+		case <-ctx.Done():
+			acquire.Stop()
+			return
+		}
+		next = next.Add(iv)
+		now := time.Now()
+		for !next.After(now) { // attempt overran one or more ticks
+			s.M.Missed.Add(1)
+			next = next.Add(iv)
+		}
+		timer.Reset(time.Until(next))
+	}
+}
+
+func (s *Scheduler) attempt(ctx context.Context, m store.Monitor, p probe.Prober, l *loop, scheduled time.Time) {
+	start := time.Now()
+	delay := start.Sub(scheduled).Microseconds()
+	if delay < 0 {
+		delay = 0
+	}
+	s.M.DelayTotalUS.Add(delay)
+	for {
+		cur := s.M.DelayMaxUS.Load()
+		if delay <= cur || s.M.DelayMaxUS.CompareAndSwap(cur, delay) {
+			break
+		}
+	}
+	s.M.InFlight.Add(1)
+	tctx, cancel := context.WithTimeout(ctx, time.Duration(m.TimeoutMS)*time.Millisecond+2*time.Second)
+	res := p.Probe(tctx)
+	cancel()
+	s.M.InFlight.Add(-1)
+	if ctx.Err() != nil {
+		return // shutting down or reconfigured: don't record an artificial failure
+	}
+	s.M.Probes.Add(1)
+	if !res.OK {
+		s.M.ProbeFails.Add(1)
+	}
+	s.Record(ctx, m, l, start, res)
+}
+
+// Record stores one result and updates live state, alerts and the hub.
+func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at time.Time, res probe.Result) {
+	row := store.SampleRow{MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
+	sample := stats.Sample{At: at, Lost: !res.OK}
+	if res.OK {
+		us := res.RTT.Microseconds()
+		row.RTTus = &us
+		sample.RTT = res.RTT
+	}
+	if len(res.Detail) > 0 {
+		if b, err := json.Marshal(res.Detail); err == nil && len(b) < 4096 {
+			row.Detail = string(b)
+		}
+	}
+	select {
+	case s.writes <- row:
+	default:
+		s.M.WriteDropped.Add(1)
+	}
+	l.ring.Add(sample)
+	window := l.ring.Samples()
+	sum := stats.Summarize(window)
+	l.mu.Lock()
+	l.live.LastAt, l.live.LastOK, l.live.LastError, l.live.Detail, l.live.Summary = at, res.OK, res.Error, res.Detail, sum
+	l.live.LastRTTms = nil
+	if res.OK {
+		v := float64(res.RTT) / float64(time.Millisecond)
+		l.live.LastRTTms = &v
+	}
+	l.live.Status = status(window)
+	live := l.live
+	l.mu.Unlock()
+	if s.Alerts != nil {
+		s.Alerts.Observe(ctx, alert.Observation{Monitor: m, Window: window, Detail: res.Detail})
+	}
+	if s.Hub != nil {
+		s.Hub.Publish(hub.Event{TenantID: m.TenantID, Type: "sample", Data: live})
+	}
+}
+
+// status: down when the last two attempts failed, degraded when the recent
+// window lost packets, up otherwise.
+func status(w []stats.Sample) string {
+	n := len(w)
+	if n == 0 {
+		return "pending"
+	}
+	if w[n-1].Lost && (n == 1 || w[n-2].Lost) {
+		return "down"
+	}
+	recent := w
+	if n > 20 {
+		recent = w[n-20:]
+	}
+	for _, x := range recent {
+		if x.Lost {
+			return "degraded"
+		}
+	}
+	return "up"
+}
+
+func (s *Scheduler) writer(ctx context.Context) {
+	batch := make([]store.SampleRow, 0, BatchSize)
+	t := time.NewTicker(BatchMaxWait)
+	defer t.Stop()
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		wctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := s.Store.InsertSamples(wctx, batch)
+		cancel()
+		if err != nil {
+			s.M.WritesFailed.Add(int64(len(batch)))
+			if s.Log != nil {
+				s.Log.Error("write samples", "err", err, "rows", len(batch))
+			}
+		} else {
+			s.M.WritesOK.Add(int64(len(batch)))
+		}
+		batch = batch[:0]
+	}
+	for {
+		select {
+		case r := <-s.writes:
+			batch = append(batch, r)
+			if len(batch) >= BatchSize {
+				flush()
+			}
+		case <-t.C:
+			flush()
+		case <-ctx.Done():
+			for {
+				select {
+				case r := <-s.writes:
+					batch = append(batch, r)
+					if len(batch) >= BatchSize {
+						flush()
+					}
+				default:
+					flush()
+					return
+				}
+			}
+		}
+	}
+}
+
+// LiveFor returns live state for a tenant's monitors, sorted by name.
+func (s *Scheduler) LiveFor(tenantID int64) []Live {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Live
+	for _, l := range s.loops {
+		l.mu.Lock()
+		if l.live.TenantID == tenantID {
+			out = append(out, l.live)
+		}
+		l.mu.Unlock()
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// LiveOne returns live state of one monitor, tenant-checked.
+func (s *Scheduler) LiveOne(tenantID, id int64) (Live, []stats.Sample, bool) {
+	s.mu.Lock()
+	l, ok := s.loops[id]
+	s.mu.Unlock()
+	if !ok {
+		return Live{}, nil, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.live.TenantID != tenantID {
+		return Live{}, nil, false
+	}
+	return l.live, l.ring.Samples(), true
+}
+
+// RunOnce executes a probe immediately (the "test now" button). It records
+// nothing; it only reports what happened.
+func RunOnce(ctx context.Context, m store.Monitor, pol *policy.Policy) (probe.Result, error) {
+	p, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, pol)
+	if err != nil {
+		return probe.Result{}, err
+	}
+	return p.Probe(ctx), nil
+}
+
+// Validate checks a monitor's user-supplied fields.
+func Validate(m *store.Monitor, pol *policy.Policy) error {
+	if m.Name == "" || len(m.Name) > 120 {
+		return fmt.Errorf("name is required (max 120 characters)")
+	}
+	if m.IntervalS < int(MinInterval/time.Second) || m.IntervalS > int(MaxInterval/time.Second) {
+		return fmt.Errorf("interval_s must be 1-86400")
+	}
+	if m.TimeoutMS < 100 || m.TimeoutMS > int(probe.MaxTimeout/time.Millisecond) {
+		return fmt.Errorf("timeout_ms must be 100-30000")
+	}
+	if m.TimeoutMS > m.IntervalS*1000 {
+		return fmt.Errorf("timeout must not exceed the interval")
+	}
+	if len(m.Options) > 20 {
+		return fmt.Errorf("too many options")
+	}
+	for k, v := range m.Options {
+		if len(k) > 64 || len(v) > 2048 {
+			return fmt.Errorf("option %q too long", k)
+		}
+	}
+	if _, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, pol); err != nil {
+		return err
+	}
+	// A literal address is checked now so a denied target is refused when it is
+	// saved. Host names are checked on every probe, after resolution and again
+	// at connect time (DNS rebinding).
+	if ip := literalIP(m.Kind, m.Target); ip != nil {
+		if err := pol.Check(ip); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func literalIP(kind, target string) net.IP {
+	host := target
+	if kind == string(probe.KindHTTP) {
+		u, err := url.Parse(target)
+		if err != nil {
+			return nil
+		}
+		host = u.Hostname()
+	}
+	return net.ParseIP(strings.Trim(host, "[]"))
+}
