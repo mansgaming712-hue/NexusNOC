@@ -7,11 +7,11 @@ penetration test has been done.** The threat model is in [docs/threat-model.md](
 
 | Tool | Scope | Result |
 |---|---|---|
-| gosec v2.30.0 | All Go code (40 files, 9,158 lines) | **0 issues.** 16 findings from the first run were fixed or reviewed; 18 suppressions remain, each with a reason (below) |
+| gosec v2.30.0 | All Go code (41 files, 9,472 lines), re-run after the audit changes | **0 issues.** 16 findings from the first run were fixed or reviewed; 18 suppressions remain, each with a reason (below) |
 | `npm audit` | Web UI, including development dependencies | **0 vulnerabilities.** The first run found critical and moderate advisories in the dev-only test runner (Vitest and its pool); fixed by upgrading to Vitest 5.1.2 |
-| `scripts/secret-scan.sh` | File names in all history, secret patterns in every commit and the untracked working tree | **Clean.** Verified to catch a planted fake key before use |
+| `scripts/secret-scan.sh` | File names in all history, secret patterns in every commit and the untracked working tree | **Clean** (15 commits). Verified to catch a planted fake key before use |
 | govulncheck v1.10.0 | Go dependencies and call graph | Blocked in the build environment, so it ran in CI. First run: 29 reachable Go 1.26.0 standard library advisories (crypto/x509, net/url, net/http). Fixed by requiring Go 1.26.11 (D-010); second run passes. Advisories in imported modules are not reachable from NexusNOC code |
-| CodeQL | Go and TypeScript | Configured in `.github/workflows/codeql.yml`; **hasn't run yet** (no repository) |
+| CodeQL | Go and TypeScript | Runs on GitHub for every push and pull request; passed on `main` (run 14, commit f27ca75) |
 
 ## gosec suppressions
 
@@ -50,6 +50,29 @@ Reviewed against the OWASP API Security Top 10 (2023):
 
 See [DEFECT_REGISTER.md](DEFECT_REGISTER.md): the cookie-flag regression caught in review (D-003), the dev-dependency
 advisories (D-004), and configuration values that were accepted silently (D-007).
+
+The production-readiness audit added:
+
+- **D-013, high:** IPv4 addresses embedded in IPv6 (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`, IPv4-compatible) weren't
+  checked against the IPv4 deny rules, so on a network with a NAT64 gateway a check could reach `169.254.169.254`.
+  The policy now extracts the embedded address and applies every deny rule to it (`TestEmbeddedIPv4`).
+- **D-014, medium:** every tenant could check every address the server-wide policy allowed. Super admins can now limit
+  a tenant to a list of ranges; the scope is enforced when the check is saved and again when the address is resolved
+  and connected (`TestTenantTargetScope`, `TestTenantScopeAtProbeTime`). It is off by default (O-006).
+
+## Target authorisation policy
+
+NexusNOC is built to monitor private networks, so private ranges are allowed by default, while three layers keep it
+from being used to reach what it shouldn't:
+
+1. **Always refused,** whatever the configuration: cloud metadata addresses, link-local, multicast, reserved and
+   unspecified ranges, including when embedded in IPv6.
+2. **Server-wide:** loopback is refused unless allowed; `NEXUSNOC_ALLOW_CIDRS` limits all checks to listed ranges and
+   `NEXUSNOC_DENY_CIDRS` refuses ranges.
+3. **Per tenant:** an optional scope narrows a tenant to its own ranges.
+
+Each check is validated when saved and its address checked again at connect time, so DNS rebinding can't move a
+check onto a refused address. Redirects are not followed to refused addresses.
 
 ## Known residual risks
 

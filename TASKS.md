@@ -19,10 +19,16 @@
 - [x] Load test and micro-benchmarks
 - [x] Backup and restore drill
 - [x] Docs, licence audit, templates, brand assets, launch kit drafts, state files
+- [x] Production-readiness audit (AUDIT_REPORT.md): write retry, readiness, NAT64 SSRF fix, tenant target scopes,
+      timeout and isolation tests, contrast fix, `.env` in Compose
+- [x] Shutdown, upgrade, 30-minute soak and clean-install tests
+- [x] Local release candidate build (RELEASE_READINESS.md)
 
 ## Waiting for the owner
 
-- [x] Approve creating the public repository, pushing and releasing (Gate T)
+- [x] Approve creating the public repository and pushing
+- [ ] Approve and create the v0.1.0 release on the GitHub Releases page (RELEASE_READINESS.md)
+- [ ] Decide on Dependabot pull request #2 (actions/upload-artifact 6.0.0 to 7.0.2; its CI passed)
 - [ ] Set repository topics and the social preview image in GitHub settings (no API access from the build environment)
 
 ## Blocked in this environment

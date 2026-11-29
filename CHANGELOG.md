@@ -27,10 +27,19 @@ First public version. It replaces Who's On My WiFi with a broader, self-hosted n
 - Hardened container image (non-root, read-only root filesystem, only `NET_RAW`), Compose file, CI, CodeQL, Dependabot,
   release script with SHA256SUMS and a CycloneDX SBOM.
 - README demo GIF and MP4 drawn from a real recording of the demo's API data (`tools/demo-render`).
+- Per-tenant target scopes: a super admin can limit which address ranges a tenant may check
+  (`PUT /api/v1/tenants/{id}/targets`). Off by default.
+- Failed sample writes are kept (up to 10,000 samples) and retried with backoff instead of being dropped; `/readyz`
+  reports not ready after 30 s of failing writes, and `/metrics` shows the queue and how long writes have failed.
+- `.env.example` listing every setting; the Compose service reads an optional `.env`.
+- Upgrade guide (docs/upgrading.md) and scripts for shutdown, upgrade and soak tests.
 
 ### Security
 
 - Requires Go 1.26.11, so builds include the standard library fixes that govulncheck flagged in Go 1.26.0.
+- The destination policy also checks IPv4 addresses embedded in IPv6 (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`,
+  IPv4-compatible), so a NAT64 gateway can't be used to reach cloud metadata or other refused addresses.
+- Secondary text and status colours meet WCAG AA contrast in both themes, checked in CI.
 
 ### Known gaps
 

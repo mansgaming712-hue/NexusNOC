@@ -4,14 +4,16 @@ Updated 2026-11-29. Read this first when picking the work back up.
 
 ## Where things stand
 
-NexusNOC 0.1.0 is built and verified, and pushed to the public GitHub repository with the owner's approval (2026-11-29); CI and CodeQL pass there. The core (checks, MTR, alerting, incidents,
-reports, multi-tenant auth, API, UI, container) is implemented and tested. Gates A–T: 14 pass (some with stated limits),
-3 partial (D, M, Q), 2 blocked (E not implemented; J needs a browser), and T is in progress (pushed; tag and release next). See
-RELEASE_CHECKLIST.md.
+NexusNOC 0.1.0 is built, audited and pushed to the public repository with the owner's approval; CI and CodeQL pass there.
+The production-readiness audit (AUDIT_REPORT.md) fixed two high and four medium defects and added load, soak,
+shutdown, upgrade and clean-install evidence. A local release candidate is built and verified. RELEASE_READINESS.md
+recommends GO for an alpha (pre-release) and waits for the owner's approval; the owner creates the release in the
+GitHub UI. Gates: see RELEASE_CHECKLIST.md (J blocked without a browser, E not implemented).
 
 ## Constraints that still apply
 
-- The owner approved pushing and releasing v0.1.0 to `mansgaming712-hue/NexusNOC`. No force pushes.
+- The owner approved pushing to `mansgaming712-hue/NexusNOC`. The release waits for their approval of
+  RELEASE_READINESS.md. No force pushes, no tags or releases from here, no repository settings changes.
 - Never commit `.env` files, keys, certificates, tokens, databases or private network data. Run
   `scripts/secret-scan.sh` before any push.
 - Don't post anything to social media; `marketing/` holds drafts only.
@@ -26,13 +28,15 @@ RELEASE_CHECKLIST.md.
 
 ## Next steps
 
-1. Owner creates release v0.1.0 on the GitHub Releases page (tag pushes from the build environment are refused); the release workflow attaches the files. Check that it ran.
-2. With a browser available: Playwright E2E for login, monitors, incidents, reports; record UI screenshots.
-3. First CI run found Go 1.26.0 standard library advisories; fixed by requiring Go 1.26.11. CI and CodeQL now pass.
-4. Then the 0.2 roadmap.
+1. Owner reviews RELEASE_READINESS.md, then creates release v0.1.0 on the GitHub Releases page as a pre-release (tag
+   pushes from the build environment are refused); the release workflow attaches the files. Check that it ran.
+2. Owner sets repository topics and the social preview image; decides on Dependabot PR #2.
+3. With a browser available: Playwright E2E for login, monitors, incidents, reports; record UI screenshots.
+4. Then the 0.2 roadmap (ROADMAP.md).
 
 ## Files
 
 State: PROJECT_STATE.md, TASKS.md, ARCHITECTURE.md, DECISIONS.md, IMPLEMENTATION_MATRIX.md, TEST_REPORT.md,
-SECURITY_REPORT.md, BENCHMARK_REPORT.md, DEFECT_REGISTER.md, RELEASE_CHECKLIST.md. The product plan is
+SECURITY_REPORT.md, BENCHMARK_REPORT.md, DEFECT_REGISTER.md, RELEASE_CHECKLIST.md, AUDIT_REPORT.md,
+RELEASE_READINESS.md. The product plan is
 docs/DIRECTIVE.md.
