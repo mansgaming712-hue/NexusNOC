@@ -86,14 +86,14 @@ func (l *Lab) http(ctx context.Context) error {
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
 		// Latency drifts between ~80 and ~450 ms, with occasional spikes.
 		base := 80 + 120*(1+math.Sin(float64(time.Now().Unix())/90))
-		if mrand.IntN(20) == 0 {
+		if mrand.IntN(20) == 0 { // #nosec G404 -- demo latency jitter, not security
 			base += 600
 		}
 		time.Sleep(time.Duration(base) * time.Millisecond)
 		_, _ = w.Write([]byte("slow but healthy\n"))
 	})
 	mux.HandleFunc("/flaky", func(w http.ResponseWriter, r *http.Request) {
-		if mrand.IntN(8) == 0 {
+		if mrand.IntN(8) == 0 { // #nosec G404 -- demo failure injection, not security
 			http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
 			return
 		}

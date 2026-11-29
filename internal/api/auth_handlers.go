@@ -125,7 +125,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 		CreatedAt: now, ExpiresAt: now + SessionIdle.Milliseconds(), LastSeen: now, IP: s.clientIP(r), UserAgent: ua}); err != nil {
 		return "", err
 	}
-	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: raw, Path: "/", HttpOnly: true, Secure: s.Cfg.CookieSecure,
+	// Secure follows NEXUSNOC_PUBLIC_URL (https => Secure) or NEXUSNOC_COOKIE_SECURE.
+	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: raw, // #nosec G124 -- Secure is configuration-driven, see above
+		Path: "/", HttpOnly: true, Secure: s.Cfg.CookieSecure,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(SessionAbsolute / time.Second)})
 	return csrf, nil
 }
@@ -282,7 +284,8 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if p.Session != nil {
 		_ = s.Store.DeleteSession(r.Context(), p.Session.IDHash)
 	}
-	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
+		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	s.audit(r, "auth.logout", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

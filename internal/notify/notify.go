@@ -229,7 +229,7 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 		cl, err = smtp.NewClient(conn, c.SMTPHost)
 	}
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return err
 	}
 	defer cl.Close()

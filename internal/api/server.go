@@ -616,12 +616,12 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	if f, err := s.Static.Open(p); err == nil {
 		st, _ := f.Stat()
-		f.Close()
+		_ = f.Close()
 		if st != nil && !st.IsDir() {
 			if strings.HasPrefix(p, "assets/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
-			http.ServeFileFS(w, r, s.Static, p)
+			http.ServeFileFS(w, r, s.Static, p) // #nosec G703 -- embedded fs.FS; Open rejects ".." and absolute paths
 			return
 		}
 	}

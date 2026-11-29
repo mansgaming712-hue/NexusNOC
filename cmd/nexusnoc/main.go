@@ -153,7 +153,7 @@ func healthcheck() error {
 		return err
 	}
 	c := &http.Client{Timeout: 3 * time.Second}
-	resp, err := c.Get("http://" + host + ":" + port + "/healthz")
+	resp, err := c.Get("http://" + host + ":" + port + "/healthz") // #nosec G704 -- fixed loopback health URL
 	if err != nil {
 		return err
 	}

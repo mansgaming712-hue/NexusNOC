@@ -25,8 +25,8 @@ type NTP struct {
 const ntpEpochOffset = 2208988800 // seconds between 1900 and 1970
 
 func toNTP(t time.Time) uint64 {
-	sec := uint64(t.Unix() + ntpEpochOffset)
-	frac := uint64(t.Nanosecond()) << 32 / 1e9
+	sec := uint64(t.Unix() + ntpEpochOffset)   // #nosec G115 -- wall-clock times are after 1900
+	frac := uint64(t.Nanosecond()) << 32 / 1e9 // #nosec G115 -- Nanosecond is in [0, 1e9)
 	return sec<<32 | frac
 }
 

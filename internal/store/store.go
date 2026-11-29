@@ -51,12 +51,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.SetMaxOpenConns(4)
 	}
 	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	s := &Store{DB: db}
 	if err := s.Migrate(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return s, nil

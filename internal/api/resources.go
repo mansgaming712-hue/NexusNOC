@@ -834,7 +834,7 @@ type channelReq struct {
 }
 
 func (s *Server) sealChannel(ctx context.Context, tenantID, id int64, cfg notify.Config) error {
-	b, _ := json.Marshal(cfg)
+	b, _ := json.Marshal(cfg) // #nosec G117 -- marshalled only to be encrypted by the secret box below
 	enc, err := s.Box.Seal(string(b), alert.ChannelAAD(id))
 	if err != nil {
 		return err

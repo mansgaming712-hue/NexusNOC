@@ -323,6 +323,7 @@ func (s *Store) CreateToken(ctx context.Context, t *APIToken) error {
 	return nil
 }
 
+// #nosec G101 -- a column list, not a credential
 const tokenCols = `id, tenant_id, user_id, name, prefix, token_hash, scopes, expires_at, created_at, last_used, revoked`
 
 func scanToken(sc interface{ Scan(...any) error }) (*APIToken, error) {

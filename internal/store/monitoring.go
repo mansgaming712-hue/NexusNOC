@@ -247,7 +247,7 @@ func (s *Store) BuildRollups(ctx context.Context, from, to int64) (int, error) {
 		var ok int
 		var rtt sql.NullInt64
 		if err := rows.Scan(&m, &ts, &ok, &rtt); err != nil {
-			rows.Close()
+			_ = rows.Close()
 			return 0, err
 		}
 		k := key{m, ts - ts%RollupBucketMS}
@@ -258,7 +258,7 @@ func (s *Store) BuildRollups(ctx context.Context, from, to int64) (int, error) {
 			agg[k] = nil
 		}
 	}
-	rows.Close()
+	_ = rows.Close()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
