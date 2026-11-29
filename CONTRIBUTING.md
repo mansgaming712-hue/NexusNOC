@@ -16,7 +16,7 @@ Thanks for helping. This page says how to set up, what we check, and the few rul
 
 ## Set up
 
-You need Go 1.26 and Node.js 22.
+You need Go 1.26.11 or later and Node.js 22.
 
 ```bash
 make build        # web UI + bin/nexusnoc

@@ -1,6 +1,6 @@
 # Test report
 
-Run on 2026-11-29 in a Linux amd64 sandbox (4 cores), Go 1.26.0 toolchain, Node.js 22. Tests ran as root, so the
+Run on 2026-11-29 in a Linux amd64 sandbox (4 cores), Go 1.26.0 toolchain (go.mod now requires 1.26.11; tests re-run on 1.26.11 pass), Node.js 22. Tests ran as root, so the
 raw-socket ICMP and MTR tests ran fully instead of skipping.
 
 ## Summary

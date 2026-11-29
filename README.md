@@ -104,7 +104,7 @@ Then open <http://localhost:8081>. Set `NEXUSNOC_DEMO_PASSWORD` to choose the pa
 <details>
 <summary><strong>Run without Docker</strong></summary>
 
-Needs Go 1.26 and Node.js 22.
+Needs Go 1.26.11 or later and Node.js 22.
 
 ```bash
 make build                 # builds the web UI and bin/nexusnoc with it embedded
