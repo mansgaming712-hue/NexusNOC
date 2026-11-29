@@ -38,6 +38,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=moderate
+      - name: WCAG contrast of the colour tokens
+        run: python3 ../tools/contrast/check.py src/styles.css
 
   secrets:
     runs-on: ubuntu-latest
