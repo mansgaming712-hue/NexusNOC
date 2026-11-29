@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
+
+## [0.1.0] - unreleased
+
+First public version. It replaces Who's On My WiFi with a broader, self-hosted network observability tool.
+
+### Added
+
+- Checks: ICMP echo (IPv4/IPv6), TCP connect, HTTP(S) with expected status and keyword, TLS certificate expiry and
+  hostname, DNS query, NTP offset. Intervals from 1 s to 24 h.
+- Statistics from measured replies only: loss, min/avg/max, standard deviation, jitter, p50/p95/p99.
+- Continuous MTR (IPv4/IPv6) with per-hop statistics, ECMP detection, route-change events and optional ASN lookup.
+- Alert rules on down, loss, latency (average and p95), jitter, certificate days left and an EWMA anomaly score, with
+  hysteresis, deduplication, recovery, maintenance windows and dependency suppression.
+- Incidents with acknowledge, assign, notes and resolve.
+- Notifications: signed webhook, Slack, Discord, Microsoft Teams, Telegram, email (STARTTLS or TLS), with retries and a
+  delivery log.
+- SLA reports with coverage and CSV export; ISP evidence report.
+- Multi-tenancy, five roles, scoped API tokens, Argon2id passwords, TOTP with recovery codes, session list and
+  revocation, login lockout, CSRF protection, audit log with CSV export.
+- REST API with a generated OpenAPI 3.1 document, Server-Sent Events, Prometheus metrics, health and readiness checks.
+- Destination policy that always refuses cloud metadata, multicast and reserved ranges.
+- Retention: raw samples 7 days, one-minute rollups 90 days (both configurable).
+- React web UI, labelled demo mode with a local lab.
+- Hardened container image (non-root, read-only root filesystem, only `NET_RAW`), Compose file, CI, CodeQL, Dependabot,
+  release script with SHA256SUMS and a CycloneDX SBOM.
+
+### Known gaps
+
+See [docs/limitations.md](docs/limitations.md).

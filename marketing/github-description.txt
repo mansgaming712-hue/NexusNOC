@@ -1,0 +1,1 @@
+Self-hosted network observability: ICMP, TCP, HTTP, TLS, DNS and NTP checks, continuous MTR, incidents, alerts and SLA/ISP reports. One Go binary, no fake numbers.

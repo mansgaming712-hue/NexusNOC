@@ -1,0 +1,55 @@
+# Configuration
+
+NexusNOC is configured only with environment variables. Invalid values stop the server at start with a message that
+names the variable. Everything else (monitors, rules, channels, users) is set in the UI or through the API.
+
+Variables marked **secret** also accept `<NAME>_FILE` pointing at a file that holds the value, for Docker or Kubernetes
+secrets. Don't put secrets in the Compose file; use an untracked `.env` file or a secrets manager.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_ADDR` | `:8080` | Listen address. The Compose file publishes it on `127.0.0.1` only |
+| `NEXUSNOC_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key. Created with mode 0700 |
+| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open, e.g. `https://noc.example.com`. Used for the Origin check on writes and for cookie `Secure` |
+| `NEXUSNOC_COOKIE_SECURE` | `true` if the public URL is `https` | Force the `Secure` cookie flag on or off |
+| `NEXUSNOC_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted |
+| `NEXUSNOC_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout |
+| `NEXUSNOC_SECRET_KEY` | generated | **secret.** At least 32 characters. Encrypts stored notification credentials and MFA seeds. If unset, a random key is written to `DATA_DIR/secret.key` (mode 0600) and reused |
+| `NEXUSNOC_METRICS_TOKEN` | empty | **secret.** When set, `/metrics` requires `Authorization: Bearer <token>`. When unset, `/metrics` is open to anyone who can reach the port |
+| `NEXUSNOC_ALLOW_CIDRS` | empty | If set, probes may only go to these ranges (plus nothing on the hard-deny list) |
+| `NEXUSNOC_DENY_CIDRS` | empty | Extra ranges probes may never reach |
+| `NEXUSNOC_ALLOW_LOOPBACK` | `false` | Allow probing `127.0.0.0/8` and `::1` |
+| `NEXUSNOC_ALLOW_LINK_LOCAL` | `false` | Allow `169.254.0.0/16` and `fe80::/10`. Cloud metadata addresses stay refused |
+| `NEXUSNOC_ASN_LOOKUP` | `true` | Look up the owner of **public** MTR hop addresses through Team Cymru's DNS service. This sends those public addresses to a third party; set `false` to keep them local |
+| `NEXUSNOC_SMTP_ALLOW_PLAINTEXT` | `false` | Allow email channels to send without TLS. Leave off except for a local relay |
+| `NEXUSNOC_WORKERS` | `128` | Probe worker pool size (1 to 4096) |
+| `NEXUSNOC_RETENTION_RAW_DAYS` | `7` | Days of raw samples (1 to 365) |
+| `NEXUSNOC_RETENTION_AGG_DAYS` | `90` | Days of one-minute rollups (1 to 3650) |
+| `NEXUSNOC_DEMO` | `false` | Start the labelled demo: a local lab on loopback and a seeded demo tenant |
+| `NEXUSNOC_DEMO_PASSWORD` | random | Demo login password; printed once in the log when not set |
+| `NEXUSNOC_NEW_PASSWORD` | – | Only read by `nexusnoc reset-password` |
+
+## Destination policy
+
+Probes and notification webhooks go through the same policy.
+
+- **Always refused:** `0.0.0.0/8`, cloud metadata (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`,
+  `fd00:ec2::254`), multicast, `240.0.0.0/4`, broadcast, `::/128`, `ff00::/8`.
+- **Refused unless allowed:** loopback and link-local (the two `ALLOW_` switches above).
+- **Allowed by default:** everything else, including private RFC 1918 and ULA ranges, because monitoring your own
+  network is the main use. Set `NEXUSNOC_ALLOW_CIDRS` to restrict probes to the ranges you own.
+
+The check happens on every resolved address and again when the socket connects, so DNS rebinding and redirects to a
+forbidden address are refused.
+
+## Example `.env`
+
+```
+NEXUSNOC_PUBLIC_URL=https://noc.example.com
+NEXUSNOC_TRUSTED_PROXIES=172.18.0.1
+NEXUSNOC_METRICS_TOKEN_FILE=/run/secrets/metrics_token
+NEXUSNOC_ALLOW_CIDRS=10.0.0.0/8,192.168.0.0/16,203.0.113.0/24
+NEXUSNOC_ASN_LOOKUP=false
+```
+
+Keep `.env` out of version control. The repository's `.gitignore` and `.dockerignore` already exclude it.

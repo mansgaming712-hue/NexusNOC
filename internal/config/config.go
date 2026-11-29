@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -128,6 +130,17 @@ func Load() (*Config, error) {
 		add(errors.New("NEXUSNOC_RETENTION_AGG_DAYS must be >= NEXUSNOC_RETENTION_RAW_DAYS"))
 	}
 	c.TrustedProxies = list("NEXUSNOC_TRUSTED_PROXIES")
+	for _, p := range c.TrustedProxies {
+		if _, perr := netip.ParsePrefix(p); perr != nil {
+			if _, aerr := netip.ParseAddr(p); aerr != nil {
+				add(fmt.Errorf("NEXUSNOC_TRUSTED_PROXIES: %q is not an address or CIDR", p))
+			}
+		}
+	}
+	var lvl slog.Level
+	if lerr := lvl.UnmarshalText([]byte(c.LogLevel)); lerr != nil {
+		add(errors.New("NEXUSNOC_LOG_LEVEL must be debug, info, warn or error"))
+	}
 	c.MetricsToken, err = secretFrom("NEXUSNOC_METRICS_TOKEN")
 	add(err)
 	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")

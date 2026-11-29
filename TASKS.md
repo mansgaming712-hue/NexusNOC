@@ -1,0 +1,44 @@
+# Tasks
+
+## Done (0.1.0)
+
+- [x] Probes: ICMP v4/v6, TCP, HTTP(S), TLS, DNS, NTP, with destination policy
+- [x] Statistics from measured samples only
+- [x] Continuous MTR with ECMP, route changes, loss attribution, ASN lookup
+- [x] Scheduler with bounded workers and missed-tick accounting
+- [x] Store: SQLite WAL, migrations, batched writes, rollups, retention
+- [x] Alert engine, incidents, maintenance, dependencies, notifications with retries
+- [x] SLA and ISP reports, CSV export
+- [x] Auth: Argon2id, TOTP, recovery codes, sessions, lockout, CSRF, RBAC, scoped tokens, audit log
+- [x] Multi-tenancy with isolation tests
+- [x] REST API, OpenAPI from the route table, SSE, Prometheus metrics, health checks
+- [x] React UI with wallboard, embedded with strict CSP
+- [x] Labelled demo mode with a local lab
+- [x] Hardened container, Compose, CI, CodeQL, Dependabot, release script, SBOM
+- [x] gosec, npm audit and secret scan clean
+- [x] Load test and micro-benchmarks
+- [x] Backup and restore drill
+- [x] Docs, licence audit, templates, brand assets, launch kit drafts, state files
+
+## Waiting for the owner
+
+- [ ] Approve creating the public repository, pushing and releasing (Gate T)
+
+## Blocked in this environment
+
+- [ ] Browser end-to-end tests (Gate J)
+- [ ] Screenshots, hero GIF and MP4 demos (Gate Q)
+- [ ] Local govulncheck run (runs in CI instead)
+
+## Next (0.2)
+
+- [ ] Playwright E2E suite
+- [ ] Record demos and screenshots
+- [ ] Kubernetes manifests and Helm chart, tested on kind
+- [ ] Public status pages
+- [ ] Require a metrics token by default (O-004)
+
+## Later
+
+- [ ] SNMP (§8), distributed agents (§16), discovery and topology (§14, §15), flows (§9), SSO (§23), BGP (§10),
+      telemetry (§11), HA (§17), automation (§22), server monitoring (§13)

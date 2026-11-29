@@ -1,0 +1,57 @@
+# Threat model
+
+Scope: NexusNOC 0.1, one node, deployed as documented (container, behind a TLS reverse proxy). Method: STRIDE over the
+trust boundaries below. Each threat names its mitigation and the test or evidence for it. Residual risks are listed at
+the end and are honest about what isn't covered.
+
+## Assets
+
+- Credentials: user passwords, session tokens, API tokens, MFA seeds, recovery codes, notification credentials, the
+  secret key.
+- Monitoring data: targets, internal addresses, latency history, incidents. Internal addresses tell an attacker about
+  the network.
+- The probe engine itself: a server that sends packets on request is a tool an attacker would like to borrow.
+
+## Trust boundaries
+
+1. Browser or script ↔ HTTP API (through the reverse proxy).
+2. Tenant ↔ tenant inside one instance.
+3. NexusNOC ↔ monitored networks (probes and MTR).
+4. NexusNOC ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
+5. Container ↔ host.
+
+## Threats and mitigations
+
+| # | Threat (STRIDE) | Mitigation | Evidence |
+|---|---|---|---|
+| T1 | Spoofing: password guessing | Argon2id, lockout after 5 failures, 10 logins per 5 min per address, generic errors | `TestLoginLockoutAndGenericErrors`, `TestLoginRateLimitPerIP` |
+| T2 | Spoofing: stolen password | Optional TOTP with single-use steps and recovery codes; session list and revocation | `TestMFAFlow`, `TestTOTPRFC6238` |
+| T3 | Spoofing: takeover of a fresh install | Setup works only while no user exists | `TestSetupOnlyOnce` |
+| T4 | Tampering: cross-site request forgery | SameSite=Strict cookie, CSRF token header, Origin check | `TestCSRFAndOrigin` |
+| T5 | Tampering: malformed or oversized input | 1 MiB body limit, strict JSON, field validation | `TestStrictJSON`, `TestValidate` |
+| T6 | Repudiation: denied admin actions | Audit log with actor, address, action, target; CSV export for auditors | `TestAuditTrail` |
+| T7 | Information disclosure: other tenant's data | Tenant from the principal in every query; 404 for foreign objects; tenant-partitioned live events | `TestTenantIsolation` (store and API), `TestTenantPartitioning` |
+| T8 | Information disclosure: credentials in the database | AES-256-GCM sealing bound to the row; token and session hashes only | `internal/secret` tests, `TestRecoveryCodesAndTokens` |
+| T9 | Information disclosure: XSS through device names or HTTP bodies | Text-only rendering in React, strict CSP, no inline scripts | `TestSecurityHeaders`, CSP in the UI smoke test |
+| T10 | Information disclosure: CSV injection | Formula-leading cells escaped | `TestCSVFormulaSafety` |
+| T11 | Elevation: SSRF to cloud metadata or the host | Destination policy on every resolved address and at connect time; metadata hard-denied; loopback and link-local off by default; no redirects to refused addresses | `TestMonitorValidationAndSSRF`, `TestMetadataNeverAllowed`, `TestControl`, `TestNoRedirects`, `TestPolicyBlocksMetadataWebhook` |
+| T12 | Elevation: token used beyond its owner | Scopes intersected with the owner's current role | `TestAPITokenScopes` |
+| T13 | Elevation: viewer changes config | Permission per route in one table | `TestRBAC`, `TestOpenAPICoversRoutes` |
+| T14 | Elevation: container escape surface | Non-root uid, read-only root, only `NET_RAW`, no setuid files | Compose smoke test, image inspection |
+| T15 | Denial of service: API flood or alert storm | 1,200 API requests per minute per address; notifications rate-limited per tenant; slow live-event subscribers dropped | `TestAPIRateLimitPerClient`, `TestTenantRateLimit`, `TestSlowSubscriberDrops` |
+| T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in BENCHMARK_REPORT.md |
+| T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
+
+## Residual risks
+
+- **An admin of a tenant can make NexusNOC probe any address the policy allows**, including private ranges by default.
+  That is the product's purpose. Restrict it with `NEXUSNOC_ALLOW_CIDRS` on shared instances.
+- **No TLS in the binary.** Without a reverse proxy, cookies and tokens cross the network in clear text.
+- **`/metrics` is unauthenticated unless `NEXUSNOC_METRICS_TOKEN` is set.** It exposes counts, not monitoring targets.
+- **ASN lookups disclose public hop addresses** to Team Cymru when enabled (the default).
+- **The secret key in the data volume:** anyone with the volume can decrypt stored credentials. Supply the key from a
+  secret store with `NEXUSNOC_SECRET_KEY_FILE` to separate them.
+- **SQLite backups** taken by copying files while the server runs can be inconsistent; see
+  [disaster-recovery.md](disaster-recovery.md).
+- **No independent penetration test** has been done. This model and the tests are the maintainers' own review.
+- **No SSO**, so password policy and MFA enforcement depend on each user.

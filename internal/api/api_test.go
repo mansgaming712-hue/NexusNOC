@@ -30,13 +30,13 @@ import (
 const testPassword = "correct-horse-battery-staple-42"
 
 type env struct {
-	t   *testing.T
+	t   testing.TB
 	srv *httptest.Server
 	st  *store.Store
 	api *Server
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -121,7 +121,7 @@ func (c *client) do(method, path string, body any, hdr ...string) (int, map[stri
 	return resp.StatusCode, out, resp.Header
 }
 
-func must(t *testing.T, code, want int, body map[string]any) {
+func must(t testing.TB, code, want int, body map[string]any) {
 	t.Helper()
 	if code != want {
 		t.Fatalf("status %d, want %d: %v", code, want, body)
@@ -534,5 +534,18 @@ func TestMetricsTokenProtects(t *testing.T) {
 	must(t, code, 200, b)
 	if !strings.Contains(b["raw"].(string), "nexusnoc_probes_total") {
 		t.Fatalf("metrics body: %v", b)
+	}
+}
+
+func TestAPIRateLimitPerClient(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	e.api.apiRate = newLimiter(5, time.Minute)
+	var last int
+	for i := 0; i < 8; i++ {
+		last, _, _ = c.do("GET", "/api/v1/sites", nil)
+	}
+	if last != 429 {
+		t.Fatalf("expected 429 once the per-client limit is used up, got %d", last)
 	}
 }

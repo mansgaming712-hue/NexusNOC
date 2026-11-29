@@ -1,0 +1,79 @@
+# Security
+
+This page describes the protections in NexusNOC 0.1 and how they are tested. What we defend against, and what we
+don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
+
+## Deployment
+
+- The Compose file publishes the port on `127.0.0.1` only. Expose NexusNOC through a TLS reverse proxy and set
+  `NEXUSNOC_PUBLIC_URL` to its `https` URL; cookies then get `Secure` and responses send HSTS.
+- The container runs as uid 10001 with a read-only root filesystem and a small `/tmp` tmpfs. All Linux capabilities
+  are dropped except `NET_RAW`, which ICMP and MTR need. The binary carries that one capability as a file capability.
+  `no-new-privileges` is left off because it would stop that file capability from applying; nothing else in the image
+  is setuid.
+- Base images are pinned by digest. The final image has no package manager step and no shell scripts at runtime.
+- The data directory is created with mode 0700 and files with umask 077.
+
+## Accounts and sessions
+
+- **Passwords:** Argon2id (64 MiB, 3 passes, 2 lanes, 16-byte salt). 12 to 128 characters, not on a common-password
+  list, not containing the email name.
+- **First run:** the setup endpoint creates the first super admin only while no user exists (`TestSetupOnlyOnce`).
+- **Lockout:** five wrong passwords lock the account for 15 minutes; login attempts are also limited to 10 per 5
+  minutes per client address. Errors don't say whether the email exists (`TestLoginLockoutAndGenericErrors`).
+- **Two-factor:** TOTP (RFC 6238, tested against the RFC vectors). A code is accepted once per time step, so it can't be
+  replayed. Ten one-time recovery codes are issued when two-factor is turned on; only their hashes are stored.
+- **Sessions:** random tokens stored as SHA-256 hashes. 12 hours idle and 7 days absolute lifetime. Users can see and
+  revoke their sessions; a password change signs out every other session
+  (`TestPasswordChangeRevokesOtherSessions`).
+- **Cookies:** `HttpOnly`, `SameSite=Strict`, `Secure` when served over https (`TestSessionCookieFlags`).
+- **CSRF:** cookie-authenticated writes need the `X-CSRF-Token` header and a same-origin `Origin` or `Referer`
+  (`TestCSRFAndOrigin`).
+
+## Authorisation and tenancy
+
+- Five roles with fixed permissions (see [api.md](api.md#permissions-by-role)). Every route declares its permission in
+  one table, and `TestOpenAPICoversRoutes` checks the table and the documentation agree.
+- API tokens are scoped, can expire, are shown once and stored as hashes. Effective rights are the token's scopes
+  intersected with the owner's current role (`TestAPITokenScopes`).
+- Every tenant-owned query takes the tenant from the authenticated principal. Another tenant's objects answer 404
+  (`TestTenantIsolation`, in both the store and the API). Live events are partitioned by tenant in the hub.
+- Every change is written to the audit log with actor, address, action and target (`TestAuditTrail`).
+
+## Input and output
+
+- JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).
+- Probe targets are validated (no schemes, paths or shell characters in host names) and every resolved address passes
+  the destination policy, again at connect time. Cloud metadata addresses are always refused, even for webhooks
+  (`TestMonitorValidationAndSSRF`, `TestPolicyBlocksMetadataWebhook`, `TestMetadataNeverAllowed`).
+- HTTP checks and webhooks don't follow redirects to refused addresses (`TestNoRedirects`).
+- CSV exports escape cells that a spreadsheet would run as formulas (`TestCSVFormulaSafety`).
+- The UI renders network data as text. The Content-Security-Policy allows only same-origin scripts, styles, fonts and
+  connections, no inline scripts, no framing (`TestSecurityHeaders`).
+
+## Secrets
+
+- Notification credentials and MFA seeds are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
+  `NEXUSNOC_SECRET_KEY` (at least 32 characters) or from a random key generated into the data volume. Each value is
+  bound to its owner with additional data, so a sealed value can't be moved to another row.
+- The API never returns stored credentials; the UI shows that one is set and lets you replace it.
+- Secrets can come from files (`*_FILE`) so they stay out of the environment listing.
+- Logs don't contain passwords, tokens or credentials.
+
+## Privacy
+
+- With `NEXUSNOC_ASN_LOOKUP=true` (the default), public MTR hop addresses are sent to Team Cymru's DNS service to find
+  their owner. Private addresses never are. Set it to `false` to keep everything local.
+- NexusNOC sends no telemetry and checks for no updates.
+
+## Supply chain
+
+- CI runs `go vet`, `go test -race`, `govulncheck`, `npm audit`, CodeQL, and a secret scan over every commit in history.
+- GitHub Actions are pinned to commit SHAs; Dependabot watches Go modules, npm, Actions and the Docker base images.
+- Releases come with `SHA256SUMS` and a CycloneDX SBOM.
+
+## Results of the 0.1 audit
+
+See [SECURITY_REPORT.md](../SECURITY_REPORT.md): gosec 0 open findings (18 reviewed suppressions with reasons),
+`npm audit` 0 vulnerabilities including development dependencies, secret scan clean. `govulncheck` couldn't reach its
+database from the build environment and runs in CI instead.

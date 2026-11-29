@@ -1,0 +1,94 @@
+# API
+
+Everything the UI does goes through the same REST API under `/api/v1`. The OpenAPI 3.1 document at
+`/api/v1/openapi.json` is generated from the server's route table, so it can't list an endpoint that doesn't exist
+(`TestOpenAPICoversRoutes`). The **Admin → API** page in the UI lists every route with the permission it needs.
+
+## Authentication
+
+**API tokens** (for scripts): create one under **Admin → API tokens**, choose scopes and an optional expiry. The token
+(`nxn_…`) is shown once; only its hash is stored.
+
+```bash
+curl -H "Authorization: Bearer $NEXUSNOC_TOKEN" https://noc.example.com/api/v1/monitors
+```
+
+A token's rights are its scopes **intersected** with its owner's role, so a token can never do more than the user who
+made it. Scopes: `read`, `monitors:write`, `incidents:write`, `alerts:write`.
+
+**Session cookies** (for the browser): `POST /api/v1/auth/login`, then `POST /api/v1/auth/mfa` if two-factor is on.
+Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/auth/me` and a same-origin `Origin`.
+
+## Permissions by role
+
+| Permission | super_admin | tenant_admin | operator | auditor | viewer |
+|---|---|---|---|---|---|
+| `read` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `monitors:write` | ✓ | ✓ | ✓ | | |
+| `incidents:write` | ✓ | ✓ | ✓ | | |
+| `alerts:write` | ✓ | ✓ | ✓ | | |
+| `users:manage` | ✓ | ✓ | | | |
+| `tokens:manage` | ✓ | ✓ | | | |
+| `audit:read` | ✓ | ✓ | | ✓ | |
+| `tenants:manage` | ✓ | | | | |
+| `settings:manage` | ✓ | | | | |
+
+## Conventions
+
+- JSON in and out. Unknown fields and bodies over 1 MiB are refused.
+- Errors: `{"error": "human message", "code": "machine_code"}` with 400, 401, 403, 404 or 429.
+- An object in another tenant answers 404.
+- Times are Unix milliseconds. Durations in field names carry their unit (`interval_s`, `timeout_ms`).
+- Latency values are `null` when nothing was measured.
+- Rate limit: 1,200 requests per minute per client address; login: 10 attempts per 5 minutes per address. Five wrong
+  passwords lock the account for 15 minutes.
+
+## Endpoints
+
+| Area | Endpoints |
+|---|---|
+| Health | `GET /healthz`, `GET /readyz` (checks the database), `GET /metrics` (Prometheus) |
+| Setup and auth | `GET/POST /api/v1/setup`, `POST /auth/login`, `/auth/mfa`, `/auth/logout`, `GET /auth/me`, `POST /auth/password`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`, `GET/DELETE /auth/sessions` |
+| Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/system` |
+| Sites | `GET/POST /sites`, `DELETE /sites/{id}` |
+| Monitors | `GET/POST /monitors`, `POST /monitors/test`, `GET/PUT/DELETE /monitors/{id}`, `GET /monitors/{id}/samples`, `/rollups`, `/sla` |
+| MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
+| Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
+| Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
+| Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants` |
+| Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |
+
+Paths after the first column are relative to `/api/v1`.
+
+## Examples
+
+Create an HTTP check:
+
+```bash
+curl -X POST -H "Authorization: Bearer $NEXUSNOC_TOKEN" -H 'Content-Type: application/json' \
+  https://noc.example.com/api/v1/monitors -d '{
+    "name": "Website", "kind": "http", "target": "https://www.example.com/",
+    "interval_s": 30, "timeout_ms": 5000, "enabled": true,
+    "options": {"expect_status": "200-299", "keyword": "Example"}
+  }'
+```
+
+Scrape metrics:
+
+```yaml
+scrape_configs:
+  - job_name: nexusnoc
+    authorization: { credentials_file: /etc/prometheus/nexusnoc_token }
+    static_configs: [{ targets: ["noc.example.com:443"] }]
+    scheme: https
+```
+
+## Webhook payloads
+
+Webhook channels `POST` JSON with these headers:
+
+- `X-NexusNOC-Event`: `incident.opened`, `incident.resolved` or `test`
+- `X-NexusNOC-Timestamp`: Unix seconds
+- `X-NexusNOC-Signature`: `sha256=` followed by the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with the channel secret (only when a secret is set)
+
+Check the signature with a constant-time comparison and refuse old timestamps to stop replays.

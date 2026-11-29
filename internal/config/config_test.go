@@ -40,6 +40,18 @@ func TestLoadRejects(t *testing.T) {
 	}
 	t.Setenv("NEXUSNOC_WORKERS", "")
 	t.Setenv("NEXUSNOC_DEMO", "")
+	for k, v := range map[string]string{"NEXUSNOC_TRUSTED_PROXIES": "10.0.0.1,not-a-proxy", "NEXUSNOC_LOG_LEVEL": "loud"} {
+		t.Setenv(k, v)
+		if _, err := Load(); err == nil {
+			t.Fatalf("%s=%q accepted", k, v)
+		}
+		t.Setenv(k, "")
+	}
+	t.Setenv("NEXUSNOC_TRUSTED_PROXIES", "10.0.0.1,172.18.0.0/16")
+	if _, err := Load(); err != nil {
+		t.Fatalf("valid proxies refused: %v", err)
+	}
+	t.Setenv("NEXUSNOC_TRUSTED_PROXIES", "")
 	t.Setenv("NEXUSNOC_SECRET_KEY", "short")
 	c, err := Load()
 	if err != nil {

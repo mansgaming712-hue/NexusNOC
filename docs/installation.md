@@ -1,0 +1,114 @@
+# Installation
+
+## Docker Compose (recommended)
+
+```bash
+git clone https://github.com/mansgaming712-hue/nexusnoc.git
+cd nexusnoc
+docker compose up -d --build
+docker compose ps          # wait for "healthy"
+```
+
+Open <http://localhost:8080> and create the super admin. The first-run setup is accepted only once; after that the
+setup endpoint refuses.
+
+What the Compose file sets up:
+
+- Port 8080 bound to `127.0.0.1` only.
+- Read-only root filesystem, `/tmp` as a 16 MB tmpfs, all capabilities dropped except `NET_RAW` (for ICMP and MTR).
+- A named volume `nexusnoc-data` for the database and the generated secret key.
+- Log rotation at 10 MB, three files.
+
+### Behind a reverse proxy
+
+Expose NexusNOC only through TLS. Example for Caddy:
+
+```
+noc.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Then set, for example in a `.env` file next to the Compose file (never commit it):
+
+```
+NEXUSNOC_PUBLIC_URL=https://noc.example.com
+```
+
+With an `https` public URL, session cookies get the `Secure` flag and the server checks the `Origin` of writes against
+it. If the proxy forwards the client address, list the proxy in `NEXUSNOC_TRUSTED_PROXIES` so rate limits and the audit
+log see the real client; otherwise `X-Forwarded-For` is ignored.
+
+### Demo
+
+```bash
+docker compose --profile demo up -d --build
+docker compose logs demo | grep -i password
+```
+
+The demo listens on <http://localhost:8081>, signs in as `demo@nexusnoc.local`, and is labelled as a demo on every page.
+Its data is simulated by a lab on loopback inside the container; it is never mixed with a real instance's data.
+
+## Binary
+
+Release archives contain one static binary per platform, plus `SHA256SUMS` and a CycloneDX SBOM. Verify, then run:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+tar xzf nexusnoc_0.1.0_linux_amd64.tar.gz
+sudo setcap cap_net_raw+ep nexusnoc_0.1.0_linux_amd64/nexusnoc   # only for ICMP and MTR
+NEXUSNOC_DATA_DIR=/var/lib/nexusnoc ./nexusnoc_0.1.0_linux_amd64/nexusnoc serve
+```
+
+A minimal systemd unit:
+
+```ini
+[Unit]
+Description=NexusNOC
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/nexusnoc serve
+Environment=NEXUSNOC_ADDR=127.0.0.1:8080
+Environment=NEXUSNOC_DATA_DIR=/var/lib/nexusnoc
+DynamicUser=yes
+StateDirectory=nexusnoc
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The systemd unit above hasn't been tested by the maintainers yet; treat it as a starting point.
+
+## From source
+
+```bash
+make build      # needs Go 1.26 and Node.js 22
+./bin/nexusnoc serve
+```
+
+## Upgrading
+
+Database migrations run on start and are idempotent (`TestMigrationsIdempotent`). Back up the data volume first
+([disaster-recovery.md](disaster-recovery.md)), then pull and restart:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+## Forgotten password
+
+```bash
+docker compose exec -e NEXUSNOC_NEW_PASSWORD='a new long passphrase' nexusnoc \
+  nexusnoc reset-password -email you@example.com
+```
+
+The new password must meet the same policy as in the UI. All of that user's sessions are revoked.

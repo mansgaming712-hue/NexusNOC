@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest something NexusNOC should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation, not only the solution.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like NexusNOC to do?
+    validations: { required: true }
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead?
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: This only observes networks; it doesn't attack, flood or reconfigure devices.
+          required: true
