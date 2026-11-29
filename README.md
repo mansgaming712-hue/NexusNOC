@@ -147,17 +147,18 @@ vulnerability privately as described in [SECURITY.md](SECURITY.md).
 
 ## Benchmark results
 
-Measured on one Linux sandbox (Intel Xeon 2.1 GHz, 4 cores), against the demo's local lab on loopback, so network
+Measured on one Linux sandbox (Intel Xeon 2.1 GHz, 4 cores, 16 GB RAM), against the demo's local lab on loopback, so network
 latency isn't part of the numbers. Your results will differ; the method is in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)
-and `scripts/load-test.sh` repeats it.
+and `scripts/load-test.sh` and `scripts/soak-test.sh` repeat it.
 
 | Test | Result |
 |---|---|
-| 1,000 TCP checks every 10 s for 90 s | 0 missed ticks, average schedule delay 0.62 ms (max 9.5 ms), 0 dropped writes, 84 MB RSS, 16.5 % of one CPU core on average |
-| Write path, batches of 1,000 samples | about 141,700 samples/s |
-| `GET /api/v1/overview` with 50 monitors | 1.0 ms |
-| 24 h of 1-minute samples for one monitor | 4.8 ms |
-| 30-day SLA for one monitor | 0.58 ms |
+| 1,000 TCP checks every 10 s for 90 s | 0 missed ticks, average schedule delay 0.59 ms (max 10.1 ms), 0 dropped writes, 89 MB RSS, 12.6 % of one CPU core on average |
+| The same for 30 minutes | 185,952 probes, 0 missed ticks, 0 dropped writes, memory flat (83 to 100 MB), 9.3 % of one core, overview API median under 12 ms |
+| Write path, batches of 1,000 samples | about 144,500 samples/s |
+| `GET /api/v1/overview` with 50 monitors | 0.99 ms |
+| 24 h of 1-minute samples for one monitor | 5.4 ms |
+| 30-day SLA for one monitor | 0.54 ms |
 
 ## How it compares
 

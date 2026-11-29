@@ -16,7 +16,7 @@ dependencies. Notifications to webhooks (HMAC-signed), Slack, Discord, Teams, Te
 5/ Built carefully: Argon2id, TOTP, scoped tokens, tenant isolation tests, strict CSP, SSRF-safe probe policy,
 non-root read-only container. gosec, npm audit and a history-wide secret scan are clean.
 
-6/ Measured on 4 cores: 1,000 checks every 10 s, 0 missed ticks, 84 MB RAM.
+6/ Measured on 4 cores: 1,000 checks every 10 s, 0 missed ticks, 89 MB RAM.
 
 7/ Not there yet: SNMP, flows, BGP, distributed agents, HA, SSO. They're on the roadmap and listed plainly in the docs.
 Apache-2.0. Feedback and contributions welcome.

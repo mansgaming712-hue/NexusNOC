@@ -10,7 +10,7 @@ Go gives static binaries, cheap concurrency for thousands of probe loops, and go
 ## D-002 SQLite (pure Go, modernc.org/sqlite) in WAL mode
 
 No external database to install, no cgo, works in a read-only container with one volume. Writes are batched through a
-queue, which reached about 141,700 samples/s in batches of 1,000. Cost: single writer, no HA, backups need care
+queue, which reached about 144,500 samples/s in batches of 1,000. Cost: single writer, no HA, backups need care
 (docs/disaster-recovery.md). A storage interface for PostgreSQL is on the roadmap.
 
 ## D-003 React + TypeScript with Vite, embedded, no runtime CDN

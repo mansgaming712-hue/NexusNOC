@@ -7,7 +7,7 @@ They show the order of magnitude on modest hardware, not a guarantee.
 
 | Checks | Interval | Result |
 |---|---|---|
-| 1,000 | 10 s (100 checks/s) | Measured: 0 missed ticks, 0.62 ms average schedule delay, 84 MB RSS, 16.5 % of one core |
+| 1,000 | 10 s (100 checks/s) | Measured: 0 missed ticks, 0.59 ms average schedule delay, 89 MB RSS, 12.6 % of one core; over 30 minutes, memory flat and 9.3 % of one core |
 | More than 100 checks/s | – | Not measured yet. Watch `nexusnoc_scheduler_missed_ticks_total` and the write queue |
 
 What drives cost is checks per second and how long each check waits. A check against a slow or dead target holds a
@@ -40,8 +40,8 @@ Run them with `go test -run x -bench . -benchmem ./internal/...`.
 
 | Benchmark | Result |
 |---|---|
-| Statistics over 600 samples | 31.6 µs |
-| Insert 1 / 100 / 1,000 samples per batch | 15,600 / 58,000 / 141,700 samples/s |
-| `GET /api/v1/overview`, 50 monitors | 1.0 ms |
-| `GET /monitors/{id}/samples`, 24 h of 1-minute data | 4.8 ms |
-| `GET /monitors/{id}/sla`, 30 days | 0.58 ms |
+| Statistics over 600 samples | 33.5 µs |
+| Insert 1 / 100 / 1,000 samples per batch | 16,200 / 62,400 / 144,500 samples/s |
+| `GET /api/v1/overview`, 50 monitors | 0.99 ms |
+| `GET /monitors/{id}/samples`, 24 h of 1-minute data | 5.4 ms |
+| `GET /monitors/{id}/sla`, 30 days | 0.54 ms |

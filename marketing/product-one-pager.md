@@ -28,7 +28,7 @@ One Go binary with an embedded database and web UI. Ships as a non-root, read-on
 
 ## Measured
 
-4 cores: 1,000 checks every 10 s, 0 missed ticks, 0.62 ms average scheduling delay, 84 MB RAM.
+4 cores: 1,000 checks every 10 s, 0 missed ticks, 0.59 ms average scheduling delay, 89 MB RAM.
 
 ## Today's limits
 

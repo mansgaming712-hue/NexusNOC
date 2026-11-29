@@ -27,7 +27,7 @@ cd nexusnoc && docker compose up -d --build
 Buka http://localhost:8080 dan buat akun admin pertama. Mau lihat dulu tanpa memantau apa pun? Jalankan mode demo:
 `docker compose --profile demo up -d --build` lalu buka http://localhost:8081. Mode demo selalu diberi label jelas.
 
-Hasil uji di mesin 4 core: 1.000 cek setiap 10 detik berjalan tanpa satu pun jadwal terlewat, dengan memori 84 MB.
+Hasil uji di mesin 4 core: 1.000 cek setiap 10 detik berjalan tanpa satu pun jadwal terlewat, dengan memori 89 MB.
 
 Yang belum ada: SNMP, NetFlow, BGP, agen terdistribusi, high availability dan SSO. Semuanya ada di roadmap dan ditulis
 apa adanya di dokumentasi. Lisensi Apache-2.0. Masukan dan kontribusi sangat diterima.

@@ -19,7 +19,7 @@ Some details that might interest HN:
   and the check is repeated at socket connect time to stop DNS rebinding.
 - The container runs as non-root on a read-only filesystem with only CAP_NET_RAW, granted as a file capability on the
   binary.
-- On 4 cores, 1,000 checks every 10 s ran with zero missed ticks and 84 MB RSS.
+- On 4 cores, 1,000 checks every 10 s ran with zero missed ticks and 89 MB RSS.
 
 It's early. No SNMP, flows, distributed agents or HA yet, and the UI has no browser end-to-end tests. I'd like feedback
 on the MTR loss attribution and on what you'd need next.

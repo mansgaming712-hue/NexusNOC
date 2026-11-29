@@ -45,6 +45,9 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 - **Accessibility** hasn't been audited with a screen reader.
 - **Scale beyond the benchmark** (more than about 100 checks per second on 4 cores) hasn't been measured.
 - **No independent security review or penetration test.**
+- **Per-tenant target scopes are off by default.** On a server shared by several tenants, set `NEXUSNOC_ALLOW_CIDRS`
+  and a scope for each tenant ([configuration.md](configuration.md#limiting-a-tenants-targets)).
+- **Narrow screens:** 22 of the UI's 24 tables don't scroll sideways on their own and may widen the page on a phone.
 
 ## By design
 

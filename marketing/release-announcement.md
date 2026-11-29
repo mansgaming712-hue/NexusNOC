@@ -20,8 +20,8 @@ a provider. It replaces Who's On My WiFi, which only listed devices on a home ne
 
 ## Measured, not promised
 
-On a 4-core sandbox, 1,000 TCP checks every 10 seconds ran for 90 seconds with no missed ticks, 0.62 ms average
-scheduling delay and 84 MB of memory. Details and the script to repeat it are in BENCHMARK_REPORT.md.
+On a 4-core sandbox, 1,000 TCP checks every 10 seconds ran for 90 seconds with no missed ticks, 0.59 ms average
+scheduling delay and 89 MB of memory. Details and the script to repeat it are in BENCHMARK_REPORT.md.
 
 ## Not there yet
 

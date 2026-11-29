@@ -13,7 +13,7 @@ What it does today:
 • SLA and ISP evidence reports
 • Multi-tenant RBAC, TOTP, scoped API tokens, audit log, OpenAPI, Prometheus metrics
 
-It runs as one hardened container. On 4 cores it kept 1,000 checks every 10 seconds on schedule with 84 MB of memory.
+It runs as one hardened container. On 4 cores it kept 1,000 checks every 10 seconds on schedule with 89 MB of memory.
 
 It's early: SNMP, flow analytics, distributed agents and high availability are still on the roadmap. If you run
 networks, I'd value your feedback on what matters most next.
