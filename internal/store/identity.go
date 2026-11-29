@@ -34,10 +34,33 @@ type Tenant struct {
 	Name      string `json:"name"`
 	Slug      string `json:"slug"`
 	CreatedAt int64  `json:"created_at"`
+	// TargetAllow lists the CIDRs this tenant may probe; empty means the
+	// server-wide policy alone decides.
+	TargetAllow []string `json:"target_allow"`
+}
+
+func splitScope(s string) []string {
+	f := strings.Fields(s)
+	if f == nil {
+		return []string{}
+	}
+	return f
+}
+
+// SetTenantTargets replaces a tenant's target scope.
+func (s *Store) SetTenantTargets(ctx context.Context, id int64, allow []string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE tenants SET target_allow = ? WHERE id = ?`, strings.Join(allow, " "), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) CreateTenant(ctx context.Context, name, slug string) (*Tenant, error) {
-	t := &Tenant{Name: name, Slug: strings.ToLower(slug), CreatedAt: Now()}
+	t := &Tenant{Name: name, Slug: strings.ToLower(slug), CreatedAt: Now(), TargetAllow: []string{}}
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO tenants(name, slug, created_at) VALUES (?, ?, ?)`, t.Name, t.Slug, t.CreatedAt)
 	if err != nil {
 		return nil, err
@@ -47,7 +70,7 @@ func (s *Store) CreateTenant(ctx context.Context, name, slug string) (*Tenant, e
 }
 
 func (s *Store) ListTenants(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, slug, created_at FROM tenants ORDER BY id`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -55,9 +78,11 @@ func (s *Store) ListTenants(ctx context.Context) ([]Tenant, error) {
 	var out []Tenant
 	for rows.Next() {
 		var t Tenant
-		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt); err != nil {
+		var scope string
+		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope); err != nil {
 			return nil, err
 		}
+		t.TargetAllow = splitScope(scope)
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -65,10 +90,12 @@ func (s *Store) ListTenants(ctx context.Context) ([]Tenant, error) {
 
 func (s *Store) GetTenant(ctx context.Context, id int64) (*Tenant, error) {
 	var t Tenant
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, slug, created_at FROM tenants WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt)
+	var scope string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
+	t.TargetAllow = splitScope(scope)
 	return &t, err
 }
 

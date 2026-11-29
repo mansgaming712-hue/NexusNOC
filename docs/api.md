@@ -55,7 +55,7 @@ Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/aut
 | MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
-| Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants` |
+| Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
 | Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |
 
 Paths after the first column are relative to `/api/v1`.

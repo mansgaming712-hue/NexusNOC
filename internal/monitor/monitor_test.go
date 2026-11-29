@@ -2,8 +2,10 @@ package monitor
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,5 +170,27 @@ func TestMTRDeniedTarget(t *testing.T) {
 	s, _ := r.StatusOne(tid, tg.ID)
 	if s.State != "error" {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A tenant scope is enforced when connecting, so a hostname that resolves
+// outside it (here "localhost" -> loopback) is refused even though the
+// server-wide policy would allow loopback.
+func TestTenantScopeAtProbeTime(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	base, _ := policy.New(policy.Config{AllowLoopback: true})
+	m := store.Monitor{Name: "h", Kind: "tcp", Target: "localhost", Port: port, IntervalS: 10, TimeoutMS: 1000, Options: map[string]string{}}
+	if res, err := RunOnce(context.Background(), m, base); err != nil || !res.OK {
+		t.Fatalf("base policy: %+v %v", res, err)
+	}
+	scoped, _ := base.Restrict([]string{"10.0.0.0/8"})
+	res, err := RunOnce(context.Background(), m, scoped)
+	if err == nil && res.OK {
+		t.Fatal("probe reached an address outside the tenant scope")
+	}
+	if msg := fmt.Sprint(err, res.Error); !strings.Contains(msg, "not allowed by policy") {
+		t.Fatalf("refused for the wrong reason: %s", msg)
 	}
 }

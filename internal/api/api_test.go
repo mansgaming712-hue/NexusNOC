@@ -60,7 +60,9 @@ func newEnv(t testing.TB) *env {
 	sched := monitor.New(st, pol, eng, h, log, 4)
 	runner := monitor.NewMTRRunner(st, pol, h, enrich.New(false))
 	cfg := &config.Config{RawRetention: 7 * 24 * time.Hour, AggRetention: 90 * 24 * time.Hour}
-	a := New(&Server{Cfg: cfg, Store: st, Box: box, Policy: pol, Hub: h, Sched: sched, MTR: runner, Alerts: eng, Queue: q, Log: log})
+	scopes := policy.NewRegistry(func(int64) *policy.Policy { return pol })
+	sched.PolicyFor, runner.PolicyFor = scopes.For, scopes.For
+	a := New(&Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: scopes.For, Scopes: scopes, Hub: h, Sched: sched, MTR: runner, Alerts: eng, Queue: q, Log: log})
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, st: st, api: a}
@@ -575,3 +577,60 @@ func TestReadyzReportsFailingWrites(t *testing.T) {
 }
 
 func jsonString(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// A super admin can confine a tenant to its own address ranges; the tenant
+// can't widen it, and other tenants are unaffected.
+func TestTenantTargetScope(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/tenants", map[string]string{"name": "Branch"})
+	must(t, code, 201, b)
+	tid := strconv.FormatInt(int64(b["id"].(float64)), 10)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "br@example.com", "name": "Br", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	must(t, code, 201, b)
+	br, _ := e.login("br@example.com", testPassword)
+
+	// Only a super admin may set it.
+	if code, b, _ := br.do("PUT", "/api/v1/tenants/"+tid+"/targets", map[string]any{"allow": []string{"0.0.0.0/0"}}); code != 403 {
+		t.Fatalf("tenant admin changed its own scope: %d %v", code, b)
+	}
+	for _, bad := range [][]string{{"not-a-cidr"}, {"10.0.0.0/33"}} {
+		if code, b, _ := owner.do("PUT", "/api/v1/tenants/"+tid+"/targets", map[string]any{"allow": bad}); code != 400 {
+			t.Fatalf("bad scope %v accepted: %d %v", bad, code, b)
+		}
+	}
+	if code, b, _ := owner.do("PUT", "/api/v1/tenants/999/targets", map[string]any{"allow": []string{"10.0.0.0/8"}}); code != 404 {
+		t.Fatalf("unknown tenant: %d %v", code, b)
+	}
+	code, b, _ = owner.do("PUT", "/api/v1/tenants/"+tid+"/targets", map[string]any{"allow": []string{"198.51.100.0/24", "192.0.2.5"}})
+	must(t, code, 200, b)
+	if got := jsonString(b["target_allow"]); got != `["198.51.100.0/24","192.0.2.5/32"]` {
+		t.Fatalf("stored scope: %s", got)
+	}
+
+	mon := func(c *client, target string) (int, map[string]any) {
+		code, b, _ := c.do("POST", "/api/v1/monitors", map[string]any{"name": "m " + target, "kind": "tcp", "target": target, "port": 443, "interval_s": 60})
+		return code, b
+	}
+	if code, b := mon(br, "198.51.100.7"); code != 201 {
+		t.Fatalf("in-scope monitor refused: %d %v", code, b)
+	}
+	if code, b := mon(br, "203.0.113.9"); code != 400 {
+		t.Fatalf("out-of-scope monitor accepted: %d %v", code, b)
+	}
+	// The owner's own tenant has no scope.
+	if code, b := mon(owner, "203.0.113.9"); code != 201 {
+		t.Fatalf("scope leaked to another tenant: %d %v", code, b)
+	}
+	// Recorded in the acting super admin's audit log, like tenant.create.
+	_, au, _ := owner.do("GET", "/api/v1/audit", nil)
+	if !strings.Contains(jsonString(au), "tenant.targets") {
+		t.Fatalf("scope change not audited: %v", au)
+	}
+	// Clearing it restores the server-wide policy.
+	code, b, _ = owner.do("PUT", "/api/v1/tenants/"+tid+"/targets", map[string]any{"allow": []string{}})
+	must(t, code, 200, b)
+	if code, b := mon(br, "203.0.113.10"); code != 201 {
+		t.Fatalf("after clearing the scope: %d %v", code, b)
+	}
+}

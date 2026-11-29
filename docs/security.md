@@ -45,7 +45,10 @@ don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as descr
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).
 - Probe targets are validated (no schemes, paths or shell characters in host names) and every resolved address passes
   the destination policy, again at connect time. Cloud metadata addresses are always refused, even for webhooks
-  (`TestMonitorValidationAndSSRF`, `TestPolicyBlocksMetadataWebhook`, `TestMetadataNeverAllowed`).
+  (`TestMonitorValidationAndSSRF`, `TestPolicyBlocksMetadataWebhook`, `TestMetadataNeverAllowed`). IPv6 forms that
+  embed an IPv4 address (NAT64, 6to4, IPv4-compatible) are checked as that IPv4 address too (`TestEmbeddedIPv4`).
+- A super admin can limit each tenant to its own CIDRs on top of the server-wide policy; tenant admins can't change it
+  (`TestTenantTargetScope`, `TestRestrictScope`, `TestTenantScopeAtProbeTime`).
 - HTTP checks and webhooks don't follow redirects to refused addresses (`TestNoRedirects`).
 - CSV exports escape cells that a spreadsheet would run as formulas (`TestCSVFormulaSafety`).
 - The UI renders network data as text. The Content-Security-Policy allows only same-origin scripts, styles, fonts and

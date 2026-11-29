@@ -30,6 +30,44 @@ type Policy struct {
 	allow []netip.Prefix
 	// Operator-configured extra deny list.
 	deny []netip.Prefix
+	// Per-tenant scope set by a super admin (Restrict): when non-empty the
+	// address must also be inside it.
+	scope []netip.Prefix
+}
+
+// Restrict returns a copy of p that additionally requires every address to be
+// inside one of the given CIDRs. It never loosens p: the server-wide rules
+// still apply. An empty list returns p unchanged.
+func (p *Policy) Restrict(cidrs []string) (*Policy, error) {
+	scope, err := ParseScope(cidrs)
+	if err != nil {
+		return nil, err
+	}
+	if len(scope) == 0 {
+		return p, nil
+	}
+	c := *p
+	c.scope = scope
+	return &c, nil
+}
+
+// MaxScope caps the number of CIDRs in a tenant scope.
+const MaxScope = 64
+
+// ParseScope validates a tenant scope.
+func ParseScope(cidrs []string) ([]netip.Prefix, error) {
+	if len(cidrs) > MaxScope {
+		return nil, fmt.Errorf("at most %d entries", MaxScope)
+	}
+	out := make([]netip.Prefix, 0, len(cidrs))
+	for _, s := range cidrs {
+		pf, err := parsePrefix(s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pf)
+	}
+	return out, nil
 }
 
 func mustPrefixes(s ...string) []netip.Prefix {
@@ -113,6 +151,19 @@ func (p *Policy) Check(ip net.IP) error {
 		return fmt.Errorf("%w: invalid address", ErrDenied)
 	}
 	a = a.Unmap()
+	// An IPv6 address can carry an IPv4 one (NAT64, 6to4, IPv4-compatible).
+	// A gateway on the path may translate it, so the embedded address must
+	// pass the deny rules too: 64:ff9b::a9fe:a9fe reaches 169.254.169.254.
+	if v4, ok := embeddedV4(a); ok {
+		switch {
+		case contains(p.hardDeny, v4):
+			return fmt.Errorf("%w: %s embeds %s, a reserved or metadata address", ErrDenied, a, v4)
+		case contains(p.deny, v4):
+			return fmt.Errorf("%w: %s embeds %s, which is in the deny list", ErrDenied, a, v4)
+		case contains(p.defaultDeny, v4) && !contains(p.allow, v4):
+			return fmt.Errorf("%w: %s embeds %s, a loopback or link-local address", ErrDenied, a, v4)
+		}
+	}
 	switch {
 	case contains(p.hardDeny, a):
 		return fmt.Errorf("%w: %s is a reserved or metadata address", ErrDenied, a)
@@ -122,8 +173,34 @@ func (p *Policy) Check(ip net.IP) error {
 		return fmt.Errorf("%w: %s is not in the allow list", ErrDenied, a)
 	case contains(p.defaultDeny, a) && !contains(p.allow, a):
 		return fmt.Errorf("%w: %s is loopback or link-local (enable it explicitly)", ErrDenied, a)
+	case len(p.scope) > 0 && !contains(p.scope, a):
+		return fmt.Errorf("%w: %s is outside this tenant's allowed targets", ErrDenied, a)
 	}
 	return nil
+}
+
+var (
+	nat64WKP  = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour = netip.MustParsePrefix("2002::/16")
+	v4Compat  = netip.MustParsePrefix("::/96")
+)
+
+// embeddedV4 returns the IPv4 address carried inside a NAT64 (RFC 6052 well-known
+// prefix), 6to4 (RFC 3056) or IPv4-compatible IPv6 address.
+func embeddedV4(a netip.Addr) (netip.Addr, bool) {
+	if !a.Is6() {
+		return netip.Addr{}, false
+	}
+	b := a.As16()
+	switch {
+	case nat64WKP.Contains(a):
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true
+	case v4Compat.Contains(a) && a.Compare(netip.IPv6Loopback()) > 0:
+		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
+	}
+	return netip.Addr{}, false
 }
 
 // Control is a net.Dialer Control hook that enforces the policy on the exact

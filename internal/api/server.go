@@ -49,6 +49,8 @@ type Server struct {
 	Static fs.FS // built web UI; nil serves a placeholder
 	// PolicyFor picks the destination policy per tenant (nil = Policy).
 	PolicyFor func(tenantID int64) *policy.Policy
+	// Scopes holds per-tenant target scopes; nil disables the scope endpoint.
+	Scopes *policy.Registry
 	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
 	RawSocket bool
 
@@ -579,6 +581,7 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/audit", auth.PermAuditRead, false, s.listAudit, ""},
 		{"GET", "/api/v1/tenants", auth.PermTenantsManage, false, s.listTenants, ""},
 		{"POST", "/api/v1/tenants", auth.PermTenantsManage, false, s.createTenant, ""},
+		{"PUT", "/api/v1/tenants/{id}/targets", auth.PermTenantsManage, false, s.setTenantTargets, ""},
 		{"GET", "/api/v1/reports/sla", auth.PermRead, false, s.slaReport, ""},
 		{"GET", "/api/v1/reports/isp", auth.PermRead, false, s.ispReport, ""},
 	}

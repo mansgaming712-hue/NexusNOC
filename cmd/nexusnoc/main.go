@@ -245,6 +245,19 @@ func serve() error {
 		}
 	}
 
+	// Per-tenant target scopes (set by a super admin) narrow the policy above.
+	scopes := policy.NewRegistry(policyFor)
+	tenants, err := st.ListTenants(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tenants {
+		if err := scopes.Set(t.ID, t.TargetAllow); err != nil {
+			return fmt.Errorf("tenant %d target scope: %w", t.ID, err)
+		}
+	}
+	policyFor = scopes.For
+
 	h := hub.New()
 	notifyPol := pol
 	sender := &notify.Sender{Policy: notifyPol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
@@ -261,7 +274,7 @@ func serve() error {
 		log.Warn(monitor.PermissionHint + "; MTR targets will show an error until it is granted")
 	}
 
-	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Hub: h, Sched: sched, MTR: runner,
+	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
 		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}

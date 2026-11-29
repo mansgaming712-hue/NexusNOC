@@ -12,6 +12,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
@@ -1246,4 +1247,54 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "tenant.create", "tenant:"+idStr(t.ID), "ok")
 	writeJSON(w, 201, t)
+}
+
+// setTenantTargets limits which addresses a tenant's monitors and MTR targets
+// may reach, on top of the server-wide policy. Super admins only. An empty
+// list removes the limit.
+func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		bad(w, "bad id")
+		return
+	}
+	var req struct {
+		Allow []string `json:"allow"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if s.Scopes == nil {
+		fail(w, http.StatusNotImplemented, "not_supported", "target scopes are not enabled on this server")
+		return
+	}
+	if _, err := s.Store.GetTenant(r.Context(), id); err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	pfx, err := policy.ParseScope(req.Allow)
+	if err != nil {
+		bad(w, "allow: "+err.Error())
+		return
+	}
+	allow := make([]string, 0, len(pfx))
+	for _, p := range pfx {
+		allow = append(allow, p.String())
+	}
+	if err := s.Store.SetTenantTargets(r.Context(), id, allow); err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	if err := s.Scopes.Set(id, allow); err != nil {
+		internal(w, s, err)
+		return
+	}
+	s.Sched.RestartTenant(id)
+	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
+	t, err := s.Store.GetTenant(r.Context(), id)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	writeJSON(w, 200, t)
 }

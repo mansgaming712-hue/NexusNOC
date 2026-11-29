@@ -238,6 +238,20 @@ func (s *Scheduler) policy(tenantID int64) *policy.Policy {
 	return s.Policy
 }
 
+// RestartTenant stops a tenant's loops so the next reconcile starts them
+// again with the tenant's current policy (after its target scope changed).
+func (s *Scheduler) RestartTenant(tenantID int64) {
+	s.mu.Lock()
+	for id, l := range s.loops {
+		if l.live.TenantID == tenantID {
+			l.cancel()
+			delete(s.loops, id)
+		}
+	}
+	s.mu.Unlock()
+	s.Wake()
+}
+
 // Wake asks the running scheduler to reload monitors now. It never blocks
 // and does nothing when Run is not running.
 func (s *Scheduler) Wake() {

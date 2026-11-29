@@ -40,7 +40,23 @@ Probes and notification webhooks go through the same policy.
   network is the main use. Set `NEXUSNOC_ALLOW_CIDRS` to restrict probes to the ranges you own.
 
 The check happens on every resolved address and again when the socket connects, so DNS rebinding and redirects to a
-forbidden address are refused.
+forbidden address are refused. An IPv6 address that carries an IPv4 one (NAT64 `64:ff9b::/96`, 6to4 `2002::/16`,
+IPv4-compatible `::a.b.c.d`) must pass the rules for that IPv4 address too, so `64:ff9b::a9fe:a9fe` can't reach the
+metadata service through a NAT64 gateway.
+
+### Limiting a tenant's targets
+
+On a server shared by several tenants, a super admin can confine a tenant to its own ranges. The tenant's monitors and
+MTR targets must then fall inside both the server-wide policy and the tenant's list; a scope can narrow the policy but
+never widen it. Tenant admins can't change their own scope. Running checks restart with the new scope, and a check
+whose target is now outside it fails with a policy error instead of probing. An empty list removes the limit.
+
+```bash
+curl -X PUT -H "Authorization: Bearer $NEXUSNOC_TOKEN" -H 'Content-Type: application/json' \
+  https://noc.example.com/api/v1/tenants/2/targets -d '{"allow": ["10.20.0.0/16", "198.51.100.0/24"]}'
+```
+
+The change is recorded in the audit log as `tenant.targets`. Notification webhooks follow the server-wide policy only.
 
 ## Example `.env`
 
