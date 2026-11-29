@@ -48,8 +48,10 @@ Open **Alerting → Channels** and press **Send test**; the delivery log shows t
 ## Graphs have gaps
 
 A gap means no measurement was stored for that time: the server was down, the check was disabled, the scheduler missed
-the tick, or the write queue dropped samples. NexusNOC never fills gaps. Check `nexusnoc_scheduler_missed_ticks_total`
-and `nexusnoc_write_dropped_total`.
+the tick, or samples were dropped. NexusNOC never fills gaps. Check `nexusnoc_scheduler_missed_ticks_total`
+and `nexusnoc_write_dropped_total`. A short database outage (a locked or full disk) doesn't leave a gap: failed writes
+are held in memory and retried, and `nexusnoc_write_failing_seconds` shows how long it has lasted. Past 30 s
+`/readyz` reports not ready, and past 10,000 held samples the oldest are dropped.
 
 ## The ISP report shows low coverage
 

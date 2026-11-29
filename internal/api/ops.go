@@ -42,11 +42,20 @@ func (c *csvWriter) row(cells ...string) {
 
 func (c *csvWriter) flush() { c.w.Flush() }
 
+// WriteFailingNotReady is how long sample writes may fail before /readyz
+// reports the instance not ready.
+var WriteFailingNotReady = 30 * time.Second
+
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.Store.DB.PingContext(ctx); err != nil {
 		fail(w, http.StatusServiceUnavailable, "not_ready", "database unavailable")
+		return
+	}
+	// A ping only shows the file opens; failing writes mean samples pile up.
+	if d := s.Sched.WriteFailingFor(); d > WriteFailingNotReady {
+		fail(w, http.StatusServiceUnavailable, "not_ready", fmt.Sprintf("sample writes failing for %ds", int(d.Seconds())))
 		return
 	}
 	writeJSON(w, 200, map[string]string{"status": "ready"})
@@ -139,7 +148,8 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
-			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load()},
+			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load(),
+			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())},
 		"notifications": map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()},
 		"live":          map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()},
 		"retention":     map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
@@ -179,8 +189,10 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	line("nexusnoc_scheduler_workers", "Worker pool size.", "gauge", s.Sched.Workers())
 	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
 	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
-	line("nexusnoc_write_failures_total", "Samples that failed to write.", "counter", m.WritesFailed.Load())
-	line("nexusnoc_write_dropped_total", "Samples dropped because the write queue was full.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
+	line("nexusnoc_write_dropped_total", "Samples lost: write queue full, retry buffer full, or database failing at shutdown.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
+	line("nexusnoc_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
 	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())
 	line("nexusnoc_notifications_failed_total", "Notifications that failed after retries.", "counter", s.Queue.Failed.Load())
 	line("nexusnoc_notifications_dropped_total", "Notifications dropped because the queue was full.", "counter", s.Queue.Dropped.Load())

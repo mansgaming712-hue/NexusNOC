@@ -47,7 +47,7 @@ Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/aut
 
 | Area | Endpoints |
 |---|---|
-| Health | `GET /healthz`, `GET /readyz` (checks the database), `GET /metrics` (Prometheus) |
+| Health | `GET /healthz`, `GET /readyz` (503 when the database is unreachable or sample writes have failed for over 30 s), `GET /metrics` (Prometheus) |
 | Setup and auth | `GET/POST /api/v1/setup`, `POST /auth/login`, `/auth/mfa`, `/auth/logout`, `GET /auth/me`, `POST /auth/password`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`, `GET/DELETE /auth/sessions` |
 | Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/system` |
 | Sites | `GET/POST /sites`, `DELETE /sites/{id}` |

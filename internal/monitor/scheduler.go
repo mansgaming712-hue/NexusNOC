@@ -32,7 +32,22 @@ const (
 	WriteQueue   = 20000
 	BatchSize    = 500
 	BatchMaxWait = time.Second
+	// MaxPending caps the samples held in memory while the database refuses
+	// writes; past it the oldest are dropped and counted in WriteDropped.
+	MaxPending = 20 * BatchSize
 )
+
+// Retry backoff for failed sample writes (variables so tests can shorten them).
+var (
+	WriteRetryMin = time.Second
+	WriteRetryMax = 30 * time.Second
+)
+
+// SampleWriter stores batches of samples. *store.Store implements it; tests
+// substitute a failing one.
+type SampleWriter interface {
+	InsertSamples(ctx context.Context, rows []store.SampleRow) error
+}
 
 // Metrics are exported on /metrics. All counters are cumulative.
 type Metrics struct {
@@ -42,12 +57,16 @@ type Metrics struct {
 	DelayTotalUS atomic.Int64 // sum of scheduling delays
 	DelayMaxUS   atomic.Int64
 	WritesOK     atomic.Int64
-	WritesFailed atomic.Int64
-	WriteDropped atomic.Int64 // samples dropped because the write queue was full
-	Running      atomic.Int64 // monitor loops
-	InFlight     atomic.Int64
-	RollupRows   atomic.Int64
-	RetentionDel atomic.Int64
+	WritesFailed atomic.Int64 // failed write attempts (each is retried with backoff)
+	WriteDropped atomic.Int64 // samples lost: write queue full, retry buffer full, or database still failing at shutdown
+	WritePending atomic.Int64 // samples held for retry after a failed write
+	// Unix milliseconds of the first failure in the current run of failed
+	// writes; 0 while writes succeed.
+	WriteFailingSince atomic.Int64
+	Running           atomic.Int64 // monitor loops
+	InFlight          atomic.Int64
+	RollupRows        atomic.Int64
+	RetentionDel      atomic.Int64
 }
 
 // Live is the in-memory state of one monitor.
@@ -87,6 +106,8 @@ type Scheduler struct {
 	// PolicyFor, when set, picks the destination policy per tenant (the demo
 	// tenant may probe its loopback lab; nobody else can).
 	PolicyFor func(tenantID int64) *policy.Policy
+	// Writer stores samples; nil means Store.
+	Writer SampleWriter
 	// RawRetention and AggRetention control the retention job.
 	RawRetention, AggRetention time.Duration
 
@@ -217,7 +238,6 @@ func (s *Scheduler) policy(tenantID int64) *policy.Policy {
 	return s.Policy
 }
 
-// Wake runs a reconcile soon (after an API change).
 // Wake asks the running scheduler to reload monitors now. It never blocks
 // and does nothing when Run is not running.
 func (s *Scheduler) Wake() {
@@ -368,51 +388,103 @@ func status(w []stats.Sample) string {
 	return "up"
 }
 
+// writer batches samples into the database. A failed batch is kept and
+// retried with exponential backoff, so a short database outage leaves no gap;
+// at most MaxPending samples are held, oldest dropped first.
 func (s *Scheduler) writer(ctx context.Context) {
-	batch := make([]store.SampleRow, 0, BatchSize)
+	var w SampleWriter = s.Store
+	if s.Writer != nil {
+		w = s.Writer
+	}
+	pending := make([]store.SampleRow, 0, BatchSize)
+	var backoff time.Duration
+	var nextTry time.Time
+	var retry <-chan time.Time // fires when the backoff after a failed write ends
 	t := time.NewTicker(BatchMaxWait)
 	defer t.Stop()
-	flush := func() {
-		if len(batch) == 0 {
-			return
+	add := func(r store.SampleRow) {
+		if len(pending) >= MaxPending {
+			drop := len(pending) - MaxPending + 1
+			pending = append(pending[:0], pending[drop:]...)
+			s.M.WriteDropped.Add(int64(drop))
 		}
-		wctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := s.Store.InsertSamples(wctx, batch)
-		cancel()
-		if err != nil {
-			s.M.WritesFailed.Add(int64(len(batch)))
-			if s.Log != nil {
-				s.Log.Error("write samples", "err", err, "rows", len(batch))
+		pending = append(pending, r)
+	}
+	// flush writes full batches (or everything when all is set) until a write
+	// fails or the backoff says to wait.
+	flush := func(all bool) bool {
+		for len(pending) > 0 && (all || len(pending) >= BatchSize) {
+			if time.Now().Before(nextTry) {
+				break
 			}
-		} else {
-			s.M.WritesOK.Add(int64(len(batch)))
+			n := min(len(pending), BatchSize)
+			wctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err := w.InsertSamples(wctx, pending[:n])
+			cancel()
+			if err != nil {
+				s.M.WritesFailed.Add(1)
+				s.M.WriteFailingSince.CompareAndSwap(0, time.Now().UnixMilli())
+				backoff = min(max(backoff*2, WriteRetryMin), WriteRetryMax)
+				nextTry = time.Now().Add(backoff)
+				retry = time.After(backoff)
+				if s.Log != nil {
+					s.Log.Error("write samples failed, will retry", "err", err, "rows", len(pending), "retry_in", backoff)
+				}
+				s.M.WritePending.Store(int64(len(pending)))
+				return false
+			}
+			s.M.WritesOK.Add(int64(n))
+			pending = append(pending[:0], pending[n:]...)
+			if backoff > 0 && s.Log != nil {
+				s.Log.Info("sample writes recovered")
+			}
+			backoff, nextTry = 0, time.Time{}
+			s.M.WriteFailingSince.Store(0)
 		}
-		batch = batch[:0]
+		s.M.WritePending.Store(int64(len(pending)))
+		return true
 	}
 	for {
 		select {
 		case r := <-s.writes:
-			batch = append(batch, r)
-			if len(batch) >= BatchSize {
-				flush()
-			}
+			add(r)
+			flush(false)
 		case <-t.C:
-			flush()
+			flush(true)
+		case <-retry:
+			retry = nil
+			flush(true)
 		case <-ctx.Done():
 			for {
 				select {
 				case r := <-s.writes:
-					batch = append(batch, r)
-					if len(batch) >= BatchSize {
-						flush()
-					}
+					add(r)
+					continue
 				default:
-					flush()
-					return
 				}
+				break
 			}
+			// One last try, ignoring the backoff; whatever still fails is lost.
+			nextTry = time.Time{}
+			if !flush(true) || len(pending) > 0 {
+				s.M.WriteDropped.Add(int64(len(pending)))
+				if s.Log != nil {
+					s.Log.Error("samples lost at shutdown: database refused the final write", "rows", len(pending))
+				}
+				s.M.WritePending.Store(0)
+			}
+			return
 		}
 	}
+}
+
+// WriteFailingFor is how long sample writes have been failing; 0 when healthy.
+func (s *Scheduler) WriteFailingFor() time.Duration {
+	since := s.M.WriteFailingSince.Load()
+	if since == 0 {
+		return 0
+	}
+	return time.Since(time.UnixMilli(since))
 }
 
 // LiveFor returns live state for a tenant's monitors, sorted by name.

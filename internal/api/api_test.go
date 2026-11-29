@@ -549,3 +549,29 @@ func TestAPIRateLimitPerClient(t *testing.T) {
 		t.Fatalf("expected 429 once the per-client limit is used up, got %d", last)
 	}
 }
+
+// /readyz must go not-ready when sample writes keep failing, not only when the
+// database file can't be opened.
+func TestReadyzReportsFailingWrites(t *testing.T) {
+	e := newEnv(t)
+	c := e.client()
+	if code, _, _ := c.do("GET", "/readyz", nil); code != 200 {
+		t.Fatalf("healthy instance: %d", code)
+	}
+	m := &e.api.Sched.M
+	m.WriteFailingSince.Store(time.Now().Add(-5 * time.Second).UnixMilli())
+	if code, _, _ := c.do("GET", "/readyz", nil); code != 200 {
+		t.Fatalf("a brief write failure should not flip readiness: %d", code)
+	}
+	m.WriteFailingSince.Store(time.Now().Add(-time.Minute).UnixMilli())
+	code, b, _ := c.do("GET", "/readyz", nil)
+	if code != 503 || !strings.Contains(jsonString(b), "sample writes failing") {
+		t.Fatalf("writes failing for a minute: %d %v", code, b)
+	}
+	m.WriteFailingSince.Store(0)
+	if code, _, _ := c.do("GET", "/readyz", nil); code != 200 {
+		t.Fatalf("after recovery: %d", code)
+	}
+}
+
+func jsonString(v any) string { b, _ := json.Marshal(v); return string(b) }
