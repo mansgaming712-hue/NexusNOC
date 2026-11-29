@@ -31,3 +31,5 @@ Hasil uji di mesin 4 core: 1.000 cek setiap 10 detik berjalan tanpa satu pun jad
 
 Yang belum ada: SNMP, NetFlow, BGP, agen terdistribusi, high availability dan SSO. Semuanya ada di roadmap dan ditulis
 apa adanya di dokumentasi. Lisensi Apache-2.0. Masukan dan kontribusi sangat diterima.
+
+#OpenSource #NetworkEngineer #MonitoringJaringan #NOC #Golang #SelfHosted #ProgrammerIndonesia

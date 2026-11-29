@@ -7,7 +7,8 @@ Nothing here is posted or published automatically. Each step waits for the owner
 - [ ] Owner approves publishing the repository and the 0.1.0 release
 - [ ] All release-blocking gates in RELEASE_CHECKLIST.md pass, with evidence
 - [ ] `scripts/secret-scan.sh` clean on the final history
-- [ ] Record the hero GIF and screenshots from the labelled demo; add them to README (currently marked as not recorded)
+- [x] Demo GIF, MP4 and still from real demo measurements in README (drawn from API data, labelled as not the UI)
+- [ ] Screenshots of the web UI once a browser is available
 - [ ] Create the GitHub repository `nexusnoc`, push `main`, confirm CI and CodeQL pass so the README badges work
 - [ ] Repository settings: description from `github-description.txt`, topics from `github-topics.txt`, social preview
       from `.github/assets/brand/social-preview.png`, private vulnerability reporting on, Discussions on (optional)

@@ -14,13 +14,13 @@ re-tested.
 | D-007 | Documentation review | Medium | An invalid `NEXUSNOC_TRUSTED_PROXIES` entry was skipped silently and an invalid `NEXUSNOC_LOG_LEVEL` fell back to info, so a typo could leave client addresses wrong without warning | Fixed: both now stop the server at start; `TestLoadRejects` extended |
 | D-008 | Documentation review | Low (docs) | First drafts of the docs overstated a few things (CI platforms, scheduler offset being random, webhook signature format, absence of a wallboard) | Fixed in the docs before commit |
 | D-009 | Container build | Environment | The Alpine package CDN was unreachable from the build environment | Final image redesigned without a package step (DECISIONS.md D-007); image builds and runs |
+| D-010 | govulncheck (CI) | **High** | Builds with Go 1.26.0 included standard library flaws reachable from the probes (certificate verification, URL parsing) | Fixed: `go.mod` requires Go 1.26.11; CI govulncheck passes. The Docker builder image was already 1.26.11 |
 
 ## Open
 
 | ID | Severity | Description | Plan |
 |---|---|---|---|
 | O-001 | Medium | No browser end-to-end tests; UI behaviour in real browsers unverified | Playwright suite in 0.2 (needs an environment with a browser) |
-| O-002 | Low | No screenshots or demo recordings | Record from the labelled demo once a browser is available |
-| O-003 | Low | `govulncheck` not run in the build environment | Runs in CI; check the first CI run before release |
+| O-002 | Low | No screenshots of the web UI (the README GIF is drawn from real demo API data, not the UI) | Record the UI from the labelled demo once a browser is available |
 | O-004 | Low | `/metrics` is open when no metrics token is set | Documented; consider requiring a token by default in 0.2 |
 | O-005 | Info | Cross-compiled macOS, Windows and arm64 binaries untested | Add CI runners or community testing |

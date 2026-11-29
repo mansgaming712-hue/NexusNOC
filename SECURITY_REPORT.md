@@ -10,7 +10,7 @@ penetration test has been done.** The threat model is in [docs/threat-model.md](
 | gosec v2.30.0 | All Go code (40 files, 9,158 lines) | **0 issues.** 16 findings from the first run were fixed or reviewed; 18 suppressions remain, each with a reason (below) |
 | `npm audit` | Web UI, including development dependencies | **0 vulnerabilities.** The first run found critical and moderate advisories in the dev-only test runner (Vitest and its pool); fixed by upgrading to Vitest 5.1.2 |
 | `scripts/secret-scan.sh` | File names in all history, secret patterns in every commit and the untracked working tree | **Clean.** Verified to catch a planted fake key before use |
-| govulncheck v1.10.0 | Go dependencies and call graph | **Not run here:** the vulnerability database host is blocked from the build environment. Runs in CI on every push |
+| govulncheck v1.10.0 | Go dependencies and call graph | Blocked in the build environment, so it ran in CI. First run: 29 reachable Go 1.26.0 standard library advisories (crypto/x509, net/url, net/http). Fixed by requiring Go 1.26.11 (D-010); second run passes. Advisories in imported modules are not reachable from NexusNOC code |
 | CodeQL | Go and TypeScript | Configured in `.github/workflows/codeql.yml`; **hasn't run yet** (no repository) |
 
 ## gosec suppressions

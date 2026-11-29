@@ -22,18 +22,19 @@
 
 ## Waiting for the owner
 
-- [ ] Approve creating the public repository, pushing and releasing (Gate T)
+- [x] Approve creating the public repository, pushing and releasing (Gate T)
+- [ ] Set repository topics and the social preview image in GitHub settings (no API access from the build environment)
 
 ## Blocked in this environment
 
 - [ ] Browser end-to-end tests (Gate J)
-- [ ] Screenshots, hero GIF and MP4 demos (Gate Q)
-- [ ] Local govulncheck run (runs in CI instead)
+- [ ] Screenshots of the web UI (Gate Q; the demo GIF and MP4 are drawn from API data)
+- [x] govulncheck: runs in CI, passes after requiring Go 1.26.11
 
 ## Next (0.2)
 
 - [ ] Playwright E2E suite
-- [ ] Record demos and screenshots
+- [ ] Record web UI screenshots
 - [ ] Kubernetes manifests and Helm chart, tested on kind
 - [ ] Public status pages
 - [ ] Require a metrics token by default (O-004)

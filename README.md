@@ -22,12 +22,18 @@ network. NexusNOC is a different, broader tool: it is built for people who run n
 > (SNMP, flow analytics, BGP, distributed agents, high availability) are **not built yet**; see
 > [Current limitations](#current-limitations) and the [roadmap](ROADMAP.md).
 
-## Demo and screenshots
+## Demo
 
-The hero GIF and UI screenshots are **not recorded yet**: the environment this release was built in had no browser to
-capture them with, and we don't publish mock-ups in place of the real interface. They will be recorded from the labelled
-demo (`docker compose --profile demo up`) and added under `.github/assets/demo/`. Until then, run the demo yourself; it
-takes about a minute.
+<p align="center"><img src=".github/assets/demo/demo.gif" alt="NexusNOC demo: eight checks, a planned outage of the cache node opening a critical incident and recovering, and continuous MTR" width="900"></p>
+
+What you see: the labelled demo running its built-in lab on loopback. The cache node is taken down on purpose for 90
+seconds, its check fails, a critical incident opens, and both recover when the service comes back. Every number is a real
+measurement read from NexusNOC's API during the recording, played back 8× faster
+([MP4](.github/assets/demo/demo.mp4), [still](.github/assets/demo/preview.png)).
+
+It is a drawing of that API data made with [`tools/demo-render`](tools/demo-render), **not a screenshot of the web UI**:
+the environment this release was built in had no browser. Screenshots of the UI itself will follow; until then, run the
+demo yourself, it takes about a minute.
 
 ## What it does today
 
@@ -173,7 +179,7 @@ The full list is in [docs/limitations.md](docs/limitations.md). The most importa
   topology maps, distributed agents, high availability, automation runbooks, SSO (OIDC/SAML).
 - One node with SQLite. There is no clustering; back up the data volume (see
   [docs/disaster-recovery.md](docs/disaster-recovery.md)).
-- No browser-based end-to-end tests yet, and no screenshots or demo GIFs.
+- No browser-based end-to-end tests yet, and no screenshots of the web UI (the demo GIF is drawn from API data).
 - Kubernetes manifests are not provided yet; [docs/kubernetes.md](docs/kubernetes.md) explains what a deployment needs.
 
 ## Roadmap

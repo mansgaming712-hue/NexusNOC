@@ -55,7 +55,7 @@ requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
 | 34 | Automated testing | In progress | 79 Go test functions (race detector), 8 frontend unit tests, benchmarks. No browser E2E (blocked) |
 | 35 | Adversarial engineering review | Implemented | docs/threat-model.md (STRIDE), SECURITY_REPORT.md. No external pen test |
 | 36 | Branding assets | Implemented | `.github/assets/brand/` incl. 1280×640 social preview, BRAND.md |
-| 37 | Actual animated GIF demonstrations | Blocked | No browser available to record the real UI; Playwright install was not permitted. No mock-ups were made |
+| 37 | Actual animated GIF demonstrations | Partial | `.github/assets/demo/demo.gif` and `demo.mp4`: a real 170 s recording of the demo (planned outage, incident, recovery, MTR) drawn from API data by `tools/demo-render`, labelled as not a UI screenshot. Recording the web UI itself is blocked: no browser available |
 | 38 | README | Implemented | Structure per §38; hero GIF and screenshots marked as not recorded |
 | 39 | Launch kit | Implemented | `marketing/`, 11 files, drafts only, nothing posted |
 | 40 | Documentation, licence audit, templates | Implemented | Root docs, 14 docs/ pages, THIRD_PARTY_LICENSES.md, issue and PR templates |

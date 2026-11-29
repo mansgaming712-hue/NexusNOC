@@ -2,7 +2,7 @@
 
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-11-29
 
 First public version. It replaces Who's On My WiFi with a broader, self-hosted network observability tool.
 
@@ -26,6 +26,11 @@ First public version. It replaces Who's On My WiFi with a broader, self-hosted n
 - React web UI, labelled demo mode with a local lab.
 - Hardened container image (non-root, read-only root filesystem, only `NET_RAW`), Compose file, CI, CodeQL, Dependabot,
   release script with SHA256SUMS and a CycloneDX SBOM.
+- README demo GIF and MP4 drawn from a real recording of the demo's API data (`tools/demo-render`).
+
+### Security
+
+- Requires Go 1.26.11, so builds include the standard library fixes that govulncheck flagged in Go 1.26.0.
 
 ### Known gaps
 

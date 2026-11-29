@@ -19,3 +19,5 @@ It's early: SNMP, flow analytics, distributed agents and high availability are s
 networks, I'd value your feedback on what matters most next.
 
 Apache-2.0: [link to the repository]
+
+#NetworkMonitoring #NetworkEngineering #NOC #OpenSource #SelfHosted #Golang #DevOps #SRE

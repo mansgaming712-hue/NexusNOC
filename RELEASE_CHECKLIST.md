@@ -17,21 +17,20 @@ Quality gates from §43 of the plan, with evidence from 2026-11-29. **Pass** mea
 | I | Frontend integration | Pass, with limits | Typecheck clean, 8 unit tests, production build, UI served by the binary with CSP; every page uses the real API. Not driven in a browser |
 | J | Premium UI and browser validation | **Blocked** | No browser in the build environment; installing Playwright's browser wasn't permitted |
 | K | Automated testing | Pass, with limits | Go race tests, frontend unit tests, benchmarks, CI workflow. Missing: browser E2E |
-| L | Adversarial security audit | Pass, with limits | SECURITY_REPORT.md: gosec 0 issues, npm audit 0, secret scan clean, OWASP API Top 10 review, threat model. govulncheck runs in CI only; no external pen test |
+| L | Adversarial security audit | Pass, with limits | SECURITY_REPORT.md: gosec 0 issues, npm audit 0, secret scan clean, OWASP API Top 10 review, threat model. govulncheck passes in CI (first run flagged Go 1.26.0 standard library advisories; fixed by requiring 1.26.11); no external pen test |
 | M | Reliability and recovery | Partial | Backup/restore drill passed; Docker restart policy and health check in place; scheduler counts missed ticks instead of piling up. No HA, no long soak test |
 | N | Performance benchmarking | Pass | BENCHMARK_REPORT.md: 1,000 checks @ 10 s, 0 missed ticks, 84 MB; micro-benchmarks |
 | O | Deployment validation | Pass | Image rebuilt from the final tree (55.4 MB, user 10001); `docker compose --profile demo up`: both services healthy; read-only root, `/data` 700 owned by 10001, 0 setuid files; setup needed on the real instance; demo login, capabilities and MTR checked. Built locally with the proxy CA added in a local-only copy of the Dockerfile; the shipped Dockerfile is unchanged and the CA isn't in the image |
 | P | Documentation accuracy | Pass | Every claim in README and docs checked against code, tests or measurements; corrections recorded as D-008 |
-| Q | Actual GIF demonstrations | **Blocked** | Same cause as Gate J. No mock-ups were made in their place; README says they're not recorded |
+| Q | Actual GIF demonstrations | Partial | GIF, MP4 and still drawn from real demo measurements (`tools/demo-render`), labelled on every frame as not a UI screenshot. Screenshots of the web UI itself: blocked, same cause as Gate J |
 | R | Marketing accuracy | Pass | `marketing/` uses only measured numbers and implemented features, lists what's missing, and comparisons are labelled as from documentation. Nothing posted |
 | S | License and secret audit | Pass | THIRD_PARTY_LICENSES.md (all MIT/BSD/ISC/Apache-compatible), Apache-2.0 LICENSE, secret scan clean over all commits and the working tree |
-| T | GitHub publication | **Waiting** | No repository, push or release made. Needs the owner's yes |
+| T | GitHub publication | In progress | Owner approved 2026-11-29. Pushed to `mansgaming712-hue/NexusNOC`; CI (Go, web, secrets, Docker) and CodeQL green. Tag and release next |
 
 ## Before tagging v0.1.0
 
-- [ ] Owner approves publication
-- [ ] Create the repository and push; first CI run green (Go, web, secrets, Docker), CodeQL clean, govulncheck clean
-- [ ] Record screenshots and the hero GIF in an environment with a browser (Gates J and Q), or publish with them marked
-      as missing, as the README does now
+- [x] Owner approves publication
+- [x] Create the repository and push; first CI run green (Go, web, secrets, Docker), CodeQL clean, govulncheck clean
+- [ ] Record screenshots of the web UI in an environment with a browser (Gates J and Q); the README GIF is drawn from API data
 - [ ] Re-run `scripts/secret-scan.sh` on the final history
 - [ ] Tag `v0.1.0`, review the draft release (archives, SHA256SUMS, SBOM), publish

@@ -20,3 +20,4 @@ non-root read-only container. gosec, npm audit and a history-wide secret scan ar
 
 7/ Not there yet: SNMP, flows, BGP, distributed agents, HA, SSO. They're on the roadmap and listed plainly in the docs.
 Apache-2.0. Feedback and contributions welcome.
+#opensource #selfhosted #networking #golang #devops

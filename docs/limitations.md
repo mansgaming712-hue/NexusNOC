@@ -38,7 +38,8 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 - **No browser end-to-end tests.** The UI is typechecked and its helpers unit-tested, and the built UI was smoke-tested
   over HTTP (headers, assets, routing), but no automated browser drove it. Layout and behaviour in real browsers and on small
   screens are unchecked.
-- **No screenshots or demo GIFs/MP4s.** The build environment had no browser to record them with.
+- **No screenshots of the web UI.** The build environment had no browser. The README GIF and MP4 are a drawing of real
+  demo measurements read from the API (`tools/demo-render`), not the UI.
 - **Platforms:** tested on Linux amd64 only. Other release binaries are cross-compiled and untested.
 - **`govulncheck`** couldn't reach its vulnerability database from the build environment; it runs in CI.
 - **Accessibility** hasn't been audited with a screen reader.
