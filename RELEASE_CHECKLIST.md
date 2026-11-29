@@ -25,7 +25,7 @@ Quality gates from §43 of the plan, with evidence from 2026-11-29. **Pass** mea
 | Q | Actual GIF demonstrations | Partial | GIF, MP4 and still drawn from real demo measurements (`tools/demo-render`), labelled on every frame as not a UI screenshot. Screenshots of the web UI itself: blocked, same cause as Gate J |
 | R | Marketing accuracy | Pass | `marketing/` uses only measured numbers and implemented features, lists what's missing, and comparisons are labelled as from documentation. Nothing posted |
 | S | License and secret audit | Pass | THIRD_PARTY_LICENSES.md (all MIT/BSD/ISC/Apache-compatible), Apache-2.0 LICENSE, secret scan clean over all commits and the working tree |
-| T | GitHub publication | In progress | Owner approved 2026-11-29. Pushed to `mansgaming712-hue/NexusNOC`; CI (Go, web, secrets, Docker) and CodeQL green. Tag and release next |
+| T | GitHub publication | In progress | Owner approved 2026-11-29. Pushed to `mansgaming712-hue/NexusNOC`; CI (Go, web, secrets, Docker) and CodeQL green. Pushing a tag from the build environment was refused (403), so the owner creates v0.1.0 from the GitHub Releases page; the release workflow then attaches the archives, SHA256SUMS and SBOM |
 
 ## Before tagging v0.1.0
 

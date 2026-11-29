@@ -26,7 +26,7 @@ RELEASE_CHECKLIST.md.
 
 ## Next steps
 
-1. Tag v0.1.0, check the draft release, publish it.
+1. Owner creates release v0.1.0 on the GitHub Releases page (tag pushes from the build environment are refused); the release workflow attaches the files. Check that it ran.
 2. With a browser available: Playwright E2E for login, monitors, incidents, reports; record UI screenshots.
 3. First CI run found Go 1.26.0 standard library advisories; fixed by requiring Go 1.26.11. CI and CodeQL now pass.
 4. Then the 0.2 roadmap.

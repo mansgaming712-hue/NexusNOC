@@ -1,5 +1,5 @@
 # Runs only when a maintainer pushes a version tag. Builds archives, an SBOM
-# and checksums, and attaches them to a draft release for a human to publish.
+# and checksums, and attaches them to the release (or a draft release for a human to publish).
 name: release
 on:
   push:
@@ -23,6 +23,13 @@ jobs:
       - run: make release VERSION=${GITHUB_REF_NAME#v}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with: { name: dist, path: dist/ }
-      - name: Draft GitHub release
+      # If a maintainer already made the release in the GitHub UI (which also creates the tag), attach the files to it;
+      # otherwise open a draft release for a human to publish.
+      - name: Attach to the release, or draft one
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NexusNOC $GITHUB_REF_NAME" --notes-file CHANGELOG.md dist/*
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NexusNOC $GITHUB_REF_NAME" --notes-file CHANGELOG.md dist/*
+          fi
