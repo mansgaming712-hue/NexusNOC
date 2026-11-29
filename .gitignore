@@ -28,3 +28,4 @@ secret.key
 .idea/
 .vscode/
 web/tsconfig.tsbuildinfo
+__pycache__/
