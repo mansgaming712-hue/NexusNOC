@@ -1,0 +1,28 @@
+# Runs only when a maintainer pushes a version tag. Builds archives, an SBOM
+# and checksums, and attaches them to a draft release for a human to publish.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, check-latest: true }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: go test -race -count=1 ./...
+      - run: make release VERSION=${GITHUB_REF_NAME#v}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with: { name: dist, path: dist/ }
+      - name: Draft GitHub release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NexusNOC $GITHUB_REF_NAME" --notes-file CHANGELOG.md dist/*

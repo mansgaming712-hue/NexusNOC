@@ -27,3 +27,4 @@ secret.key
 .DS_Store
 .idea/
 .vscode/
+web/tsconfig.tsbuildinfo

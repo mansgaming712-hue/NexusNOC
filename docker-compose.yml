@@ -1,0 +1,51 @@
+# NexusNOC
+#   docker compose up -d --build                 # real monitoring, first visit creates the admin
+#   docker compose --profile demo up -d --build  # clearly labelled demo with a local lab
+# Then open http://localhost:8080 (demo: http://localhost:8081).
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  # ICMP ping and MTR need raw sockets. Nothing else is granted. no-new-privileges
+  # is not set because it would stop the binary's file capability from applying.
+  cap_add: [NET_RAW]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  nexusnoc:
+    <<: *hardening
+    build: .
+    image: nexusnoc:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      NEXUSNOC_PUBLIC_URL: ${NEXUSNOC_PUBLIC_URL:-http://localhost:8080}
+      # Optional: set a key you manage. Otherwise one is generated into the volume.
+      NEXUSNOC_SECRET_KEY: ${NEXUSNOC_SECRET_KEY:-}
+      NEXUSNOC_METRICS_TOKEN: ${NEXUSNOC_METRICS_TOKEN:-}
+    volumes:
+      - nexusnoc-data:/data
+
+  demo:
+    <<: *hardening
+    profiles: [demo]
+    build: .
+    image: nexusnoc:local
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      NEXUSNOC_DEMO: "true"
+      NEXUSNOC_PUBLIC_URL: http://localhost:8081
+      # Leave empty to have a random password printed in the logs.
+      NEXUSNOC_DEMO_PASSWORD: ${NEXUSNOC_DEMO_PASSWORD:-}
+    volumes:
+      - nexusnoc-demo:/data
+
+volumes:
+  nexusnoc-data:
+  nexusnoc-demo:
