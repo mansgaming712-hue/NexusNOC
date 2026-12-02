@@ -209,7 +209,7 @@ function Routes({ path }: { path: string }) {
   );
 }
 
-type Boot = { state: "loading" } | { state: "anon"; setupNeeded: boolean; demo: boolean } | { state: "mfa"; me: Me } | { state: "ok"; me: Me } | { state: "error"; error: string };
+type Boot = { state: "loading" } | { state: "anon"; setupNeeded: boolean; demo: boolean } | { state: "mfa"; demo: boolean } | { state: "ok"; me: Me } | { state: "error"; error: string };
 
 export function App() {
   const path = usePath();
@@ -224,9 +224,9 @@ function SessionApp({ path }: { path: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      const me = await get<Me>("/api/v1/auth/me");
+      const me = await get<Me | { mfa_pending: true; csrf: string; demo: boolean }>("/api/v1/auth/me");
       setCSRF(me.csrf);
-      setBoot(me.mfa_pending ? { state: "mfa", me } : { state: "ok", me });
+      setBoot(me.mfa_pending ? { state: "mfa", demo: me.demo } : { state: "ok", me });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         try {
@@ -295,7 +295,7 @@ function SessionApp({ path }: { path: string }) {
   if (boot.state === "anon" || boot.state === "mfa") {
     if (boot.state === "anon" && boot.setupNeeded) return <Setup onDone={refresh} />;
     if (path === "/" && boot.state === "anon") return <Landing demo={boot.demo} />;
-    return <Login onDone={refresh} mfaPending={boot.state === "mfa"} demo={boot.state === "anon" ? boot.demo : boot.me.demo} />;
+    return <Login onDone={refresh} mfaPending={boot.state === "mfa"} demo={boot.demo} />;
   }
   if (path === "/" || path === "/login") {
     navigate("/overview");

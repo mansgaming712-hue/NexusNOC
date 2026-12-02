@@ -18,15 +18,15 @@ type flakyWriter struct {
 	rows  []store.SampleRow
 }
 
-func (f *flakyWriter) InsertSamples(_ context.Context, rows []store.SampleRow) error {
+func (f *flakyWriter) InsertSamples(_ context.Context, rows []store.SampleRow) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.down {
-		return errors.New("database is locked")
+		return 0, errors.New("database is locked")
 	}
 	f.rows = append(f.rows, rows...)
-	return nil
+	return int64(len(rows)), nil
 }
 
 func (f *flakyWriter) set(down bool) { f.mu.Lock(); f.down = down; f.mu.Unlock() }

@@ -286,6 +286,12 @@ func (s *Store) TouchSession(ctx context.Context, idHash string, at, expires int
 	return err
 }
 
+// ReserveMFAAttempt debits the pending session before verification. Concurrent requests
+// and a server restart share the same persisted attempt budget.
+func (s *Store) ReserveMFAAttempt(ctx context.Context, idHash string, limit int) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE sessions SET mfa_attempts=mfa_attempts+1 WHERE id_hash=? AND mfa_ok=0 AND mfa_attempts<? AND expires_at>?`, idHash, limit, Now()))
+}
+
 func (s *Store) MarkSessionMFA(ctx context.Context, idHash string) error {
 	return affected(s.DB.ExecContext(ctx, `UPDATE sessions SET mfa_ok = 1 WHERE id_hash = ?`, idHash))
 }

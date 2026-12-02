@@ -46,7 +46,7 @@ var (
 // SampleWriter stores batches of samples. *store.Store implements it; tests
 // substitute a failing one.
 type SampleWriter interface {
-	InsertSamples(ctx context.Context, rows []store.SampleRow) error
+	InsertSamples(ctx context.Context, rows []store.SampleRow) (int64, error)
 }
 
 // Metrics are exported on /metrics. All counters are cumulative.
@@ -342,7 +342,7 @@ func (s *Scheduler) attempt(ctx context.Context, m store.Monitor, p probe.Prober
 
 // Record stores one result and updates live state, alerts and the hub.
 func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at time.Time, res probe.Result) {
-	row := store.SampleRow{MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
+	row := store.SampleRow{TenantID: m.TenantID, MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
 	sample := stats.Sample{At: at, Lost: !res.OK}
 	if res.OK {
 		us := res.RTT.Microseconds()
@@ -433,7 +433,7 @@ func (s *Scheduler) writer(ctx context.Context) {
 			}
 			n := min(len(pending), BatchSize)
 			wctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := w.InsertSamples(wctx, pending[:n])
+			written, err := w.InsertSamples(wctx, pending[:n])
 			cancel()
 			if err != nil {
 				s.M.WritesFailed.Add(1)
@@ -447,7 +447,8 @@ func (s *Scheduler) writer(ctx context.Context) {
 				s.M.WritePending.Store(int64(len(pending)))
 				return false
 			}
-			s.M.WritesOK.Add(int64(n))
+			s.M.WritesOK.Add(written)
+			s.M.WriteDropped.Add(int64(n) - written)
 			pending = append(pending[:0], pending[n:]...)
 			if backoff > 0 && s.Log != nil {
 				s.Log.Info("sample writes recovered")

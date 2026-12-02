@@ -216,7 +216,7 @@ export interface Tenant {
 export interface Me {
   csrf: string;
   demo: boolean;
-  mfa_pending: boolean;
+  mfa_pending: false;
   permissions: string[];
   tenant: Tenant;
   user: User;

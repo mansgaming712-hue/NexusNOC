@@ -52,7 +52,7 @@ func TestStatusPublication(t *testing.T) {
 		ok   bool
 		want string
 	}{{time.Hour, true, "unavailable"}, {time.Second * 2, false, "down"}, {time.Second, true, "up"}} {
-		if err := e.st.InsertSamples(context.Background(), []store.SampleRow{{MonitorID: id, TS: time.Now().Add(-tc.age).UnixMilli(), OK: tc.ok, Error: "private diagnostics"}}); err != nil {
+		if _, err := e.st.InsertSamples(context.Background(), []store.SampleRow{{TenantID: int64(m["tenant_id"].(float64)), MonitorID: id, TS: time.Now().Add(-tc.age).UnixMilli(), OK: tc.ok, Error: "private diagnostics"}}); err != nil {
 			t.Fatal(err)
 		}
 		check(tc.want, true)

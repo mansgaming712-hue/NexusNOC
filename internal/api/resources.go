@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -434,6 +435,8 @@ func (s *Server) listMTR(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if !t.Enabled {
 			v["state"] = "paused"
+		} else {
+			v["state"] = "pending"
 		}
 		out = append(out, v)
 	}
@@ -480,6 +483,10 @@ func (s *Server) createMTR(w http.ResponseWriter, r *http.Request) {
 	}
 	t := &store.MTRTarget{TenantID: p.TenantID, Name: name, Target: req.Target, IPv6: req.IPv6, IntervalS: req.IntervalS, MaxHops: req.MaxHops, Enabled: true}
 	if err := s.Store.CreateMTRTarget(r.Context(), t); err != nil {
+		if errors.Is(err, store.ErrMTRCapacity) {
+			fail(w, http.StatusConflict, "mtr_capacity", err.Error())
+			return
+		}
 		storeErr(w, s, err)
 		return
 	}
@@ -1290,6 +1297,7 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.RestartTenant(id)
+	s.MTR.RestartTenant(id)
 	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
 	t, err := s.Store.GetTenant(r.Context(), id)
 	if err != nil {

@@ -34,6 +34,8 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		}
 		if rt.Auth == "public" {
 			op["security"] = []any{}
+		} else if rt.Auth == "session" {
+			op["security"] = []any{map[string]any{"session": []any{}}}
 		} else if rt.Auth == "metrics" {
 			op["security"] = []any{map[string]any{"metricsBearer": []any{}}}
 		} else if rt.Perm != "" {

@@ -108,7 +108,7 @@ export function MTRPage({ path }: { path: string }) {
                   {list.map((x) => (
                     <tr key={x.target.id} className="click" onClick={() => navigate(`/mtr/${x.target.id}`)}>
                       <td>
-                        <Pill status={x.state === "error" ? "down" : x.state === "paused" ? "paused" : x.dest_ttl ? "up" : "pending"}>{x.state === "error" ? "Error" : x.state === "paused" ? "Paused" : x.dest_ttl ? "Reached" : "Tracing"}</Pill>
+                        <Pill status={x.state === "error" ? "down" : x.state === "paused" ? "paused" : x.dest_ttl ? "up" : "pending"}>{x.state === "error" ? "Error" : x.state === "paused" ? "Paused" : x.state === "pending" ? "Pending" : x.dest_ttl ? "Reached" : "Tracing"}</Pill>
                       </td>
                       <td className="name">
                         <a href={`#/mtr/${x.target.id}`} onClick={(e) => e.stopPropagation()} style={{ color: "var(--text)" }}>

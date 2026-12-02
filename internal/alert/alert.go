@@ -385,11 +385,11 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m store.Monitor, v floa
 }
 
 func (e *Engine) recover(ctx context.Context, r store.Rule, m store.Monitor, v float64, fp string) {
-	inc, err := e.Store.OpenIncidentByFingerprint(ctx, fp)
+	inc, err := e.Store.OpenIncidentByFingerprint(ctx, m.TenantID, fp)
 	if err != nil {
 		return
 	}
-	if err := e.Store.ResolveIncident(ctx, inc.TenantID, inc.ID); err != nil {
+	if err := e.Store.ResolveIncident(ctx, m.TenantID, inc.ID); err != nil {
 		return
 	}
 	msg := fmt.Sprintf("Recovered: %s is %s (threshold %s %s)", r.Metric, fmtNum(v), r.Op, fmtNum(r.Threshold))

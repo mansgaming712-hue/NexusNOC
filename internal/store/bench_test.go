@@ -36,9 +36,9 @@ func BenchmarkInsertSamples(b *testing.B) {
 				for k := range rows {
 					rtt := int64(1500 + k)
 					ts++
-					rows[k] = SampleRow{MonitorID: mids[k%50], TS: ts, OK: true, RTTus: &rtt}
+					rows[k] = SampleRow{TenantID: tn.ID, MonitorID: mids[k%50], TS: ts, OK: true, RTTus: &rtt}
 				}
-				if err := st.InsertSamples(ctx, rows); err != nil {
+				if _, err := st.InsertSamples(ctx, rows); err != nil {
 					b.Fatal(err)
 				}
 			}
