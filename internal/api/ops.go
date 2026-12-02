@@ -193,7 +193,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
 	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
 	line("nexusnoc_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
-	line("nexusnoc_write_dropped_total", "Samples lost: write queue full, retry buffer full, or database failing at shutdown.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_write_dropped_total", "Samples discarded at capacity, on stale monitor ownership, or after failed shutdown writes.", "counter", m.WriteDropped.Load())
 	line("nexusnoc_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
 	line("nexusnoc_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
 	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())

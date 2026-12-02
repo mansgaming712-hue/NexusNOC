@@ -458,7 +458,11 @@ func (s *Scheduler) writer(ctx context.Context) {
 			backoff, nextTry = 0, time.Time{}
 			s.M.WriteFailingSince.Store(0)
 		}
-		s.M.WritePending.Store(int64(len(pending)))
+		if backoff > 0 {
+			s.M.WritePending.Store(int64(len(pending)))
+		} else {
+			s.M.WritePending.Store(0)
+		}
 		return true
 	}
 	for {
