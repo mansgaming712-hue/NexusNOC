@@ -200,7 +200,13 @@ func TestMaintenanceAndRecovery(t *testing.T) {
 	}
 	u := &User{TenantID: a.ID, Email: "u@a.test", Name: "u", PasswordHash: "x", Role: RoleViewer}
 	_ = s.CreateUser(ctx, u)
-	_ = s.ReplaceRecoveryCodes(ctx, u.ID, []string{"h1", "h2"})
+	if err := s.StageMFA(ctx, u, "enrollment"); err != nil {
+		t.Fatal(err)
+	}
+	u.MFASecretEnc = "enrollment"
+	if err := s.SetMFA(ctx, u, true, []string{"h1", "h2"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	codes, _ := s.RecoveryCodes(ctx, u.ID)
 	var id int64
 	for k := range codes {

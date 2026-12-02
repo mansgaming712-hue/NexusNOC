@@ -3,6 +3,7 @@ package alert
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,8 @@ type job struct {
 	tenantID, channelID int64
 	incidentID          *int64
 	msg                 notify.Message
+	requestCtx          context.Context
+	result              chan store.Delivery
 }
 
 // Queue is the asynchronous notification dispatcher.
@@ -33,6 +36,8 @@ type Queue struct {
 	Sender   *notify.Sender
 	Attempts int
 
+	ctx     context.Context
+	tests   chan struct{}
 	jobs    chan job
 	wg      sync.WaitGroup
 	Dropped atomic.Int64
@@ -42,7 +47,7 @@ type Queue struct {
 
 // NewQueue starts workers that run until ctx is cancelled.
 func NewQueue(ctx context.Context, st *store.Store, box *secret.Box, s *notify.Sender, workers int) *Queue {
-	q := &Queue{Store: st, Box: box, Sender: s, Attempts: 3, jobs: make(chan job, QueueSize)}
+	q := &Queue{ctx: ctx, tests: make(chan struct{}, max(1, workers/2)), Store: st, Box: box, Sender: s, Attempts: 3, jobs: make(chan job, QueueSize)}
 	for i := 0; i < workers; i++ {
 		q.wg.Add(1)
 		go q.worker(ctx)
@@ -57,7 +62,7 @@ func (q *Queue) Pending() int { return len(q.jobs) }
 func (q *Queue) Dispatch(tenantID int64, channelIDs []int64, incidentID *int64, m notify.Message) {
 	for _, c := range channelIDs {
 		select {
-		case q.jobs <- job{tenantID, c, incidentID, m}:
+		case q.jobs <- job{tenantID: tenantID, channelID: c, incidentID: incidentID, msg: m}:
 		default:
 			q.Dropped.Add(1)
 			_ = q.Store.AddDelivery(context.Background(), store.Delivery{TenantID: tenantID, ChannelID: c, IncidentID: incidentID, Event: m.Event, Status: "dropped", Error: "notification queue full"})
@@ -75,14 +80,48 @@ func (q *Queue) worker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case j := <-q.jobs:
-			q.deliver(ctx, j)
+			if j.result == nil {
+				q.deliver(ctx, j)
+				continue
+			}
+			reqCtx, cancel := context.WithCancel(j.requestCtx)
+			stop := context.AfterFunc(ctx, cancel)
+			if reqCtx.Err() == nil {
+				j.result <- q.deliver(reqCtx, j)
+			}
+			stop()
+			cancel()
+			<-q.tests
 		}
 	}
 }
 
-// Deliver sends synchronously (used by the API's "send test" button).
-func (q *Queue) Deliver(ctx context.Context, tenantID, channelID int64, m notify.Message) store.Delivery {
-	return q.deliver(ctx, job{tenantID: tenantID, channelID: channelID, msg: m})
+// ErrTestBusy is returned before a test starts when its worker budget is in use.
+var ErrTestBusy = errors.New("notification test capacity reached")
+
+// DeliverTest uses the notification worker pool and waits for its recorded result.
+func (q *Queue) DeliverTest(ctx context.Context, tenantID, channelID int64, m notify.Message) (store.Delivery, error) {
+	select {
+	case q.tests <- struct{}{}:
+	default:
+		return store.Delivery{}, ErrTestBusy
+	}
+	result := make(chan store.Delivery, 1)
+	j := job{tenantID: tenantID, channelID: channelID, msg: m, requestCtx: ctx, result: result}
+	select {
+	case q.jobs <- j:
+	default:
+		<-q.tests
+		return store.Delivery{}, ErrTestBusy
+	}
+	select {
+	case d := <-result:
+		return d, nil
+	case <-ctx.Done():
+		return store.Delivery{}, ctx.Err()
+	case <-q.ctx.Done():
+		return store.Delivery{}, q.ctx.Err()
+	}
 }
 
 func (q *Queue) deliver(ctx context.Context, j job) store.Delivery {

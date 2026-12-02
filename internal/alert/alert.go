@@ -400,7 +400,8 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m store.Monitor, v f
 		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
 }
 
-func (e *Engine) allow(tenantID int64) bool {
+// AllowNotification reserves one notification from the tenant budget shared by alerts and tests.
+func (e *Engine) AllowNotification(tenantID int64) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.Now()
@@ -422,7 +423,7 @@ func (e *Engine) send(ctx context.Context, tenantID int64, channels []int64, inc
 	if len(channels) == 0 || e.Notifier == nil {
 		return
 	}
-	if !e.allow(tenantID) {
+	if !e.AllowNotification(tenantID) {
 		for _, c := range channels {
 			id := incidentID
 			_ = e.Store.AddDelivery(ctx, store.Delivery{TenantID: tenantID, ChannelID: c, IncidentID: &id, Event: m.Event, Status: "rate_limited", Error: "tenant notification limit reached"})

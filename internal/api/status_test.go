@@ -1,12 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
 
@@ -93,5 +98,40 @@ func TestStatusPublication(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("revocation not audited")
+	}
+}
+
+func TestStatusAccessLogMasksKeys(t *testing.T) {
+	var buf bytes.Buffer
+	s := &Server{Log: slog.New(slog.NewTextHandler(&buf, nil))}
+	h := s.accessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
+	const key = "fixture-private-link"
+	for _, method := range []string{"HEAD", "GET", "POST"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/api/v1/status/"+key, nil))
+	}
+	if strings.Contains(buf.String(), key) || strings.Count(buf.String(), "/api/v1/status/{key}") != 3 {
+		t.Fatal("anonymous link logging did not mask each method")
+	}
+}
+
+func TestChannelTestUsesTenantBudget(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	code, body, _ := admin.do("POST", "/api/v1/channels", map[string]any{"name": "Offline", "kind": "webhook", "enabled": false, "config": map[string]string{"url": "https://offline.example.test/notify"}})
+	must(t, code, 201, body)
+	path := "/api/v1/channels/" + strconv.FormatInt(int64(body["id"].(float64)), 10) + "/test"
+	code, body, _ = admin.do("POST", path, nil)
+	must(t, code, 200, body)
+	if body["status"] != "skipped" {
+		t.Fatal("expected a disabled channel", body)
+	}
+	e.api.Alerts.Now = func() time.Time { return time.Unix(2000000000, 0) }
+	for range alert.NotifyPerMinute {
+		e.api.Alerts.AllowNotification(1)
+	}
+	code, body, header := admin.do("POST", path, nil)
+	must(t, code, 429, body)
+	if header.Get("Retry-After") == "" {
+		t.Fatal("no retry hint")
 	}
 }

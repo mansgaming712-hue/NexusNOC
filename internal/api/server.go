@@ -368,7 +368,11 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		next.ServeHTTP(sw, r)
 		if s.Log != nil && (sw.code >= 400 || r.Method != http.MethodGet) && r.URL.Path != "/api/v1/events" {
 			// Query strings are not logged: they could carry identifiers users consider private.
-			s.Log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
+			path := r.URL.Path
+			if strings.HasPrefix(path, "/api/v1/status/") {
+				path = "/api/v1/status/{key}"
+			}
+			s.Log.Info("http", "method", r.Method, "path", path, "status", sw.code, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
 		}
 	})
 }

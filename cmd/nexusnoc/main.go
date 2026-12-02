@@ -133,10 +133,9 @@ func resetPassword(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := st.SetPassword(ctx, u.ID, h); err != nil {
+	if err := st.SetPassword(ctx, u, h, ""); err != nil {
 		return err
 	}
-	_ = st.DeleteUserSessions(ctx, u.ID, "")
 	_ = st.Audit(ctx, store.AuditEntry{TenantID: u.TenantID, UserID: u.ID, Actor: "cli", Action: "auth.password_reset", Target: "user:" + strconv.FormatInt(u.ID, 10)})
 	fmt.Println("password updated; existing sessions were signed out")
 	return nil

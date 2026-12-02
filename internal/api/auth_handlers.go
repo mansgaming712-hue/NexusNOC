@@ -122,7 +122,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	if err := s.Store.CreateSession(r.Context(), &store.Session{IDHash: auth.HashToken(raw), UserID: u.ID, CSRF: csrf, MFAOK: mfaOK,
+	if err := s.Store.CreateSession(r.Context(), u, &store.Session{IDHash: auth.HashToken(raw), UserID: u.ID, CSRF: csrf, MFAOK: mfaOK,
 		CreatedAt: now, ExpiresAt: now + SessionIdle.Milliseconds(), LastSeen: now, IP: s.clientIP(r), UserAgent: ua}); err != nil {
 		return "", err
 	}
@@ -185,8 +185,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
-	_ = s.Store.RecordLoginSuccess(ctx, u.ID)
 	csrf, err := s.startSession(w, r, u, !u.MFAEnabled)
+	if errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
+		return
+	}
 	if err != nil {
 		internal(w, s, err)
 		return
@@ -343,11 +346,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.Store.SetPassword(ctx, p.User.ID, hash); err != nil {
+	if err := s.Store.SetPassword(ctx, p.User, hash, p.Session.IDHash); err != nil {
 		internal(w, s, err)
 		return
 	}
-	_ = s.Store.DeleteUserSessions(ctx, p.User.ID, p.Session.IDHash) // sign out everywhere else
 	s.audit(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -368,7 +370,7 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	if err := s.Store.SetMFA(r.Context(), p.User.ID, enc, false); err != nil {
+	if err := s.Store.StageMFA(r.Context(), p.User, enc); err != nil {
 		internal(w, s, err)
 		return
 	}
@@ -401,15 +403,10 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 	for i, c := range codes {
 		hashes[i] = auth.HashToken(auth.NormalizeRecoveryCode(c))
 	}
-	if err := s.Store.ReplaceRecoveryCodes(ctx, p.User.ID, hashes); err != nil {
-		internal(w, s, err)
+	if err := s.Store.SetMFA(ctx, p.User, true, hashes, p.Session.IDHash); err != nil {
+		storeErr(w, s, err)
 		return
 	}
-	if err := s.Store.SetMFA(ctx, p.User.ID, p.User.MFASecretEnc, true); err != nil {
-		internal(w, s, err)
-		return
-	}
-	_ = s.Store.DeleteUserSessions(ctx, p.User.ID, p.Session.IDHash)
 	s.audit(r, "auth.mfa_enable", "", "ok")
 	writeJSON(w, 200, map[string]any{"recovery_codes": codes})
 }
@@ -435,8 +432,10 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
-	_ = s.Store.SetMFA(ctx, p.User.ID, "", false)
-	_ = s.Store.ReplaceRecoveryCodes(ctx, p.User.ID, nil)
+	if err := s.Store.SetMFA(ctx, p.User, false, nil, p.Session.IDHash); err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	s.audit(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -183,8 +183,20 @@ func (s *Store) UpdateUserRole(ctx context.Context, tenantID, id int64, role str
 	return affected(s.DB.ExecContext(ctx, `UPDATE users SET role = ?, disabled = ? WHERE id = ? AND tenant_id = ?`, role, b2i(disabled), id, tenantID))
 }
 
-func (s *Store) SetPassword(ctx context.Context, id int64, hash string) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = 0 WHERE id = ?`, hash, id))
+// SetPassword replaces the verified hash and revokes other sessions atomically.
+func (s *Store) SetPassword(ctx context.Context, u *User, hash, keepSession string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := affected(tx.ExecContext(ctx, `UPDATE users SET password_hash=?,failed_logins=0,locked_until=0 WHERE id=? AND password_hash=?`, hash, u.ID, u.PasswordHash)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND id_hash<>?`, u.ID, keepSession); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) RecordLoginFailure(ctx context.Context, id int64, lockUntil int64) (int, error) {
@@ -201,28 +213,35 @@ func (s *Store) SetLock(ctx context.Context, id int64, until int64) error {
 	return err
 }
 
-func (s *Store) RecordLoginSuccess(ctx context.Context, id int64) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE users SET failed_logins = 0, locked_until = 0, last_login = ? WHERE id = ?`, Now(), id)
-	return err
+// StageMFA stores an enrollment secret only while MFA is disabled.
+func (s *Store) StageMFA(ctx context.Context, u *User, enc string) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE users SET mfa_secret_enc=? WHERE id=? AND mfa_enabled=0 AND mfa_secret_enc=? AND password_hash=?`, enc, u.ID, u.MFASecretEnc, u.PasswordHash))
 }
 
-func (s *Store) SetMFA(ctx context.Context, id int64, secretEnc string, enabled bool) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE users SET mfa_secret_enc = ?, mfa_enabled = ? WHERE id = ?`, secretEnc, b2i(enabled), id))
-}
-
-func (s *Store) ReplaceRecoveryCodes(ctx context.Context, userID int64, hashes []string) error {
+// SetMFA commits the verified enrollment state, recovery codes and session revocation together.
+func (s *Store) SetMFA(ctx context.Context, u *User, enabled bool, hashes []string, keepSession string) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id = ?`, userID); err != nil {
+	defer tx.Rollback()
+	enc := ""
+	if enabled {
+		enc = u.MFASecretEnc
+	}
+	if err := affected(tx.ExecContext(ctx, `UPDATE users SET mfa_secret_enc=?,mfa_enabled=? WHERE id=? AND mfa_enabled=? AND mfa_secret_enc=? AND password_hash=?`, enc, b2i(enabled), u.ID, b2i(u.MFAEnabled), u.MFASecretEnc, u.PasswordHash)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM recovery_codes WHERE user_id=?`, u.ID); err != nil {
 		return err
 	}
 	for _, h := range hashes {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO recovery_codes(user_id, code_hash) VALUES (?, ?)`, userID, h); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO recovery_codes(user_id,code_hash) VALUES(?,?)`, u.ID, h); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND id_hash<>?`, u.ID, keepSession); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -263,10 +282,22 @@ type Session struct {
 	UserAgent string `json:"user_agent"`
 }
 
-func (s *Store) CreateSession(ctx context.Context, x *Session) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO sessions(id_hash, user_id, csrf, mfa_ok, created_at, expires_at, last_seen, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.IDHash, x.UserID, x.CSRF, b2i(x.MFAOK), x.CreatedAt, x.ExpiresAt, x.LastSeen, x.IP, x.UserAgent)
-	return err
+// CreateSession issues a session only for the credential state that was verified.
+func (s *Store) CreateSession(ctx context.Context, u *User, x *Session) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := affected(tx.ExecContext(ctx, `INSERT INTO sessions(id_hash,user_id,csrf,mfa_ok,created_at,expires_at,last_seen,ip,user_agent)
+ SELECT ?,id,?,?,?,?,?,?,? FROM users WHERE id=? AND disabled=0 AND locked_until<=? AND password_hash=? AND mfa_enabled=? AND mfa_secret_enc=?`,
+		x.IDHash, x.CSRF, b2i(x.MFAOK), x.CreatedAt, x.ExpiresAt, x.LastSeen, x.IP, x.UserAgent, u.ID, x.CreatedAt, u.PasswordHash, b2i(u.MFAEnabled), u.MFASecretEnc)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, x.CreatedAt, u.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) GetSession(ctx context.Context, idHash string) (*Session, error) {

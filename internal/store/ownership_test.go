@@ -109,7 +109,7 @@ func TestMFAReservationsAreAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := Session{IDHash: "fixture", UserID: u.ID, CreatedAt: Now(), ExpiresAt: Now() + 60000}
-	if err := st.CreateSession(ctx, &session); err != nil {
+	if err := st.CreateSession(ctx, &u, &session); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -129,5 +129,56 @@ func TestMFAReservationsAreAtomic(t *testing.T) {
 	wg.Wait()
 	if allowed.Load() != 5 {
 		t.Fatalf("reserved %d attempts", allowed.Load())
+	}
+}
+
+func TestSessionRequiresCurrentCredentials(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	org, err := st.CreateTenant(ctx, "Lab", "lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := User{TenantID: org.ID, Email: "session@example.test", Role: RoleViewer, PasswordHash: "original"}
+	if err := st.CreateUser(ctx, &u); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(id string) error {
+		now := Now()
+		return st.CreateSession(ctx, &u, &Session{IDHash: id, MFAOK: !u.MFAEnabled, CreatedAt: now, ExpiresAt: now + 60000})
+	}
+	if err := issue("first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := issue("other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPassword(ctx, &u, "rotated", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetSession(ctx, "other"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("old session retained", err)
+	}
+	if err := issue("stale"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("previous password state admitted", err)
+	}
+	u.PasswordHash = "rotated"
+	if err := st.StageMFA(ctx, &u, "sealed"); err != nil {
+		t.Fatal(err)
+	}
+	u.MFASecretEnc = "sealed"
+	if err := st.SetMFA(ctx, &u, true, []string{"unique"}, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := issue("stale-mfa"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("previous MFA state admitted", err)
+	}
+	u.MFAEnabled = true
+	if err := issue("current"); err != nil {
+		t.Fatal(err)
+	}
+	s, err := st.GetSession(ctx, "current")
+	if err != nil || s.MFAOK {
+		t.Fatal("current session should require MFA", err)
 	}
 }
