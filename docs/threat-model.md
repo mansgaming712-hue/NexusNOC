@@ -47,7 +47,7 @@ the end and are honest about what isn't covered.
 - **An admin of a tenant can make NexusNOC probe any address the policy allows**, including private ranges by default.
   That is the product's purpose. Restrict it with `NEXUSNOC_ALLOW_CIDRS` on shared instances.
 - **No TLS in the binary.** Without a reverse proxy, cookies and tokens cross the network in clear text.
-- **`/metrics` is unauthenticated unless `NEXUSNOC_METRICS_TOKEN` is set.** It exposes counts, not monitoring targets.
+- Metrics are disabled until a dedicated scrape token is configured. Limit token access to the monitoring system.
 - **ASN lookups disclose public hop addresses** to Team Cymru when enabled (the default).
 - **The secret key in the data volume:** anyone with the volume can decrypt stored credentials. Supply the key from a
   secret store with `NEXUSNOC_SECRET_KEY_FILE` to separate them.

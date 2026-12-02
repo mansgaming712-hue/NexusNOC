@@ -8,7 +8,8 @@ N=${1:-500}; I=${2:-10}; M=${3:-30}
 BIN=${BIN:-./bin/nexusnoc}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
-NEXUSNOC_DATA_DIR=$D NEXUSNOC_DEMO=true NEXUSNOC_DEMO_PASSWORD='demo-pass-1234567' NEXUSNOC_ADDR=127.0.0.1:18080 \
+metrics_token=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+NEXUSNOC_METRICS_TOKEN="$metrics_token" NEXUSNOC_DATA_DIR=$D NEXUSNOC_DEMO=true NEXUSNOC_DEMO_PASSWORD='demo-pass-1234567' NEXUSNOC_ADDR=127.0.0.1:18080 \
   "$BIN" serve > "$D/log.txt" 2>&1 &
 PID=$!
 B=http://127.0.0.1:18080; O="Origin: $B"
@@ -28,7 +29,7 @@ for m in $(seq 1 "$M"); do
   rss=$(awk '/VmRSS/{print $2}' /proc/$PID/status)
   # API latency: 20 GET /api/v1/overview requests (1,000+ monitors live).
   lat=$(for _ in $(seq 1 20); do curl -s --noproxy "*" -o /dev/null -w '%{time_total}\n' -b "$D/cj" $B/api/v1/overview; done | sort -n | awk '{a[NR]=$1} END {printf "%.1f %.1f", a[int((NR+1)/2)]*1000, a[NR]*1000}')
-  curl -s --noproxy "*" $B/metrics | python3 -c '
+  curl -fsS --noproxy "*" -H "Authorization: Bearer $metrics_token" $B/metrics | python3 -c '
 import sys
 v = {}
 for l in sys.stdin:

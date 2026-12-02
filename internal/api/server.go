@@ -517,7 +517,11 @@ func (s *Server) table() []route {
 	return []route{
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
-		{"GET", "/metrics", "", false, s.metrics, "public"},
+		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/status/{key}", "", false, s.publicStatus, "public"},
+		{"GET", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publication, ""},
+		{"PUT", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publishStatus, ""},
+		{"DELETE", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.unpublishStatus, ""},
 		{"GET", "/api/v1/openapi.json", "", false, s.openapi, "public"},
 		{"GET", "/api/v1/setup", "", false, s.setupStatus, "public"},
 		{"POST", "/api/v1/setup", "", false, s.setup, "public"},
@@ -594,7 +598,7 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes(mux *http.ServeMux) {
 	for _, rt := range s.table() {
 		h := rt.H
-		if rt.Auth != "public" {
+		if rt.Auth != "public" && rt.Auth != "metrics" {
 			h = s.guardOpt(rt.Perm, rt.PendingMFA, rt.H)
 		}
 		mux.HandleFunc(rt.Method+" "+rt.Path, h)

@@ -34,6 +34,8 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		}
 		if rt.Auth == "public" {
 			op["security"] = []any{}
+		} else if rt.Auth == "metrics" {
+			op["security"] = []any{map[string]any{"metricsBearer": []any{}}}
 		} else if rt.Perm != "" {
 			op["x-required-permission"] = string(rt.Perm)
 		}
@@ -42,7 +44,11 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		}
 		var params []any
 		for _, m := range paramRe.FindAllStringSubmatch(rt.Path, -1) {
-			params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": map[string]any{"type": "integer", "minimum": 1}})
+			schema := map[string]any{"type": "integer", "minimum": 1}
+			if m[1] == "key" {
+				schema = map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{32}$"}
+			}
+			params = append(params, map[string]any{"name": m[1], "in": "path", "required": true, "schema": schema})
 		}
 		if params != nil {
 			op["parameters"] = params
@@ -59,8 +65,9 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		"servers": []any{map[string]any{"url": "/"}},
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
-				"session": map[string]any{"type": "apiKey", "in": "cookie", "name": CookieName},
-				"token":   map[string]any{"type": "http", "scheme": "bearer"},
+				"metricsBearer": map[string]any{"type": "http", "scheme": "bearer", "description": "Dedicated Prometheus scrape credential"},
+				"session":       map[string]any{"type": "apiKey", "in": "cookie", "name": CookieName},
+				"token":         map[string]any{"type": "http", "scheme": "bearer"},
 			},
 			"schemas": map[string]any{"Error": map[string]any{"type": "object", "properties": map[string]any{"error": map[string]any{"type": "string"}, "code": map[string]any{"type": "string"}}}},
 		},

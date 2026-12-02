@@ -213,7 +213,7 @@ func TestUnauthenticatedRefused(t *testing.T) {
 	e.setup()
 	c := e.client()
 	for _, rt := range e.api.table() {
-		if rt.Auth == "public" {
+		if rt.Auth != "" {
 			continue
 		}
 		path := strings.ReplaceAll(rt.Path, "{id}", "1")
@@ -527,12 +527,21 @@ func TestAuditTrail(t *testing.T) {
 
 func TestMetricsTokenProtects(t *testing.T) {
 	e := newEnv(t)
-	e.api.Cfg.MetricsToken = "metrics-token-123"
 	c := e.client()
+	code, b, _ := c.do("GET", "/metrics", nil)
+	must(t, code, 404, b)
+	e.api.Cfg.MetricsToken = "metrics-token-123"
+	for _, header := range []string{"metrics-token-123", "Basic metrics-token-123", "Bearer wrong"} {
+		code, b, h := c.do("GET", "/metrics", nil, "Authorization", header)
+		must(t, code, 401, b)
+		if h.Get("WWW-Authenticate") == "" {
+			t.Fatal("missing bearer challenge")
+		}
+	}
 	if code, _, _ := c.do("GET", "/metrics", nil); code != 401 {
 		t.Fatalf("metrics open without token: %d", code)
 	}
-	code, b, _ := c.do("GET", "/metrics", nil, "Authorization", "Bearer metrics-token-123")
+	code, b, _ = c.do("GET", "/metrics", nil, "Authorization", "Bearer metrics-token-123")
 	must(t, code, 200, b)
 	if !strings.Contains(b["raw"].(string), "nexusnoc_probes_total") {
 		t.Fatalf("metrics body: %v", b)
