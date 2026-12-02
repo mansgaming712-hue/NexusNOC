@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const data = mkdtempSync(join(tmpdir(), "nexusnoc-browser-"));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("NEXUSNOC_")));
 const child = spawn(resolve(process.env.NEXUSNOC_E2E_BINARY || "../bin/nexusnoc"), ["serve"], {
   stdio: ["ignore", "inherit", "inherit"],
-  env: {...process.env, NEXUSNOC_ADDR: "127.0.0.1:18748", NEXUSNOC_DATA_DIR: data,
+  env: {...env, NEXUSNOC_ADDR: "127.0.0.1:18748", NEXUSNOC_DATA_DIR: data,
     NEXUSNOC_DEMO: "true", NEXUSNOC_ASN_LOOKUP: "false",
     NEXUSNOC_DEMO_PASSWORD: process.env.NEXUSNOC_E2E_PASSWORD,
     NEXUSNOC_PUBLIC_URL: "http://127.0.0.1:18748"},

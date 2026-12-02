@@ -19,7 +19,7 @@ COPY internal ./internal
 COPY tools ./tools
 COPY web/embed.go ./web/embed.go
 COPY --from=web /src/web/dist ./web/dist
-ARG VERSION=0.1.0-dev
+ARG VERSION=0.2.0-dev
 ARG COMMIT=unknown
 ARG DATE=unknown
 RUN go build -ldflags "-s -w -X github.com/mansgaming712-hue/nexusnoc/internal/version.Version=${VERSION} \
