@@ -32,8 +32,7 @@ distribution; the release archives include NexusNOC's LICENSE and the SBOM lists
 
 ## Build and test only (not shipped)
 
-The npm development tree (Vite, TypeScript, Vitest and their dependencies, 135 packages) is MIT (125), ISC (5),
-Apache-2.0 (3), BSD-3-Clause (1) and CC-BY-4.0 (1, the `caniuse-lite` data). None of it is in the binary or the image.
+The build and test tree includes Vite, TypeScript, Vitest and Playwright. `@playwright/test`, `playwright` and `playwright-core` are pinned to 1.65.2 under Apache-2.0. Package versions and licence identifiers are recorded in `web/package-lock.json`. Browser and integration test tools are development dependencies.
 
 ## Container base image
 

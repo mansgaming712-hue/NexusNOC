@@ -57,3 +57,10 @@ are held in memory and retried, and `nexusnoc_write_failing_seconds` shows how l
 
 Coverage below 100 % means expected measurements are missing, as above. Availability counts those periods as
 unavailable on purpose; measured uptime shows the result for the periods that were measured.
+
+## Metrics and public status
+
+- A 404 at `/metrics` means that the endpoint is disabled. Configure the dedicated token or the mounted token file and restart. A 401 indicates that the scrape credential is missing or incorrect.
+- A public monitor with no recent valid observation displays **Unavailable**. Compare its last observation with the configured interval and timeout, and inspect the tenant monitor before treating this as an outage. A paused monitor displays **Paused**.
+- A revoked or replaced status link returns 404. Publish the current monitor from an administrator session to issue a fresh link.
+- A 429 with `Retry-After` on a manual check or a channel test indicates bounded worker capacity or a tenant notification limit. The server can keep scheduled work running during this interval.

@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: NexusNOC 0.1, one node, deployed as documented (container, behind a TLS reverse proxy). Method: STRIDE over the
+Scope: NexusNOC 0.2 development, one node, deployed as documented (container, behind a TLS reverse proxy). Method: STRIDE over the
 trust boundaries below. Each threat names its mitigation and the test or evidence for it. Residual risks are listed at
 the end and are honest about what isn't covered.
 
@@ -55,3 +55,9 @@ the end and are honest about what isn't covered.
   [disaster-recovery.md](disaster-recovery.md).
 - **No independent penetration test** has been done. This model and the tests are the maintainers' own review.
 - **No SSO**, so password policy and MFA enforcement depend on each user.
+
+## Publication and deferred work
+
+A public link holder may read only the chosen label, status, observation time, source and demo indicator. Revocation stops further reads. A recipient can keep a previously received response. Reverse proxies can receive the key in the API path, so their access log policy matters.
+
+Background sample writes and incident deduplication bind the tenant and monitored identity. Scope changes apply to both the scheduler and continuous MTR. Manual checks share worker capacity with scheduled probes, and manual notification delivery shares its tenant budget and dispatcher. The branch includes local regression fixtures for these boundaries. [Security controls](security.md)

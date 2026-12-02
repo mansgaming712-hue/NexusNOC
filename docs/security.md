@@ -1,5 +1,13 @@
 # Security
 
+## 0.2 development controls
+
+Scrapes require the configured metrics bearer. Anonymous monitor status requires an opt-in, revocable opaque key. Only a tenant administrator or super administrator using a session can manage a publication. Store a shareable label and limit proxy access logs for the status route. The application masks link keys in its access log.
+
+Browser session management and pre-MFA tenant selection are restricted. Session issuance checks the password and MFA state in the database transaction. Credential changes revoke other sessions in the same transaction. Attempts at the MFA challenge are reserved in SQLite, including across restarts. Interactive probes and notification tests use the same bounded workers as scheduled work. The tenant notification budget is shared with alert delivery.
+
+Raw MTR rechecks the tenant's destination policy before each round. Scope changes cancel that tenant's active sessions. Queued writes retain the original tenant and durable monitor identity. The branch verification record describes the local regression tests. [Verification](phase-a-verification.md)
+
 This page describes the protections in NexusNOC 0.1 and how they are tested. What we defend against, and what we
 don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
 

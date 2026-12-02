@@ -13,23 +13,9 @@ Samples, the audit log and the SLA report can be downloaded as CSV with `?format
 - Done when `GET /api/v1/incidents?format=csv` returns a CSV, a test like `TestCSVFormulaSafety` covers it, and
   `docs/api.md` mentions it.
 
-## 2. Tables that scroll on narrow screens
+## Browser and dashboard contributions
 
-The UI has 24 tables; two are wrapped in `<div className="table-wrap">`, which scrolls sideways when a table is wider
-than the screen. The others may push the whole page sideways on a phone.
-
-- Files: `web/src/pages/*.tsx`, `.table-wrap` in `web/src/styles.css`.
-- Done when every table sits in a `table-wrap`, `npm run typecheck` and `npm test` pass, and you've checked a page at
-  375 px wide in a browser (say which browser in the pull request).
-
-## 3. Grafana dashboard for `/metrics`
-
-NexusNOC exposes Prometheus metrics (listed in `internal/api/ops.go` and `docs/performance.md`) but ships no dashboard.
-
-- Add `deploy/grafana/nexusnoc.json` with panels for probes, failures, missed ticks, schedule delay, write queue,
-  write failures and drops, notifications, goroutines and heap.
-- Done when it imports into a current Grafana against a Prometheus scraping a running NexusNOC (the demo is fine), with
-  a screenshot in the pull request, and `docs/monitoring.md` links it.
+Responsive table containers and the Grafana JSON now ship on the development branch. Useful next checks include navigation with a physical screen reader and dashboard imports across supported Grafana versions. [Verification](phase-a-verification.md)
 
 ## 4. Test the systemd unit
 

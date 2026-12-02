@@ -100,3 +100,11 @@ with cells that could be read as spreadsheet formulas escaped.
 
 The ISP report collects availability, the worst loss periods, incidents and MTR route changes for one monitor and range,
 plus a limitations section that says what the data can't prove. Print it to PDF from the browser.
+
+## Share a monitor status
+
+In the monitor detail view use **Public status page**, enter a label suitable for recipients and publish. Anyone with the link can see the measured state and timestamp, plus the demo label when applicable. Changes to the target, check kind, port or probe options revoke the link. Measurements older than twice the interval plus its timeout are unavailable. Revocation takes effect on the next request.
+
+## Grafana
+
+Configure the authenticated Prometheus scrape from the API guide. In Grafana select **Dashboards → Import**, upload the supplied JSON, and choose that Prometheus data source. The eight panels cover attempts, missed ticks, pending and dropped writes, outage duration, worker concurrency and process heap. [Dashboard JSON](../deploy/grafana/nexusnoc.json) · [Running dashboard](../.github/assets/screenshots/grafana.png) · [Scrape configuration](api.md)

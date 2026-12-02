@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · 0.2.0-dev
+
+- Publish and revoke a per-monitor status link from an administrator session. The guest view shows an explicit label, current observation state and observation time.
+- Enable the Prometheus endpoint with a dedicated bearer token or token file. Existing unauthenticated scrapes require configuration before upgrading. Import the scheduler and storage dashboard into Grafana.
+- Use single-node Helm and static Kubernetes manifests with persistent storage, mounted secrets and network policies. See the validation boundaries for each deployment mode.
+- Navigate the tenant UI at desktop and mobile widths. Browser checks cover keyboard navigation, publishing, anonymous access and revocation.
+- Apply migrations 4 and 5 at startup. They add publications, durable identities for monitored objects, tenant-scoped incident deduplication and persisted MFA attempt accounting. Back up the database and key together before upgrading.
+- Correct queued observation ownership, session lifecycle and interactive work limits. [Verification and release gates](docs/phase-a-verification.md)
+
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
 ## [0.1.0] - 2026-11-29

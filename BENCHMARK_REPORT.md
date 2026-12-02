@@ -1,5 +1,29 @@
 # Benchmark report
 
+## Core development measurements on 2026-12-02
+
+Apple M2, 8 CPU cores, 16 GiB RAM, macOS 27.2.1 arm64, Go 1.27.4. The process served the built-in loopback lab and 160 additional TCP checks scheduled every two seconds for three minutes. Probe counts include the lab and measurement startup. Each minute includes 20 authenticated HTTP overview requests. Reported CPU values are cumulative process CPU seconds.
+
+| Minute | RSS MiB | CPU s | Goroutines | Heap MiB | Probes | Failed probes | Missed ticks | Dropped writes | Write errors | Overview median / max ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 220.6 | 6.2 | 188 | 13.9 | 5,033 | 7 | 0 | 0 | 0 | 1.4 / 2.7 |
+| 2 | 149.3 | 12.0 | 188 | 16.5 | 10,005 | 8 | 0 | 0 | 0 | 1.5 / 4.7 |
+| 3 | 152.3 | 16.2 | 188 | 14.1 | 14,977 | 10 | 0 | 0 | 0 | 1.6 / 2.4 |
+
+The final database contained 14,981 samples after graceful shutdown and passed its integrity check. Between the first and third observations the process completed about 83 probes per second. Timing includes the periodic API samples. This scope excludes raw MTR, SNMP and BGP ingestion. Resource measurements are snapshots. Reproduce with `bash scripts/soak-test.sh 160 2 3`.
+
+| Single-run microbenchmark | Result |
+| --- | ---: |
+| Summarize a window of 600 | 18.48 µs/op |
+| Insert batches of 1 / 100 / 1,000 | 24,902 / 111,925 / 219,707 samples/s |
+| Overview, 50 monitors | 0.357 ms/op |
+| Samples endpoint, 24-hour request | 2.868 ms/op |
+| SLA endpoint, 30-day request | 0.162 ms/op |
+
+The fixtures and sample counts for the API microbenchmarks live in `internal/api/bench_test.go`. Run `go test -run '^$' -bench . -benchmem -p=1 -count=1 ./internal/stats ./internal/store ./internal/api`. The 30-minute Linux result below is historical and was not repeated in this run.
+
+## Archived v0.1 Linux measurements
+
 Measured on 2026-11-29. Machine: Linux sandbox, Intel Xeon 2.1 GHz, 4 cores, 16 GB RAM; Go 1.26.11, SQLite through
 `modernc.org/sqlite` (pure Go). One run each; numbers vary between runs and machines. No figure here is extrapolated.
 

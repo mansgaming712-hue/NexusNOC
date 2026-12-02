@@ -1,6 +1,6 @@
 # Limitations
 
-NexusNOC 0.1 implements part of its product plan ([DIRECTIVE.md](DIRECTIVE.md)). This page lists what isn't there and
+The 0.2 development branch implements part of its product plan ([DIRECTIVE.md](DIRECTIVE.md)). This page lists what isn't there and
 what hasn't been tested, so nobody relies on something that doesn't exist. The status of every requirement is in
 [IMPLEMENTATION_MATRIX.md](../IMPLEMENTATION_MATRIX.md).
 
@@ -19,8 +19,6 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 | High availability | §17 | Single node; see [high-availability.md](high-availability.md) |
 | Automation and runbooks | §22 | Not started |
 | SSO (OIDC, SAML), SCIM | §23 | Local accounts with TOTP only |
-| Public status pages | – | Planned for 0.2 |
-| Kubernetes manifests and Helm chart | §32 | Guidance only in [kubernetes.md](kubernetes.md) |
 | Configurable retention in the UI | §26 | Environment variables only |
 
 ## Partly implemented
@@ -33,21 +31,13 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 - **NOC command centre (§18):** overview, live updates, incident board and a full-screen wallboard. No custom
   dashboards or saved layouts.
 
-## Not yet validated
+## Validation boundaries
 
-- **No browser end-to-end tests.** The UI is typechecked and its helpers unit-tested, and the built UI was smoke-tested
-  over HTTP (headers, assets, routing), but no automated browser drove it. Layout and behaviour in real browsers and on small
-  screens are unchecked.
-- **No screenshots of the web UI.** The build environment had no browser. The README GIF and MP4 are a drawing of real
-  demo measurements read from the API (`tools/demo-render`), not the UI.
-- **Platforms:** tested on Linux amd64 only. Other release binaries are cross-compiled and untested.
-- **`govulncheck`** couldn't reach its vulnerability database from the build environment; it runs in CI.
-- **Accessibility** hasn't been audited with a screen reader.
-- **Scale beyond the benchmark** (more than about 100 checks per second on 4 cores) hasn't been measured.
-- **No independent security review or penetration test.**
-- **Per-tenant target scopes are off by default.** On a server shared by several tenants, set `NEXUSNOC_ALLOW_CIDRS`
-  and a scope for each tenant ([configuration.md](configuration.md#limiting-a-tenants-targets)).
-- **Narrow screens:** 22 of the UI's 24 tables don't scroll sideways on their own and may widen the page on a phone.
+- The desktop and mobile Playwright runs use Chromium on macOS arm64. Real assistive technology, other browser engines and physical phones remain unverified.
+- The macOS run skips the raw-socket MTR test when the process lacks privilege. Linux container and Kubernetes runtime results must be attributed to the revision on which they ran.
+- The Helm chart assumes one writer, a working storage class and a CNI that enforces the configured network policies.
+- The measured benchmarks cover the current probe and API workload. SNMP and BGP ingestion, hardware from the named vendors and mixed workload scale require later validation.
+- Tenant scopes must be configured on shared deployments. Current controls and the status of each verification gate are documented. [Configuration](configuration.md) · [Phase A](phase-a-verification.md)
 
 ## By design
 

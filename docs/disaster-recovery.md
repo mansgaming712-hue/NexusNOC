@@ -57,3 +57,7 @@ archived the volume with the command above, restored into a fresh volume, and st
 restore, setup reported no first run needed, the admin could sign in with the old password, the site was there, and
 `secret.key` had the same SHA-256 as before. The Compose volume names and `docker volume rm` step weren't part of the
 drill. Test your own restore before you rely on it.
+
+## Cold restore drill
+
+Stop the writer and preserve the complete data directory and the effective encryption key. For Kubernetes, scale the deployment to zero and retain the PVC until the restore has passed. Start a copy with the intended binary, confirm readiness and log in, verify a known site and the decrypted channel summary, then run `PRAGMA integrity_check` and `PRAGMA foreign_key_check` with the writer stopped. The reproducible drill creates disposable credentials and sends no notification. [Restore script](../scripts/restore-test.py)
