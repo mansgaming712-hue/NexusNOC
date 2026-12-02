@@ -26,6 +26,9 @@ demo: build ## Run the labelled demo with a local lab on :8080
 test: ## Go tests with the race detector
 	go test -race -count=1 ./...
 
+e2e: build ## Run browser tests against the embedded production UI
+	cd web && npm run test:e2e
+
 test-web: ## Frontend typecheck and unit tests
 	cd web && npm run typecheck && npm test
 

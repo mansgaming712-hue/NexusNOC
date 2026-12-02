@@ -28,14 +28,12 @@ RUN go build -ldflags "-s -w -X github.com/mansgaming712-hue/nexusnoc/internal/v
       -tags timetzdata -o /out/nexusnoc ./cmd/nexusnoc \
  && go build -ldflags "-s -w" -o /out/setcap ./tools/setcap
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS restricted
 # No package downloads here: CA certificates come with the base image, time zone
 # data is compiled into the binary, and a tiny helper grants CAP_NET_RAW (for
 # ICMP ping and MTR) to the binary and is then removed.
 COPY --from=build /out/nexusnoc /usr/local/bin/nexusnoc
-COPY --from=build /out/setcap /tmp/setcap
-RUN /tmp/setcap /usr/local/bin/nexusnoc && rm /tmp/setcap \
- && addgroup -S -g 10001 nexusnoc && adduser -S -D -H -u 10001 -G nexusnoc nexusnoc \
+RUN addgroup -S -g 10001 nexusnoc && adduser -S -D -H -u 10001 -G nexusnoc nexusnoc \
  && mkdir -p /data && chown 10001:10001 /data && chmod 700 /data
 USER 10001:10001
 ENV NEXUSNOC_ADDR=:8080 NEXUSNOC_DATA_DIR=/data
@@ -48,3 +46,10 @@ LABEL org.opencontainers.image.title="NexusNOC" \
       org.opencontainers.image.description="Open-source network observability: continuous MTR, latency, loss, HTTP/TLS/DNS checks, alerting and incidents" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/mansgaming712-hue/nexusnoc"
+
+
+FROM restricted AS standard
+USER root
+COPY --from=build /out/setcap /tmp/setcap
+RUN /tmp/setcap /usr/local/bin/nexusnoc && rm /tmp/setcap
+USER 10001:10001
