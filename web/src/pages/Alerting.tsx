@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useMemo, useState, type FormEvent } from "react";
 import { ApiError, del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
@@ -175,7 +176,7 @@ export function RulesPage() {
                 Start with “Check failing ≥ 1, sustained for 2” on all monitors.
               </Empty>
             ) : (
-              <table className="t">
+              <Table label="Alert rules">
                 <thead>
                   <tr>
                     <th>Rule</th>
@@ -202,7 +203,7 @@ export function RulesPage() {
                       <td>
                         <Pill status={r.severity} />
                       </td>
-                      <td className="small">{r.channel_ids.length ? r.channel_ids.map(n.chan).join(", ") : <span className="faint">incident only</span>}</td>
+                      <td className="small">{r.channel_ids?.length ? r.channel_ids.map(n.chan).join(", ") : <span className="faint">incident only</span>}</td>
                       <td className="nowrap">
                         {write && (
                           <>
@@ -226,7 +227,7 @@ export function RulesPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )
           }
         </Async>
@@ -375,7 +376,7 @@ export function ChannelsPage() {
                   Add a webhook, Slack, Discord, Teams, Telegram or email channel, then pick it in an alert rule.
                 </Empty>
               ) : (
-                <table className="t">
+                <Table label="Notification channels">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -430,7 +431,7 @@ export function ChannelsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               )
             }
           </Async>
@@ -441,7 +442,7 @@ export function ChannelsPage() {
               list.length === 0 ? (
                 <Empty title="Nothing sent yet" />
               ) : (
-                <table className="t">
+                <Table label="Delivery history">
                   <thead>
                     <tr>
                       <th>When</th>
@@ -466,7 +467,7 @@ export function ChannelsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               )
             }
           </Async>
@@ -530,7 +531,7 @@ export function MaintenancePage() {
             list.length === 0 ? (
               <Empty title="No maintenance windows" />
             ) : (
-              <table className="t">
+              <Table label="Maintenance windows">
                 <thead>
                   <tr>
                     <th>State</th>
@@ -548,7 +549,7 @@ export function MaintenancePage() {
                       <td className="name">{m.name}</td>
                       <td className="nowrap">{dateTime(m.starts_at)}</td>
                       <td className="nowrap">{dateTime(m.ends_at)}</td>
-                      <td className="small">{m.monitor_ids.length ? m.monitor_ids.map((id) => n.mon(id)).join(", ") : "All monitors"}</td>
+                      <td className="small">{m.monitor_ids?.length ? m.monitor_ids.map((id) => n.mon(id)).join(", ") : "All monitors"}</td>
                       <td>
                         {write && (
                           <button
@@ -565,7 +566,7 @@ export function MaintenancePage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )
           }
         </Async>

@@ -73,6 +73,12 @@ func TestStatusPublication(t *testing.T) {
 	if b["key"] == key {
 		t.Fatal("revoked link reused")
 	}
+	newKey := b["key"].(string)
+	code, b, _ = admin.do("PUT", "/api/v1/monitors/"+strconv.FormatInt(id, 10), map[string]any{"name": "replacement", "kind": "tcp", "target": "192.0.2.11", "port": 443, "interval_s": 10, "timeout_ms": 1000})
+	must(t, code, 200, b)
+	code, b, _ = e.client().do("GET", "/api/v1/status/"+newKey, nil)
+	must(t, code, 404, b)
+
 	_, logs, _ := admin.do("GET", "/api/v1/audit?action=monitor.", nil)
 	entries := logs["items"].([]any)
 	found := false

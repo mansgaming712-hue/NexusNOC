@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ApiError, del, post, put } from "../lib/api";
 import { useGet, useNow } from "../lib/hooks";
@@ -7,6 +8,7 @@ import { ago, availability, dateTime, kindLabel, ms, pct } from "../lib/format";
 import type { Incident, Live, Monitor, Point, Rollup, SLA, Site } from "../lib/types";
 import { AvailBar, LatencyChart } from "../components/charts";
 import { Async, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
+import { PublicationSettings } from "./PublicStatus";
 import { Icon } from "../components/Icons";
 
 const KINDS = [
@@ -268,9 +270,10 @@ export function MonitorsPage({ path }: { path: string }) {
               <Empty title="No monitors yet" action={write && <button className="btn primary" onClick={() => setEdit("new")}>Create the first monitor</button>}>
                 Monitors check a host, port, URL, certificate, DNS name or NTP server on an interval.
               </Empty>
+            ) : list.length === 0 ? (
+              <Empty title="No matching monitors">Clear the filter to see all monitors.</Empty>
             ) : (
-              <div className="table-wrap">
-                <table className="t">
+              <Table label="Monitors">
                   <thead>
                     <tr>
                       <th>Status</th>
@@ -290,8 +293,7 @@ export function MonitorsPage({ path }: { path: string }) {
                       <MonitorRow key={m.id} m={m} />
                     ))}
                   </tbody>
-                </table>
-              </div>
+                </Table>
             )
           }
         </Async>
@@ -397,7 +399,7 @@ function SLAStrip({ id }: { id: number }) {
   );
   return (
     <Card title="Availability" right={<a href={`#/reports?monitor=${id}`}>Report</a>} flush>
-      <table className="t">
+      <Table label="Availability periods">
         <thead>
           <tr>
             <th>Period</th>
@@ -418,7 +420,7 @@ function SLAStrip({ id }: { id: number }) {
           {row("7 days", d7)}
           {row("30 days", d30)}
         </tbody>
-      </table>
+      </Table>
       <div className="card-body small faint">SLA counts periods without measurements as unavailable. Coverage shows how much of the period was measured.</div>
     </Card>
   );
@@ -543,7 +545,7 @@ export function MonitorDetail({ id }: { id: number }) {
                     </div>
                   )}
                   {l?.detail ? (
-                    <table className="t">
+                    <Table label="Last probe result">
                       <tbody>
                         {Object.entries(l.detail).map(([k, v]) => (
                           <tr key={k}>
@@ -552,7 +554,7 @@ export function MonitorDetail({ id }: { id: number }) {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </Table>
                   ) : (
                     <div className="faint">No result yet.</div>
                   )}
@@ -593,6 +595,7 @@ export function MonitorDetail({ id }: { id: number }) {
                 </Card>
               </div>
             </div>
+            {s.can("status:publish") && <PublicationSettings key={m.id} id={m.id} />}
             {edit && (
               <MonitorForm
                 monitor={m}

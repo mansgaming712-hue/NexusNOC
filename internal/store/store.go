@@ -154,7 +154,7 @@ func joinIDs(ids []int64) string {
 }
 
 func splitIDs(s string) []int64 {
-	var out []int64
+	out := []int64{}
 	for _, p := range strings.Split(s, ",") {
 		if v, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64); err == nil {
 			out = append(out, v)
