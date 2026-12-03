@@ -77,6 +77,7 @@ spec:
             - {name: NEXUSNOC_SECRET_KEY_FILE, value: /etc/nexusnoc/secret-key}
             - {name: NEXUSNOC_METRICS_TOKEN_FILE, value: /etc/nexusnoc/metrics-token}
             - {name: NEXUSNOC_PUBLIC_URL, value: ""}
+            - {name: NEXUSNOC_SNMP_WORKERS, value: "2"}
             - {name: NEXUSNOC_ALLOW_CIDRS, value: ""}
           securityContext:
             readOnlyRootFilesystem: true
