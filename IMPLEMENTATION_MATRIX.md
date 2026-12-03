@@ -34,7 +34,7 @@ Additional SNMP MIBs, passive BGP/RPKI, discovery, topology, cross-source correl
 | 07 | ISP intelligence: evidence report | In progress | ISP report (availability, worst loss, incidents, route changes, limitations) implemented and served; no speed tests, no cross-customer ISP comparison |
 | 08 | SNMP enterprise monitoring | Partial | Enrolled v2c/v3 devices, standard interfaces, encrypted credentials and bounded history. [Guide](docs/snmp.md) |
 | 09 | Flow analytics | Planned | ROADMAP |
-| 10 | BGP and routing intelligence | Planned | Only MTR route changes and ASN owners exist |
+| 10 | BGP and routing intelligence | Partial | On-demand RIS snapshots, events, ASN prefix periods and RPKI status through RIPEstat. [Provider guide](docs/routing-providers.md) |
 | 11 | Streaming telemetry | Planned | ROADMAP, exploring |
 | 12 | Service and application monitoring | In progress | HTTP status/keyword, TLS expiry, DNS answers, NTP offset done; no multi-step transactions or protocol-specific checks |
 | 13 | Server and infrastructure monitoring | Planned | – |
