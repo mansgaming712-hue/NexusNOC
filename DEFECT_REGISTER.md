@@ -23,13 +23,17 @@ re-tested.
 | D-016 | Documentation review | Medium (docs) | `docs/configuration.md` showed policy settings such as `NEXUSNOC_ALLOW_CIDRS` in a `.env` file, but Compose only used `.env` for substitution and never passed those settings to the container | Fixed: the `nexusnoc` service reads an optional `.env` (`env_file`), and `.env.example` lists every setting |
 | D-017 | Clean-install test | Low (docs) | The new tenant-scope example in `docs/configuration.md` used an API token, but tokens can't carry `tenants:manage` (by design), so it returned 401 | Fixed: the example signs in and uses the session's CSRF token; run as written in the clean install, scope stored and enforced |
 
+## Phase A resolutions
+
+| Previous issue | Change | Verification |
+| --- | --- | --- |
+| O-001, O-002 | Browser suite and captures from the labelled running lab | Fifteen tenant sections and the wallboard at both viewport sizes |
+| O-004 | Scrapes require a dedicated token and return 404 while disabled | API authentication regression and cold-start verification |
+| O-007 | Shared scrollable table and mobile navigation controls | Page width assertions at 390 and 1440 CSS pixels |
+
 ## Open
 
 | ID | Severity | Description | Plan |
 |---|---|---|---|
-| O-001 | Medium | No browser end-to-end tests; UI behaviour in real browsers unverified | Playwright suite in 0.2 (needs an environment with a browser) |
-| O-002 | Low | No screenshots of the web UI (the README GIF is drawn from real demo API data, not the UI) | Record the UI from the labelled demo once a browser is available |
-| O-004 | Low | `/metrics` is open when no metrics token is set | Documented; consider requiring a token by default in 0.2 |
-| O-005 | Info | Cross-compiled macOS, Windows and arm64 binaries untested | Add CI runners or community testing |
+| O-005 | Info | Windows, macOS amd64 and Linux arm64 runtime coverage remains incomplete | Add CI runners or community testing |
 | O-006 | Low | Per-tenant target scopes are off by default: until a super admin sets one, a tenant can probe anything the server-wide policy allows | Documented in docs/configuration.md; set `NEXUSNOC_ALLOW_CIDRS` and tenant scopes on shared servers |
-| O-007 | Low | 22 of 24 tables in the UI aren't in the horizontally scrolling wrapper; on narrow screens they may widen the page. Not checked in a browser | Good first issue 2 (docs/good-first-issues.md) |

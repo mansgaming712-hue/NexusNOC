@@ -175,8 +175,8 @@ func TestLoginLockoutAndGenericErrors(t *testing.T) {
 	}
 	// Even the right password is refused while locked, with the same message.
 	_, b := e.login("owner@example.com", testPassword)
-	if b["_status"] == float64(200) {
-		t.Fatalf("account should be locked: %v", b)
+	if b["_status"] != unknown["_status"] || b["error"] != unknown["error"] {
+		t.Fatalf("locked login response differs: %v", b)
 	}
 }
 
@@ -213,7 +213,7 @@ func TestUnauthenticatedRefused(t *testing.T) {
 	e.setup()
 	c := e.client()
 	for _, rt := range e.api.table() {
-		if rt.Auth == "public" {
+		if rt.Auth == "public" || rt.Auth == "metrics" {
 			continue
 		}
 		path := strings.ReplaceAll(rt.Path, "{id}", "1")
@@ -375,6 +375,12 @@ func TestAPITokenScopes(t *testing.T) {
 	if code, b, _ := tc.do("POST", "/api/v1/tokens", map[string]any{"name": "x", "scopes": []string{"read"}}); code != 403 {
 		t.Fatalf("token minted a token: %d %v", code, b)
 	}
+	for _, method := range []string{"GET", "DELETE"} {
+		code, b, _ := tc.do(method, "/api/v1/auth/sessions", nil)
+		must(t, code, 403, b)
+	}
+	code, b, _ = owner.do("GET", "/api/v1/auth/me", nil)
+	must(t, code, 200, b)
 	// The raw token is not stored and not listed again.
 	_, list, _ := owner.do("GET", "/api/v1/tokens", nil)
 	raw, _ := json.Marshal(list)
@@ -415,6 +421,11 @@ func TestMFAFlow(t *testing.T) {
 	c, lb := e.login("owner@example.com", testPassword)
 	if lb["mfa_required"] != true {
 		t.Fatalf("mfa not required: %v", lb)
+	}
+	code, pending, _ := c.do("GET", "/api/v1/auth/me", nil, "X-NexusNOC-Tenant", "900")
+	must(t, code, 200, pending)
+	if len(pending) != 3 || pending["csrf"] == nil || pending["mfa_pending"] != true || pending["demo"] == nil {
+		t.Fatal("unexpected pending session view")
 	}
 	// Before the second factor only the MFA routes work.
 	if code, b, _ := c.do("GET", "/api/v1/monitors", nil); code != 401 && code != 403 {
@@ -527,12 +538,21 @@ func TestAuditTrail(t *testing.T) {
 
 func TestMetricsTokenProtects(t *testing.T) {
 	e := newEnv(t)
-	e.api.Cfg.MetricsToken = "metrics-token-123"
 	c := e.client()
+	code, b, _ := c.do("GET", "/metrics", nil)
+	must(t, code, 404, b)
+	e.api.Cfg.MetricsToken = "metrics-token-123"
+	for _, header := range []string{"metrics-token-123", "Basic metrics-token-123", "Bearer wrong"} {
+		code, b, h := c.do("GET", "/metrics", nil, "Authorization", header)
+		must(t, code, 401, b)
+		if h.Get("WWW-Authenticate") == "" {
+			t.Fatal("missing bearer challenge")
+		}
+	}
 	if code, _, _ := c.do("GET", "/metrics", nil); code != 401 {
 		t.Fatalf("metrics open without token: %d", code)
 	}
-	code, b, _ := c.do("GET", "/metrics", nil, "Authorization", "Bearer metrics-token-123")
+	code, b, _ = c.do("GET", "/metrics", nil, "Authorization", "Bearer metrics-token-123")
 	must(t, code, 200, b)
 	if !strings.Contains(b["raw"].(string), "nexusnoc_probes_total") {
 		t.Fatalf("metrics body: %v", b)

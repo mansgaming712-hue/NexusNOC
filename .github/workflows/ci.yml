@@ -1,12 +1,13 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, 'dev/network-intelligence-v0.3']
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +38,14 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: { go-version-file: go.mod }
+      - name: Test the embedded UI in Chromium
+        run: |
+          (cd .. && go build -o bin/nexusnoc ./cmd/nexusnoc)
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+          python3 ../scripts/restore-test.py ../bin/nexusnoc
       - run: npm audit --omit=dev --audit-level=moderate
       - name: WCAG contrast of the colour tokens
         run: python3 ../tools/contrast/check.py src/styles.css
@@ -55,7 +64,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Build image
-        run: docker build -t nexusnoc:local .
+        run: |
+          docker build -t nexusnoc:local .
+          docker build --target restricted -t nexusnoc:restricted .
       - name: Start demo with compose and wait for healthy
         run: |
           docker compose --profile demo up -d --no-build demo
@@ -65,3 +76,28 @@ jobs:
           done
           docker compose logs demo; exit 1
         env: { NEXUSNOC_DEMO_PASSWORD: ci-demo-password-123 }
+
+      - name: Validate the Helm chart and rendered manifests
+        run: |
+          helm lint --strict deploy/helm/nexusnoc
+          helm template nexusnoc deploy/helm/nexusnoc | diff - deploy/kubernetes/nexusnoc.yaml
+      - name: Deploy to a disposable Kubernetes cluster
+        run: |
+          kind create cluster --name nexusnoc-ci --wait 120s
+          kind load docker-image nexusnoc:local nexusnoc:restricted --name nexusnoc-ci
+          bash scripts/kind-smoke.sh standard
+          bash scripts/kind-smoke.sh restricted
+
+  platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with: {go-version-file: go.mod}
+      - run: go build ./cmd/nexusnoc
+      - run: go test -count=1 ./internal/store ./internal/auth ./internal/config

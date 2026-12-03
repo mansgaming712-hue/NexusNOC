@@ -16,10 +16,12 @@ func benchEnv(b *testing.B, n int) (*client, []int64) {
 	// a benchmark from one address would hit on purpose.
 	e.api.apiRate = newLimiter(1<<30, time.Millisecond)
 	c := e.setup()
+	var tenantID int64
 	ids := make([]int64, 0, n)
 	for i := 0; i < n; i++ {
 		code, m, _ := c.do("POST", "/api/v1/monitors", map[string]any{"name": "bench " + strconv.Itoa(i), "kind": "tcp", "target": "192.0.2." + strconv.Itoa(1+i%250), "port": 443, "interval_s": 60, "timeout_ms": 1000})
 		must(b, code, 201, m)
+		tenantID = int64(m["tenant_id"].(float64))
 		ids = append(ids, int64(m["id"].(float64)))
 	}
 	now := time.Now().UnixMilli()
@@ -27,9 +29,9 @@ func benchEnv(b *testing.B, n int) (*client, []int64) {
 		rows := make([]store.SampleRow, 0, 1440)
 		for k := 0; k < 1440; k++ {
 			rtt := int64(1000 + k%500)
-			rows = append(rows, store.SampleRow{MonitorID: id, TS: now - int64(k)*60000, OK: k%97 != 0, RTTus: &rtt})
+			rows = append(rows, store.SampleRow{TenantID: tenantID, MonitorID: id, TS: now - int64(k)*60000, OK: k%97 != 0, RTTus: &rtt})
 		}
-		if err := e.st.InsertSamples(context.Background(), rows); err != nil {
+		if _, err := e.st.InsertSamples(context.Background(), rows); err != nil {
 			b.Fatal(err)
 		}
 	}

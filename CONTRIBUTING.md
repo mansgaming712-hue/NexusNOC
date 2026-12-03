@@ -1,5 +1,11 @@
 # Contributing to NexusNOC
 
+## Browser and recovery checks
+
+Build the UI with `cd web && npm ci && npm run build && npm test`. From the repository root run `go build -o bin/nexusnoc ./cmd/nexusnoc`, then `cd web && npx playwright install chromium && npm run test:e2e`. To use a locally installed Chromium, set `NEXUSNOC_E2E_CHROMIUM` to its executable. Set `NEXUSNOC_CAPTURE=1` for the desktop wallboard recording. The browser suite starts its own loopback demo and temporary SQLite data. Keep customer data out of recordings.
+
+Run `python3 scripts/restore-test.py bin/nexusnoc` on a clean build. Pass an older NexusNOC binary as the second positional argument to test restoration through an upgrade.
+
 Thanks for helping. This page says how to set up, what we check, and the few rules that keep NexusNOC honest.
 
 ## Ground rules

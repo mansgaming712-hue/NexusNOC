@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useMemo, useState } from "react";
 import { useGet } from "../lib/hooks";
 import { navigate, query } from "../lib/router";
@@ -74,7 +75,7 @@ function SLAReportCard() {
             <Empty title="No monitors to report on" />
           ) : (
             <>
-              <table className="t">
+              <Table label="SLA report">
                 <thead>
                   <tr>
                     <th>Monitor</th>
@@ -106,7 +107,7 @@ function SLAReportCard() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
               <div className="note" style={{ margin: 12 }}>
                 {rep.method}
               </div>
@@ -169,7 +170,7 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
             {rep.worst_loss_buckets.length === 0 ? (
               <p className="faint">No loss was measured in this period.</p>
             ) : (
-              <table className="t">
+              <Table label="Packet loss periods">
                 <thead>
                   <tr>
                     <th>Period start</th>
@@ -192,13 +193,13 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )}
             <h3>Incidents</h3>
             {rep.incidents.length === 0 ? (
               <p className="faint">No incidents for this monitor in this period.</p>
             ) : (
-              <table className="t">
+              <Table label="Incidents in period">
                 <thead>
                   <tr>
                     <th>Opened</th>
@@ -221,7 +222,7 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )}
             {rep.mtr && (
               <>
@@ -229,7 +230,7 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
                 {rep.mtr.route_changes.length === 0 ? (
                   <p className="faint">No route changes were recorded in this period.</p>
                 ) : (
-                  <table className="t">
+                  <Table label="Route changes">
                     <thead>
                       <tr>
                         <th>When</th>
@@ -250,7 +251,7 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
                 )}
                 <p>
                   <a href={`#/mtr/${rep.mtr.target.id}`}>Open the live hop view</a>

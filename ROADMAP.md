@@ -22,40 +22,19 @@ dependencies, webhooks, chat and email), RBAC with five roles and scoped API tok
 target scopes, and a Prometheus `/metrics` endpoint. Multi-site is partial: sites group monitors, but every check runs
 from the one server.
 
-## Next: 0.2 (make 0.1 solid)
+## Development checkpoints
 
-| Item | Why now |
-|---|---|
-| Browser end-to-end tests (Playwright) and real UI screenshots | The UI has never been driven in a browser (Gate J). Highest risk in the alpha |
-| Grafana dashboard JSON for the `/metrics` endpoint | Small, and many operators already run Prometheus and Grafana |
-| Kubernetes manifests and a Helm chart, tested on kind | Asked for by platform teams; the container is already hardened |
-| Require a metrics token by default (O-004) | Closes an open-by-default endpoint |
-| Public status pages (opt-in per monitor) | Common request for MSPs and ISPs; read-only, low risk |
+| Phase | Deliverable | Gate |
+| --- | --- | --- |
+| A · 0.2 | Browser tests and real UI captures, responsive tables, opt-in public status, authenticated Prometheus, Grafana, Kubernetes and Helm | Rebuild the embedded UI, run the race and browser suites, restore encrypted data from v0.1, and exercise deployment. [Current evidence](docs/phase-a-verification.md) |
+| B · SNMP | Read-only v2c/v3 polling, encrypted tenant credentials, interfaces and device health | Validate authorized local agents, v3 authPriv, rollover, reboot, discontinuity, speed and index changes, timeouts and malformed responses before integration |
+| C · Routing | Passive provider adapters, ASN and prefix history, source-qualified events and RPKI | Validate dated fixtures, provider freshness, rate limits and outages. [Provider evaluation](docs/routing-providers.md) |
+| D · Inventory | Opt-in authorized discovery, neighbor evidence and interactive topology | Verify scope enforcement and provenance for each displayed link |
+| E · Incidents | Correlated timelines and ISP reports joining measured and externally observed events | Demonstrate attributable evidence for every entry and distinguish coincident events from causation |
+| F · Quality | Browser, accessibility and security regressions, mixed-workload measurements, deployment and project documentation | Publish reproducible methods, tested environments and limits |
+| G · Release candidate | Reviewed changes, verified deployment and upgrade paths, release notes and artifacts | Publish a prerelease only after review and passing quality gates |
 
-## 0.3: see more of the network
-
-| Item | Why here |
-|---|---|
-| SNMP v2c/v3 polling (interfaces, errors, CPU, memory), read-only | Most-needed missing capability for network teams; needed before discovery and topology |
-| Remote probe agents: outbound-only, signed enrolment, results queued offline | Checks from branch offices and customer sites; turns sites into real multi-site monitoring. Design in [docs/agent-deployment.md](docs/agent-deployment.md) |
-| Network discovery and asset inventory, on ranges the operator owns | Builds on SNMP; respects the destination policy and tenant scopes |
-
-## 0.4: understand it
-
-| Item | Why here |
-|---|---|
-| Topology from LLDP/CDP and discovery data | Needs discovery first |
-| SSO with OpenID Connect, then SAML | Needed by larger teams; local accounts with MFA cover smaller ones today |
-| Flow analytics: NetFlow v5/v9, IPFIX, sFlow, top talkers | Large storage and ingest work; fewer target users need it than SNMP |
-
-## Exploring (no version yet)
-
-| Item | Why later |
-|---|---|
-| BGP route monitoring (public route collectors or BMP) | Valuable for ISPs, a narrow audience; MTR route changes and ASN owners cover part of it now |
-| High availability (active/passive) and PostgreSQL storage | Needs a storage layer beyond SQLite; backup and restore exist and are tested |
-| Streaming telemetry (gNMI) | Vendor-specific, small audience among current users |
-| Automation runbooks with approval steps | Needs a strong audit and approval model first |
+Distributed probe agents, flows, SSO, streaming telemetry and high availability remain longer-term work. The distributed probe design is in [agent-deployment.md](docs/agent-deployment.md).
 
 ## Not planned
 

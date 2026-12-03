@@ -19,6 +19,8 @@ made it. Scopes: `read`, `monitors:write`, `incidents:write`, `alerts:write`.
 **Session cookies** (for the browser): `POST /api/v1/auth/login`, then `POST /api/v1/auth/mfa` if two-factor is on.
 Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/auth/me` and a same-origin `Origin`.
 
+Browser sessions are required for session management and publication controls. During an MFA challenge, `/auth/me` returns only the pending state, CSRF token and demo indicator.
+
 ## Permissions by role
 
 | Permission | super_admin | tenant_admin | operator | auditor | viewer |
@@ -27,6 +29,7 @@ Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/aut
 | `monitors:write` | ✓ | ✓ | ✓ | | |
 | `incidents:write` | ✓ | ✓ | ✓ | | |
 | `alerts:write` | ✓ | ✓ | ✓ | | |
+| `status:publish` | ✓ | ✓ | | | |
 | `users:manage` | ✓ | ✓ | | | |
 | `tokens:manage` | ✓ | ✓ | | | |
 | `audit:read` | ✓ | ✓ | | ✓ | |
@@ -52,6 +55,7 @@ Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/aut
 | Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/system` |
 | Sites | `GET/POST /sites`, `DELETE /sites/{id}` |
 | Monitors | `GET/POST /monitors`, `POST /monitors/test`, `GET/PUT/DELETE /monitors/{id}`, `GET /monitors/{id}/samples`, `/rollups`, `/sla` |
+| Public status | `GET/PUT/DELETE /monitors/{id}/publication` with an administrator session. `PUT` takes `{"label":"Customer portal"}`. `GET /status/{key}` is anonymous. |
 | MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
@@ -73,7 +77,7 @@ curl -X POST -H "Authorization: Bearer $NEXUSNOC_TOKEN" -H 'Content-Type: applic
   }'
 ```
 
-Scrape metrics:
+With no configured scrape token `/metrics` returns 404. With a configured token, missing or incorrect bearer credentials return 401. Use a separate Prometheus secret and the following scrape configuration.
 
 ```yaml
 scrape_configs:

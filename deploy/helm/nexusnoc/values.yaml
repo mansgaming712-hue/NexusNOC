@@ -1,0 +1,19 @@
+image:
+  repository: nexusnoc
+  tag: local
+  pullPolicy: IfNotPresent
+existingSecret: nexusnoc-secrets
+storage:
+  size: 5Gi
+  storageClassName: null
+publicURL: ""
+# Set both the application allowlist and NetworkPolicy destinations.
+monitorCIDRs: []
+networkPolicy:
+  clientPodLabels:
+    nexusnoc-client: "true"
+  extraEgress: []
+rawICMP: true
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: "1", memory: 512Mi }

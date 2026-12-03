@@ -162,15 +162,18 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// metrics exposes Prometheus text format. If NEXUSNOC_METRICS_TOKEN is set,
-// the request needs "Authorization: Bearer <token>".
+// Metrics contain instance-wide counters and use a dedicated scrape credential.
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	if s.Cfg.MetricsToken != "" {
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !auth.EqualHash(auth.HashToken(tok), auth.HashToken(s.Cfg.MetricsToken)) {
-			fail(w, http.StatusUnauthorized, "unauthenticated", "metrics token required")
-			return
-		}
+	w.Header().Set("Cache-Control", "no-store")
+	if s.Cfg.MetricsToken == "" {
+		notFound(w)
+		return
+	}
+	tok, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || !auth.EqualHash(auth.HashToken(tok), auth.HashToken(s.Cfg.MetricsToken)) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+		fail(w, http.StatusUnauthorized, "unauthenticated", "metrics token required")
+		return
 	}
 	m := &s.Sched.M
 	var ms runtime.MemStats
@@ -190,7 +193,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
 	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
 	line("nexusnoc_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
-	line("nexusnoc_write_dropped_total", "Samples lost: write queue full, retry buffer full, or database failing at shutdown.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_write_dropped_total", "Samples discarded at capacity, on stale monitor ownership, or after failed shutdown writes.", "counter", m.WriteDropped.Load())
 	line("nexusnoc_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
 	line("nexusnoc_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
 	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())

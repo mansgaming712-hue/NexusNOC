@@ -107,3 +107,7 @@ docker compose exec -e NEXUSNOC_NEW_PASSWORD='a new long passphrase' nexusnoc \
 ```
 
 The new password must meet the same policy as in the UI. All of that user's sessions are revoked.
+
+## Kubernetes and Helm
+
+Build an image from the intended revision, provide an existing Secret and install one instance with a persistent volume. The chart controls raw ICMP privileges and network access. [Deployment and backup](kubernetes.md)

@@ -15,7 +15,7 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 | `NEXUSNOC_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted |
 | `NEXUSNOC_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout |
 | `NEXUSNOC_SECRET_KEY` | generated | **secret.** At least 32 characters. Encrypts stored notification credentials and MFA seeds. If unset, a random key is written to `DATA_DIR/secret.key` (mode 0600) and reused |
-| `NEXUSNOC_METRICS_TOKEN` | empty | **secret.** When set, `/metrics` requires `Authorization: Bearer <token>`. When unset, `/metrics` is open to anyone who can reach the port |
+| `NEXUSNOC_METRICS_TOKEN` | empty | **secret.** Enables `/metrics` with `Authorization: Bearer <token>`. With an empty token the endpoint returns 404 |
 | `NEXUSNOC_ALLOW_CIDRS` | empty | If set, probes may only go to these ranges (plus nothing on the hard-deny list) |
 | `NEXUSNOC_DENY_CIDRS` | empty | Extra ranges probes may never reach |
 | `NEXUSNOC_ALLOW_LOOPBACK` | `false` | Allow probing `127.0.0.0/8` and `::1` |

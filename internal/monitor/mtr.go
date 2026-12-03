@@ -38,6 +38,7 @@ type mtrLoop struct {
 
 // MTRRunner runs continuous traceroutes.
 type MTRRunner struct {
+	slots    chan struct{}
 	wake     chan struct{}
 	Store    *store.Store
 	Policy   *policy.Policy
@@ -57,7 +58,7 @@ type MTRRunner struct {
 
 // NewMTRRunner creates a runner.
 func NewMTRRunner(st *store.Store, pol *policy.Policy, h *hub.Hub, en *enrich.Enricher) *MTRRunner {
-	return &MTRRunner{wake: make(chan struct{}, 1), Store: st, Policy: pol, Hub: h, Enricher: en, SnapshotEvery: 30 * time.Second, loops: map[int64]*mtrLoop{},
+	return &MTRRunner{slots: make(chan struct{}, store.MaxMTRTargets), wake: make(chan struct{}, 1), Store: st, Policy: pol, Hub: h, Enricher: en, SnapshotEvery: 30 * time.Second, loops: map[int64]*mtrLoop{},
 		NewTracer: func(v6 bool) (mtr.Tracer, error) { return mtr.NewICMPTracer(v6) }}
 }
 
@@ -119,6 +120,19 @@ func (r *MTRRunner) Reconcile(ctx context.Context) {
 	}
 }
 
+// RestartTenant cancels active rounds and re-resolves targets under the new scope.
+func (r *MTRRunner) RestartTenant(tenantID int64) {
+	r.mu.Lock()
+	for id, l := range r.loops {
+		if l.status.TenantID == tenantID {
+			l.cancel()
+			delete(r.loops, id)
+		}
+	}
+	r.mu.Unlock()
+	r.Wake()
+}
+
 // Wake reconciles soon.
 // Wake asks the running MTR runner to reload targets now. It never blocks.
 func (r *MTRRunner) Wake() {
@@ -148,6 +162,12 @@ func (r *MTRRunner) run(ctx context.Context, t store.MTRTarget, l *mtrLoop) {
 		l.fail(probe.CleanError(err))
 		return
 	}
+	select {
+	case r.slots <- struct{}{}:
+		defer func() { <-r.slots }()
+	case <-ctx.Done():
+		return
+	}
 	tr, err := r.NewTracer(t.IPv6)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
@@ -175,6 +195,15 @@ func (r *MTRRunner) run(ctx context.Context, t store.MTRTarget, l *mtrLoop) {
 	lastSave := time.Time{}
 	savedChanges := 0
 	for {
+		if ctx.Err() != nil {
+			return
+		}
+		if r.PolicyFor != nil {
+			if err := r.PolicyFor(t.TenantID).Check(ip); err != nil {
+				l.fail(probe.CleanError(err))
+				return
+			}
+		}
 		replies, err := tr.Round(ctx, ip, maxHops, minDur(iv, 2*time.Second))
 		if ctx.Err() != nil {
 			return
@@ -193,12 +222,12 @@ func (r *MTRRunner) run(ctx context.Context, t store.MTRTarget, l *mtrLoop) {
 				r.Hub.Publish(hub.Event{TenantID: t.TenantID, Type: "mtr", Data: st})
 			}
 			for _, c := range snap.Changes[min(savedChanges, len(snap.Changes)):] {
-				_ = r.Store.SaveRouteChange(ctx, t.ID, c.At.UnixMilli(), c.TTL, c.Before, c.After, c.Reason)
+				_ = r.Store.SaveRouteChange(ctx, t.TenantID, t.ID, c.At.UnixMilli(), c.TTL, c.Before, c.After, c.Reason)
 			}
 			savedChanges = len(snap.Changes)
 			if time.Since(lastSave) >= r.SnapshotEvery {
 				if b, err := json.Marshal(snap); err == nil {
-					_ = r.Store.SaveMTRSnapshot(ctx, t.ID, time.Now().UnixMilli(), b)
+					_ = r.Store.SaveMTRSnapshot(ctx, t.TenantID, t.ID, time.Now().UnixMilli(), b)
 				}
 				lastSave = time.Now()
 			}

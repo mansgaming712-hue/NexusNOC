@@ -7,6 +7,7 @@ import { applyTheme, loadTheme, type Theme } from "./lib/theme";
 import { Wordmark } from "./components/Brand";
 import { Icon, type IconName } from "./components/Icons";
 import { Palette, type Command } from "./components/Palette";
+import { PublicStatus } from "./pages/PublicStatus";
 import { Landing } from "./pages/Landing";
 import { Login, Setup } from "./pages/Auth";
 import { OverviewPage, Wallboard } from "./pages/Overview";
@@ -46,6 +47,8 @@ const NAV: NavItem[] = [
 
 function Shell({ path, children, activeIncidents }: { path: string; children: ReactNode; activeIncidents: number }) {
   const s = useSession();
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [path]);
   const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme());
   const items = NAV.filter((n) => !n.perm || s.can(n.perm));
@@ -103,18 +106,20 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
   const current = items.find((n) => path === n.path || path.startsWith(n.path + "/") || path.startsWith(n.path + "?"));
   return (
     <div className="shell">
+      <a className="skip-content" href="#content" onClick={e => {e.preventDefault(); document.getElementById("content")?.focus();}}>Skip to content</a>
       {s.me.demo && (
         <div className="demo-bar" role="status">
           <span className="tag">DEMO</span> Demo mode: the data comes from a built-in lab on this machine, not from a real network.
         </div>
       )}
-      <aside className="sidebar" aria-label="Main navigation">
+      <aside className="sidebar" data-open={menu} aria-label="Main navigation">
         <div className="brand-row">
           <a href="#/overview" aria-label="NexusNOC home">
             <Wordmark />
           </a>
+          <button className="menu-toggle btn" aria-expanded={menu} aria-controls="main-navigation" onClick={() => setMenu(!menu)}>Menu</button>
         </div>
-        <nav className="nav">
+        <nav className="nav" id="main-navigation" aria-label="Workspace">
           {groups.map((g) => (
             <div key={g} role="group" aria-label={g}>
               <div className="nav-group">{g}</div>
@@ -161,7 +166,7 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
             <Icon name={dark ? "sun" : "moon"} />
           </button>
         </header>
-        <main className="page" id="content">
+        <main className="page" id="content" tabIndex={-1}>
           {children}
         </main>
       </div>
@@ -204,18 +209,24 @@ function Routes({ path }: { path: string }) {
   );
 }
 
-type Boot = { state: "loading" } | { state: "anon"; setupNeeded: boolean; demo: boolean } | { state: "mfa"; me: Me } | { state: "ok"; me: Me } | { state: "error"; error: string };
+type Boot = { state: "loading" } | { state: "anon"; setupNeeded: boolean; demo: boolean } | { state: "mfa"; demo: boolean } | { state: "ok"; me: Me } | { state: "error"; error: string };
 
 export function App() {
   const path = usePath();
+  const shared = /^\/status\/([A-Za-z0-9_-]{32})$/.exec(path);
+  if (shared) return <PublicStatus key={shared[1]} shareKey={shared[1]} />;
+  return <SessionApp path={path} />;
+}
+
+function SessionApp({ path }: { path: string }) {
   const [boot, setBoot] = useState<Boot>({ state: "loading" });
   const [active, setActive] = useState(0);
 
   const refresh = useCallback(async () => {
     try {
-      const me = await get<Me>("/api/v1/auth/me");
+      const me = await get<Me | { mfa_pending: true; csrf: string; demo: boolean }>("/api/v1/auth/me");
       setCSRF(me.csrf);
-      setBoot(me.mfa_pending ? { state: "mfa", me } : { state: "ok", me });
+      setBoot(me.mfa_pending ? { state: "mfa", demo: me.demo } : { state: "ok", me });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         try {
@@ -284,7 +295,7 @@ export function App() {
   if (boot.state === "anon" || boot.state === "mfa") {
     if (boot.state === "anon" && boot.setupNeeded) return <Setup onDone={refresh} />;
     if (path === "/" && boot.state === "anon") return <Landing demo={boot.demo} />;
-    return <Login onDone={refresh} mfaPending={boot.state === "mfa"} demo={boot.state === "anon" ? boot.demo : boot.me.demo} />;
+    return <Login onDone={refresh} mfaPending={boot.state === "mfa"} demo={boot.demo} />;
   }
   if (path === "/" || path === "/login") {
     navigate("/overview");

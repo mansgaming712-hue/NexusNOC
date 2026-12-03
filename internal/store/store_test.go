@@ -56,7 +56,7 @@ func TestTenantIsolation(t *testing.T) {
 	if err := s.CreateMonitor(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.InsertSamples(ctx, []SampleRow{{MonitorID: m.ID, TS: 1000, OK: true, RTTus: i64(500)}}); err != nil {
+	if _, err := s.InsertSamples(ctx, []SampleRow{{TenantID: a.ID, MonitorID: m.ID, TS: 1000, OK: true, RTTus: i64(500)}}); err != nil {
 		t.Fatal(err)
 	}
 	r := &Rule{TenantID: a.ID, Name: "down", Metric: "down", Op: ">", Threshold: 0, Window: 3, ForCount: 1, Severity: "critical", Enabled: true}
@@ -159,13 +159,13 @@ func TestRollupsAndRetention(t *testing.T) {
 	_ = s.CreateMonitor(ctx, m)
 	var rows []SampleRow
 	for i := int64(0); i < 10; i++ {
-		r := SampleRow{MonitorID: m.ID, TS: i * 1000, OK: i != 3}
+		r := SampleRow{TenantID: a.ID, MonitorID: m.ID, TS: i * 1000, OK: i != 3}
 		if r.OK {
 			r.RTTus = i64((i + 1) * 100)
 		}
 		rows = append(rows, r)
 	}
-	_ = s.InsertSamples(ctx, rows)
+	_, _ = s.InsertSamples(ctx, rows)
 	n, err := s.BuildRollups(ctx, 0, RollupBucketMS)
 	if err != nil || n != 1 {
 		t.Fatal(n, err)
@@ -200,7 +200,13 @@ func TestMaintenanceAndRecovery(t *testing.T) {
 	}
 	u := &User{TenantID: a.ID, Email: "u@a.test", Name: "u", PasswordHash: "x", Role: RoleViewer}
 	_ = s.CreateUser(ctx, u)
-	_ = s.ReplaceRecoveryCodes(ctx, u.ID, []string{"h1", "h2"})
+	if err := s.StageMFA(ctx, u, "enrollment"); err != nil {
+		t.Fatal(err)
+	}
+	u.MFASecretEnc = "enrollment"
+	if err := s.SetMFA(ctx, u, true, []string{"h1", "h2"}, ""); err != nil {
+		t.Fatal(err)
+	}
 	codes, _ := s.RecoveryCodes(ctx, u.ID)
 	var id int64
 	for k := range codes {

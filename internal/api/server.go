@@ -54,11 +54,10 @@ type Server struct {
 	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
 	RawSocket bool
 
-	started  time.Time
-	trusted  []netip.Prefix
-	loginIP  *limiter
-	apiRate  *limiter
-	mfaTries sync.Map // session hash -> *int
+	started time.Time
+	trusted []netip.Prefix
+	loginIP *limiter
+	apiRate *limiter
 }
 
 // Session lifetimes.
@@ -369,7 +368,11 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		next.ServeHTTP(sw, r)
 		if s.Log != nil && (sw.code >= 400 || r.Method != http.MethodGet) && r.URL.Path != "/api/v1/events" {
 			// Query strings are not logged: they could carry identifiers users consider private.
-			s.Log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
+			path := r.URL.Path
+			if strings.HasPrefix(path, "/api/v1/status/") {
+				path = "/api/v1/status/{key}"
+			}
+			s.Log.Info("http", "method", r.Method, "path", path, "status", sw.code, "ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
 		}
 	})
 }
@@ -437,7 +440,7 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 		_ = s.Store.TouchSession(ctx, sess.IDHash, now, min(now+SessionIdle.Milliseconds(), sess.CreatedAt+SessionAbsolute.Milliseconds()))
 	}
 	tenant := u.TenantID
-	if u.Role == store.RoleSuperAdmin {
+	if sess.MFAOK && u.Role == store.RoleSuperAdmin {
 		if v := r.Header.Get("X-NexusNOC-Tenant"); v != "" {
 			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
 				if _, err := s.Store.GetTenant(ctx, id); err == nil {
@@ -517,20 +520,24 @@ func (s *Server) table() []route {
 	return []route{
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
-		{"GET", "/metrics", "", false, s.metrics, "public"},
+		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/status/{key}", "", false, s.publicStatus, "public"},
+		{"GET", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publication, ""},
+		{"PUT", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publishStatus, ""},
+		{"DELETE", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.unpublishStatus, ""},
 		{"GET", "/api/v1/openapi.json", "", false, s.openapi, "public"},
 		{"GET", "/api/v1/setup", "", false, s.setupStatus, "public"},
 		{"POST", "/api/v1/setup", "", false, s.setup, "public"},
 		{"POST", "/api/v1/auth/login", "", false, s.login, "public"},
-		{"POST", "/api/v1/auth/mfa", "", true, s.mfaVerify, ""},
-		{"POST", "/api/v1/auth/logout", "", true, s.logout, ""},
+		{"POST", "/api/v1/auth/mfa", "", true, s.mfaVerify, "session"},
+		{"POST", "/api/v1/auth/logout", "", true, s.logout, "session"},
 		{"GET", "/api/v1/auth/me", "", true, s.me, ""},
-		{"POST", "/api/v1/auth/password", "", false, s.changePassword, ""},
-		{"POST", "/api/v1/auth/mfa/setup", "", false, s.mfaSetup, ""},
-		{"POST", "/api/v1/auth/mfa/enable", "", false, s.mfaEnable, ""},
-		{"POST", "/api/v1/auth/mfa/disable", "", false, s.mfaDisable, ""},
-		{"GET", "/api/v1/auth/sessions", "", false, s.listSessions, ""},
-		{"DELETE", "/api/v1/auth/sessions", "", false, s.revokeOtherSessions, ""},
+		{"POST", "/api/v1/auth/password", "", false, s.changePassword, "session"},
+		{"POST", "/api/v1/auth/mfa/setup", "", false, s.mfaSetup, "session"},
+		{"POST", "/api/v1/auth/mfa/enable", "", false, s.mfaEnable, "session"},
+		{"POST", "/api/v1/auth/mfa/disable", "", false, s.mfaDisable, "session"},
+		{"GET", "/api/v1/auth/sessions", "", false, s.listSessions, "session"},
+		{"DELETE", "/api/v1/auth/sessions", "", false, s.revokeOtherSessions, "session"},
 		{"GET", "/api/v1/overview", auth.PermRead, false, s.overview, ""},
 		{"GET", "/api/v1/events", auth.PermRead, false, s.events, ""},
 		{"GET", "/api/v1/system", auth.PermRead, false, s.system, ""},
@@ -594,8 +601,17 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes(mux *http.ServeMux) {
 	for _, rt := range s.table() {
 		h := rt.H
-		if rt.Auth != "public" {
-			h = s.guardOpt(rt.Perm, rt.PendingMFA, rt.H)
+		if rt.Auth != "public" && rt.Auth != "metrics" {
+			if rt.Auth == "session" {
+				h = func(w http.ResponseWriter, r *http.Request) {
+					if getP(r).Session == nil {
+						fail(w, http.StatusForbidden, "forbidden", "a browser session is required")
+						return
+					}
+					rt.H(w, r)
+				}
+			}
+			h = s.guardOpt(rt.Perm, rt.PendingMFA, h)
 		}
 		mux.HandleFunc(rt.Method+" "+rt.Path, h)
 	}

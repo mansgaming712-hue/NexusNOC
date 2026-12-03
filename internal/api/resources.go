@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -267,7 +268,12 @@ func (s *Server) testMonitorSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(m.TimeoutMS)*time.Millisecond+2*time.Second)
 	defer cancel()
-	res, err := monitor.RunOnce(ctx, *m, s.policy(p.TenantID))
+	res, err := s.Sched.TestOnce(ctx, *m)
+	if errors.Is(err, monitor.ErrTestBusy) {
+		w.Header().Set("Retry-After", "1")
+		fail(w, http.StatusTooManyRequests, "busy", err.Error())
+		return
+	}
 	if err != nil {
 		bad(w, err.Error())
 		return
@@ -434,6 +440,8 @@ func (s *Server) listMTR(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if !t.Enabled {
 			v["state"] = "paused"
+		} else {
+			v["state"] = "pending"
 		}
 		out = append(out, v)
 	}
@@ -480,6 +488,10 @@ func (s *Server) createMTR(w http.ResponseWriter, r *http.Request) {
 	}
 	t := &store.MTRTarget{TenantID: p.TenantID, Name: name, Target: req.Target, IPv6: req.IPv6, IntervalS: req.IntervalS, MaxHops: req.MaxHops, Enabled: true}
 	if err := s.Store.CreateMTRTarget(r.Context(), t); err != nil {
+		if errors.Is(err, store.ErrMTRCapacity) {
+			fail(w, http.StatusConflict, "mtr_capacity", err.Error())
+			return
+		}
 		storeErr(w, s, err)
 		return
 	}
@@ -957,8 +969,23 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	d := s.Queue.Deliver(ctx, p.TenantID, id, notify.Message{Event: "test", Title: "NexusNOC test notification", Severity: "info", Status: "test",
+	if !s.Alerts.AllowNotification(p.TenantID) {
+		w.Header().Set("Retry-After", "2")
+		s.audit(r, "channel.test", "channel:"+idStr(id), "rate_limited")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "tenant notification limit reached")
+		return
+	}
+	d, err := s.Queue.DeliverTest(ctx, p.TenantID, id, notify.Message{Event: "test", Title: "NexusNOC test notification", Severity: "info", Status: "test",
 		Body: "Sent by " + p.User.Name + " from the channel settings page.", At: time.Now(), Demo: s.Cfg.Demo})
+	if errors.Is(err, alert.ErrTestBusy) {
+		w.Header().Set("Retry-After", "1")
+		fail(w, http.StatusTooManyRequests, "busy", err.Error())
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusServiceUnavailable, "unavailable", "notification worker unavailable")
+		return
+	}
 	s.audit(r, "channel.test", "channel:"+idStr(id), d.Status)
 	writeJSON(w, 200, d)
 }
@@ -1290,6 +1317,7 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.RestartTenant(id)
+	s.MTR.RestartTenant(id)
 	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
 	t, err := s.Store.GetTenant(r.Context(), id)
 	if err != nil {
