@@ -28,6 +28,7 @@ type Config struct {
 	SecretKeyFile  string // where the generated key lives when none was given
 	Demo           bool
 	Workers        int
+	SNMPWorkers    int
 	RawRetention   time.Duration
 	AggRetention   time.Duration
 	AllowLoopback  bool
@@ -118,6 +119,8 @@ func Load() (*Config, error) {
 	c.ASNLookup, err = envBool("NEXUSNOC_ASN_LOOKUP", true)
 	add(err)
 	c.SMTPInsecure, err = envBool("NEXUSNOC_SMTP_ALLOW_PLAINTEXT", false)
+	add(err)
+	c.SNMPWorkers, err = envInt("NEXUSNOC_SNMP_WORKERS", 2, 1, 32)
 	add(err)
 	c.Workers, err = envInt("NEXUSNOC_WORKERS", 128, 1, 4096)
 	add(err)

@@ -144,6 +144,22 @@ func contains(list []netip.Prefix, a netip.Addr) bool {
 	return false
 }
 
+// CheckManaged requires positive authorization for credential-bearing traffic.
+func (p *Policy) CheckManaged(ip net.IP) error {
+	if p == nil {
+		return ErrDenied
+	}
+	if err := p.Check(ip); err != nil {
+		return err
+	}
+	a, _ := netip.AddrFromSlice(ip)
+	a = a.Unmap()
+	if !contains(p.allow, a) && !contains(p.scope, a) {
+		return ErrDenied
+	}
+	return nil
+}
+
 // Check returns nil when probes may be sent to ip.
 func (p *Policy) Check(ip net.IP) error {
 	a, ok := netip.AddrFromSlice(ip)

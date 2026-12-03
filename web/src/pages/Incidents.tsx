@@ -118,6 +118,7 @@ export function IncidentDetail({ id }: { id: number }) {
                 <span className="faint">
                   opened {dateTime(i.opened_at)} · {i.resolved_at ? `lasted ${duration(i.opened_at, i.resolved_at)}` : `open for ${duration(i.opened_at, now)}`}
                 </span>
+                {i.snmp_device_id && <a href={"#/snmp/"+i.snmp_device_id}>View SNMP device</a>}
                 {i.monitor_id && <a href={`#/monitors/${i.monitor_id}`}>View monitor</a>}
               </span>
             }

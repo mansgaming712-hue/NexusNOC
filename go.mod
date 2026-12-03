@@ -3,6 +3,7 @@ module github.com/mansgaming712-hue/nexusnoc
 go 1.26.11
 
 require (
+	github.com/gosnmp/gosnmp v1.47.0
 	github.com/miekg/dns v1.1.73
 	golang.org/x/crypto v0.59.0
 	golang.org/x/net v0.63.0

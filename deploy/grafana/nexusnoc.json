@@ -11,7 +11,7 @@
   "title": "NexusNOC · Scheduler and storage",
   "uid": "nexusnoc-runtime",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "tags": [
     "nexusnoc"
   ],
@@ -298,6 +298,76 @@
           },
           "expr": "nexusnoc_go_heap_bytes",
           "legendFormat": "{{job}} · {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "SNMP poll cycles per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "rate(nexusnoc_snmp_poll_cycles_total[5m])",
+          "legendFormat": "SNMP poll cycles per second"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "SNMP failed polls per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "rate(nexusnoc_snmp_poll_failures_total[5m])",
+          "legendFormat": "SNMP failed polls per second"
         }
       ]
     }

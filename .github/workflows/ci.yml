@@ -21,7 +21,14 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l cmd internal tools web)"
       - run: go vet ./...
+      - name: Install Net-SNMP for isolated loopback tests
+        run: |
+          sudo systemctl mask snmpd.service
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends snmpd
       - run: go test -race -count=1 ./...
+        env:
+          NEXUSNOC_TEST_SNMPD: /usr/sbin/snmpd
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -40,7 +47,14 @@ jobs:
       - run: npm run build
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with: { go-version-file: go.mod }
+      - name: Install the loopback SNMP browser fixture
+        run: |
+          sudo systemctl mask snmpd.service
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends snmpd snmp
       - name: Test the embedded UI in Chromium
+        env:
+          NEXUSNOC_TEST_SNMPD: /usr/sbin/snmpd
         run: |
           (cd .. && go build -o bin/nexusnoc ./cmd/nexusnoc)
           npx playwright install --with-deps chromium

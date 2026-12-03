@@ -275,10 +275,13 @@ func serve() error {
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
 		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
+	srv.SNMP.Observe = engine.ObserveSNMP
+	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 
-	done := make(chan struct{}, 2)
+	done := make(chan struct{}, 3)
+	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
 	go func() { sched.Run(ctx); done <- struct{}{} }()
 	go func() { runner.Run(ctx); done <- struct{}{} }()
 	errc := make(chan error, 1)
@@ -298,6 +301,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
+	<-done
 	<-done
 	<-done
 	queue.Wait()

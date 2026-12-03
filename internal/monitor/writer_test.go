@@ -60,6 +60,7 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.writer(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
 	for i := range 1200 {
 		s.writes <- store.SampleRow{MonitorID: 1, TS: int64(i), OK: true}
 	}
@@ -74,10 +75,10 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 		t.Fatal("rows stored while the database was down")
 	}
 	fw.set(false)
-	waitFor(t, 3*time.Second, func() bool { return fw.stored() == 1200 })
-	if s.WriteFailingFor() != 0 || s.M.WritePending.Load() != 0 {
-		t.Fatalf("not healthy after recovery: failing=%v pending=%d", s.WriteFailingFor(), s.M.WritePending.Load())
-	}
+	// The store acknowledges its write before the writer publishes the retry gauges.
+	waitFor(t, 3*time.Second, func() bool {
+		return fw.stored() == 1200 && s.WriteFailingFor() == 0 && s.M.WritePending.Load() == 0
+	})
 	if s.M.WriteDropped.Load() != 0 {
 		t.Fatalf("dropped %d samples", s.M.WriteDropped.Load())
 	}
@@ -87,8 +88,6 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 			t.Fatalf("row %d has ts %d", i, r.TS)
 		}
 	}
-	cancel()
-	<-done
 }
 
 // Backoff keeps a dead database from being hammered.

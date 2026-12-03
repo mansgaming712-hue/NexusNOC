@@ -163,6 +163,7 @@ type Incident struct {
 	TenantID    int64    `json:"tenant_id"`
 	RuleID      *int64   `json:"rule_id"`
 	MonitorID   *int64   `json:"monitor_id"`
+	DeviceID    *int64   `json:"snmp_device_id,omitempty"`
 	Fingerprint string   `json:"fingerprint"`
 	Title       string   `json:"title"`
 	Severity    string   `json:"severity"`
@@ -175,13 +176,13 @@ type Incident struct {
 	LastValue   *float64 `json:"last_value"`
 }
 
-const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value`
+const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id`
 
 func scanIncident(sc interface{ Scan(...any) error }) (*Incident, error) {
 	var x Incident
 	var rule, mon sql.NullInt64
 	var lv sql.NullFloat64
-	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv)
+	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -206,9 +207,9 @@ func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool,
 	}
 	defer tx.Rollback()
 	x.Status, x.OpenedAt = IncidentOpen, Now()
-	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value) VALUES (?,?,?,?,?,?,?,?,?)
+	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(tenant_id,fingerprint) WHERE status!='resolved' DO NOTHING`,
-		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue)
+		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID)
 	if err != nil {
 		return nil, false, err
 	}

@@ -71,6 +71,7 @@ export interface Incident {
   assigned_to: number;
   resolved_at: number;
   last_value: number | null;
+  snmp_device_id?: number;
 }
 
 export interface IncidentEvent {

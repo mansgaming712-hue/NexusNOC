@@ -17,7 +17,7 @@ requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
 
 The v0.1 core provides reachability and service checks, MTR, alerts, incidents, SLA and ISP reports, tenant scopes, and SQLite retention. Phase A adds real browser coverage and release-specific deployment assets. Older Linux and release evidence in the table refers to v0.1 unless explicitly dated. The development branch carries a distinct verification record. [Phase A verification](docs/phase-a-verification.md)
 
-SNMP, passive BGP/RPKI, discovery, topology, cross-source correlation, distributed probes, SSO and HA remain planned. [Roadmap](ROADMAP.md)
+Additional SNMP MIBs, passive BGP/RPKI, discovery, topology, cross-source correlation, distributed probes, SSO and HA remain planned. [Roadmap](ROADMAP.md)
 
 ## Every requirement
 
@@ -32,7 +32,7 @@ SNMP, passive BGP/RPKI, discovery, topology, cross-source correlation, distribut
 | 06 | Continuous MTR v4/v6, per-hop stats, ECMP, route change, rate-limit vs forwarding loss | Validated | `internal/mtr` tests incl. `TestSilentHopAndECMPAndRouteChange`, `TestRateLimitedIntermediateHop`, `TestForwardingLossPropagates`, `TestICMPTracerLoopback`; MTR ran 18 rounds in the container demo |
 | 06 | ASN / owner enrichment | Tested | `TestLookupSkipsPrivateAndCaches`, `TestEnrichment` (with a fake resolver) |
 | 07 | ISP intelligence: evidence report | In progress | ISP report (availability, worst loss, incidents, route changes, limitations) implemented and served; no speed tests, no cross-customer ISP comparison |
-| 08 | SNMP enterprise monitoring | Planned | ROADMAP 0.3 |
+| 08 | SNMP enterprise monitoring | Partial | Enrolled v2c/v3 devices, standard interfaces, encrypted credentials and bounded history. [Guide](docs/snmp.md) |
 | 09 | Flow analytics | Planned | ROADMAP |
 | 10 | BGP and routing intelligence | Planned | Only MTR route changes and ASN owners exist |
 | 11 | Streaming telemetry | Planned | ROADMAP, exploring |

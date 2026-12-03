@@ -16,6 +16,14 @@ const METRICS: { value: string; label: string; unit: string; def: { op: string; 
   { value: "jitter_ms", label: "Jitter", unit: "ms over the window", def: { op: ">", threshold: 30 } },
   { value: "cert_days_left", label: "Certificate days left", unit: "days", def: { op: "<", threshold: 21 } },
   { value: "anomaly_z", label: "Latency anomaly (z-score)", unit: "standard deviations from the learned baseline", def: { op: ">", threshold: 4 } },
+  { value: "snmp_poll_failed", label: "SNMP poll failed", unit: "1 for a failed poll, 0 for a successful poll", def: { op: ">=", threshold: 1 } },
+  { value: "snmp_interface_down", label: "SNMP interface down", unit: "1 if an administratively up interface reports down or lower-layer-down", def: { op: ">=", threshold: 1 } },
+  { value: "snmp_util_pct", label: "SNMP interface utilization", unit: "Highest observed inbound or outbound utilization (%)", def: { op: ">=", threshold: 85 } },
+  { value: "snmp_errors_per_second", label: "SNMP interface errors", unit: "Highest observed input and output errors per second on one interface", def: { op: ">=", threshold: 1 } },
+  { value: "snmp_discards_per_second", label: "SNMP interface discards", unit: "Highest observed input and output discards per second on one interface", def: { op: ">=", threshold: 1 } },
+  { value: "snmp_cpu_pct", label: "SNMP CPU load", unit: "Mean agent-reported one-minute CPU load (%)", def: { op: ">=", threshold: 85 } },
+  { value: "snmp_memory_pct", label: "SNMP RAM utilization", unit: "Highest observed RAM pool utilization (%)", def: { op: ">=", threshold: 90 } },
+  { value: "snmp_temperature_c", label: "SNMP temperature", unit: "Highest operational Celsius sensor reading", def: { op: ">=", threshold: 80 } },
 ];
 
 function useNames() {
@@ -80,8 +88,8 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
           <input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="API latency high" />
         </Field>
         <Field label="Monitor">
-          <select value={f.monitor_id} onChange={(e) => setF({ ...f, monitor_id: e.target.value })}>
-            <option value="">All monitors</option>
+          <select disabled={f.metric.startsWith("snmp_")} value={f.monitor_id} onChange={(e) => setF({ ...f, monitor_id: e.target.value })}>
+            <option value="">{f.metric.startsWith("snmp_") ? "Enrolled SNMP devices" : "All monitors"}</option>
             {n.mons.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}
@@ -92,7 +100,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
         <Field label="Metric" help={metric?.unit}>
           <select value={f.metric} onChange={(e) => {
             const m = METRICS.find((x) => x.value === e.target.value)!;
-            setF({ ...f, metric: m.value, op: m.def.op, threshold: String(m.def.threshold) });
+            setF({ ...f, metric: m.value, ...(m.value.startsWith("snmp_") ? {window:"1",monitor_id:""} : {}), op: m.def.op, threshold: String(m.def.threshold) });
           }}>
             {METRICS.map((m) => (
               <option key={m.value} value={m.value}>
@@ -119,7 +127,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
           </select>
         </Field>
         <Field label="Window (checks)" help="How many recent results the metric is computed over.">
-          <input inputMode="numeric" value={f.window} onChange={(e) => setF({ ...f, window: e.target.value })} />
+          <input disabled={f.metric.startsWith("snmp_")} inputMode="numeric" value={f.window} onChange={(e) => setF({ ...f, window: e.target.value })} />
         </Field>
         <Field label="Sustained for (evaluations)" help="Fires only after this many breaches in a row, and recovers the same way.">
           <input inputMode="numeric" value={f.for_count} onChange={(e) => setF({ ...f, for_count: e.target.value })} />
@@ -193,7 +201,7 @@ export function RulesPage() {
                       <td className="name">
                         {r.name} {!r.enabled && <span className="badge">disabled</span>}
                       </td>
-                      <td>{n.mon(r.monitor_id)}</td>
+                      <td>{r.metric.startsWith("snmp_") ? "Enrolled SNMP devices" : n.mon(r.monitor_id)}</td>
                       <td className="mono small">
                         {METRICS.find((m) => m.value === r.metric)?.label ?? r.metric} {r.op} {r.threshold}
                         <div className="sub">

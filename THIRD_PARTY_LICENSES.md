@@ -44,3 +44,5 @@ MIT, BSD and GPL-2.0 for BusyBox; NexusNOC doesn't modify them.
 The logo, symbol and banners in `.github/assets/brand/` are original work for this project, under Apache-2.0. Their SVG
 text uses the Inter font stack; Inter is under the SIL Open Font License 1.1 and was used only to render the PNG
 versions. No font file is shipped.
+
+The read-only SNMP collector uses [GoSNMP v1.47.0](https://github.com/gosnmp/gosnmp/blob/v1.47.0/LICENSE) under BSD-3-Clause.

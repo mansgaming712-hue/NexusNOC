@@ -21,7 +21,7 @@ test("navigate every tenant workspace at the available width", async ({page},inf
   await expect(page.getByRole("heading",{name:"Slow API",exact:true})).toBeVisible();
   const routes: [string,string][] = [
     ["overview","Command center"],["monitors","Monitors"],["mtr","Continuous MTR"],
-    ["incidents","Incidents"],["rules","Alert rules"],["channels","Notification channels"],
+    ["snmp","SNMP devices"],["incidents","Incidents"],["rules","Alert rules"],["channels","Notification channels"],
     ["maintenance","Maintenance windows"],["reports","Reports"],["sites","Sites"],
     ["users","Users"],["tokens","API tokens"],["audit","Audit log"],["system","System"],
     ["api","API"],["account","Account"],
@@ -71,6 +71,7 @@ test("keyboard opens the command palette and navigates",async({page})=>{
   const search=page.getByRole("combobox",{name:"Search"});
   await expect(search).toBeFocused();
   await search.fill("Platform health");
+  await expect(page.getByRole("option",{name:"Platform health Go to",selected:true})).toBeVisible();
   await search.press("Enter");
   await expect(page.getByRole("heading",{name:"System",exact:true})).toBeVisible();
 });
