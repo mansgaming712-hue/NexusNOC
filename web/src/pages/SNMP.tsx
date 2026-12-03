@@ -45,6 +45,7 @@ interface Device {
   measured_ms: number;
   interval_seconds: number;
   snapshot?: {
+    agent_enterprise?: string;
     system_name?: string;
     system_description?: string;
     system_object_id?: string;
@@ -364,7 +365,7 @@ export function SNMPDevice({ id }: { id: number }) {
             </p>
             {d.snapshot && (
               <p>
-                {[d.snapshot.system_name, d.snapshot.system_description, d.snapshot.system_object_id].filter(Boolean).join(" · ")}
+                {[d.snapshot.system_name, d.snapshot.system_description, d.snapshot.agent_enterprise, d.snapshot.system_object_id].filter(Boolean).join(" · ")}
               </p>
             )}
           </Card>
@@ -473,6 +474,75 @@ function TrafficChart({ rows }: { rows: Sample[] }) {
     </figure>
   );
 }
+interface Hour {
+  bucket_ms: number;
+  name: string;
+  description: string;
+  samples: number;
+  in_count: number;
+  out_count: number;
+  in_mean_bps: number | null;
+  out_mean_bps: number | null;
+  in_peak_bps: number | null;
+  out_peak_bps: number | null;
+}
+function HourlyRates({ id, index }: { id: number; index: number }) {
+  const [date, setDate] = useState("");
+  const end = date ? Date.parse(date + "T00:00:00Z") + 86400000 : 0;
+  const q = useGet<Hour[]>(
+    devices + "/" + id + "/interfaces/" + index + "/hourly" + (end ? "?end_ms=" + end : ""),
+    date ? 0 : 15000,
+  );
+  return (
+    <Card
+      title="Hourly traffic"
+      right={
+        <Field label="Day (UTC)">
+          <input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+      }
+    >
+      <Async q={q}>
+        {(hours) =>
+          hours.length ? (
+            <Table label="Hourly interface rates">
+              <thead>
+                <tr>
+                  <th>Hour (UTC)</th>
+                  <th>Interface</th>
+                  <th>Polls</th>
+                  <th>Rate samples in / out</th>
+                  <th>Mean in / out</th>
+                  <th>Peak in / out</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hours.map((h) => (
+                  <tr key={JSON.stringify([h.bucket_ms, h.name, h.description])}>
+                    <td>{new Date(h.bucket_ms).toISOString().slice(0, 16).replace("T", " ")}</td>
+                    <td>{h.name || h.description || index}</td>
+                    <td>{h.samples}</td>
+                    <td>
+                      {h.in_count} / {h.out_count}
+                    </td>
+                    <td>
+                      {rate(h.in_mean_bps)} / {rate(h.out_mean_bps)}
+                    </td>
+                    <td>
+                      {rate(h.in_peak_bps)} / {rate(h.out_peak_bps)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <Empty title="No measurements in this period" />
+          )
+        }
+      </Async>
+    </Card>
+  );
+}
 export function SNMPInterface({ id, index }: { id: number; index: number }) {
   const [before, setBefore] = useState<number[]>([]);
   const cursor = before[before.length - 1];
@@ -545,6 +615,7 @@ export function SNMPInterface({ id, index }: { id: number; index: number }) {
           );
         }}
       </Async>
+      <HourlyRates id={id} index={index} />
     </>
   );
 }

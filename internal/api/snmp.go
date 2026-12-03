@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 )
@@ -137,6 +138,26 @@ func (s *Server) snmpHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.SNMP.History(r.Context(), getP(r).TenantID, id, idx, queryInt(r, "limit", 100, 1, 500), queryInt(r, "before_ms", math.MaxInt64, 1, math.MaxInt64))
+	if err != nil {
+		s.snmpError(w, err)
+		return
+	}
+	writeJSON(w, 200, rows)
+}
+
+func (s *Server) snmpHourly(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	idx, valid := pathID(r, "index")
+	if !ok || !valid {
+		notFound(w)
+		return
+	}
+	end := time.Now().Truncate(time.Hour).Add(time.Hour).UnixMilli()
+	rows, err := s.SNMP.Hours(r.Context(), getP(r).TenantID, id, idx, queryInt(r, "end_ms", end, 1, end))
+	if errors.Is(err, snmp.ErrLimit) {
+		fail(w, 422, "identity_changes", "too many interface identities in this period")
+		return
+	}
 	if err != nil {
 		s.snmpError(w, err)
 		return

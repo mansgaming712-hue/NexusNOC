@@ -132,3 +132,18 @@ func TestMalformedAndDeadline(t *testing.T) {
 	sock.Close()
 	<-done
 }
+
+func TestSilentAgentDeadline(t *testing.T) {
+	sock, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sock.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = Poll(ctx, Config{Name: "silent", Address: "127.0.0.1", Port: uint16(sock.LocalAddr().(*net.UDPAddr).Port), Timeout: 5, Retries: 2}, Credential{Version: "2c", Community: "local-only"}, func() bool { return true })
+	if err == nil || time.Since(start) > 2*time.Second {
+		t.Fatal("silent agent exceeded poll deadline")
+	}
+}

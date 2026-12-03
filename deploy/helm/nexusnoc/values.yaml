@@ -9,6 +9,7 @@ storage:
 publicURL: ""
 # Set both the application allowlist and NetworkPolicy destinations.
 monitorCIDRs: []
+snmpWorkers: 2
 networkPolicy:
   clientPodLabels:
     nexusnoc-client: "true"

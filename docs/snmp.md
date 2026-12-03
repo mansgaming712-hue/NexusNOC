@@ -28,7 +28,7 @@ When the agent exposes HOST-RESOURCES-MIB, the device page shows the arithmetic 
 
 References are [RFC 2790](https://www.rfc-editor.org/rfc/rfc2790), [RFC 6933](https://www.rfc-editor.org/rfc/rfc6933) and [RFC 3433](https://www.rfc-editor.org/rfc/rfc3433).
 
-Vendor-specific hardware, physical sensor interoperability, topology and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
+Vendor-specific hardware, physical sensor interoperability, and topology require separate validation. Standard interface support does not certify any vendor model.
 
 Protocol references are [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863), [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418), [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826). The wire client is [GoSNMP](https://github.com/gosnmp/gosnmp) under its BSD license.
 
@@ -37,3 +37,13 @@ Protocol references are [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863), [RFC
 In **Alert rules**, select an SNMP metric to apply a rule to enrolled devices in the tenant. Poll failure, administratively up interfaces reporting down, utilization, errors and discards per second, CPU load, RAM utilization and Celsius temperature are supported. A rule evaluates the largest observed interface, RAM pool or sensor reading on each successful poll. The incident names the contributing source at opening and links to the enrolled device. Coverage follows the device’s current MIB view. An absent metric interrupts its streak. Poll failures do not supply values for CPU, interfaces or sensors. A poll failure alone does not establish the cause of the failure.
 
 The existing engine applies consecutive breach/recovery counts, tenant maintenance windows, cooldowns, delivery limits and the selected notification channels. A new enrollment has no default alert rules.
+
+## Hourly history
+
+The Interface analytics page retains hourly sample counts, direction-specific valid-rate counts, arithmetic means and peaks independently of raw history. Each rate belongs to the UTC hour of its second reading. A missing rate is excluded from the mean. An observed zero contributes to it. Names and descriptions distinguish different interfaces that used the same index within an hour. The mean describes observed poll rates and does not estimate traffic volume during gaps.
+
+Use GET `/{id}/interfaces/{index}/hourly` for the latest 24 hourly buckets or set the exclusive `end_ms` bound to read another UTC day. Hourly rows expire according to `NEXUSNOC_RETENTION_AGG_DAYS`. The API enforces the same tenant read permission as raw samples.
+
+## Agent identification
+
+The numeric sysObjectID is matched on the exact private enterprise number for Cisco, Hewlett-Packard, Huawei, Juniper, Net-SNMP, Aruba, MikroTik, Ubiquiti and Hewlett Packard Enterprise. This label identifies the registered enterprise. Chassis manufacturer and model come from ENTITY-MIB when the hardware supplies them. Every listed family currently uses the standard MIB collector. Proprietary vendor metrics and physical model certification remain open. [IANA enterprise registry](https://www.iana.org/assignments/enterprise-numbers/)

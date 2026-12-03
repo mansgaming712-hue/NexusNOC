@@ -66,6 +66,29 @@ func TestStalePollCannotWriteOrAlert(t *testing.T) {
 	if err != nil || len(history) != 1 || history[0].In.Value != math.MaxUint64 {
 		t.Fatal("exact Counter64 lost", err)
 	}
+	// Replaying the same completed lease cannot append another sample or notify.
+	if err := s.save(ctx, j, snap, "available"); err != nil || callbacks != 1 {
+		t.Fatal("completed lease replayed")
+	}
+	end := time.Now().UTC().Truncate(time.Hour).Add(time.Hour).UnixMilli()
+	hours, err := s.Hours(ctx, tenant.ID, id, 4, end)
+	if err != nil || len(hours) != 1 || hours[0].Samples != 1 || hours[0].InCount != 0 || hours[0].InAvg != nil {
+		t.Fatal("missing rates became measured", hours, err)
+	}
+	// Exercise a measured zero and two independent directions in the same hour.
+	h := hours[0].Bucket
+	for _, v := range []float64{0, 12} {
+		if _, err := st.DB.Exec(addHourly, tenant.ID, id, 4, h, "", "", v, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hours, err = s.Hours(ctx, tenant.ID, id, 4, end)
+	if err != nil || len(hours) != 1 || hours[0].Samples != 3 || hours[0].InCount != 2 || hours[0].OutCount != 0 || hours[0].InAvg == nil || *hours[0].InAvg != 6 || *hours[0].InPeak != 12 || hours[0].OutAvg != nil {
+		t.Fatal("wrong hourly result", hours, err)
+	}
+	if _, err := s.Hours(ctx, other.ID, id, 4, end); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal("hourly history crossed tenants")
+	}
 	if _, err := s.History(ctx, other.ID, id, 4, 1, math.MaxInt64); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal("history crossed tenants")
 	}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -18,15 +19,21 @@ import (
 
 var ErrCapacity = errors.New("SNMP enrollment limit reached")
 
+type Metrics struct {
+	InFlight                                     atomic.Int64
+	Polls, Failed, StoreErrors, InterfaceSamples atomic.Uint64
+}
 type Service struct {
-	Observe   func(context.Context, int64, Device, string, Snapshot)
-	Forget    func(int64, int64)
-	DB        *sql.DB
-	Box       *secret.Box
-	Policy    func(int64) *policy.Policy
-	Workers   int
-	Retention time.Duration
-	Log       *slog.Logger
+	M            Metrics
+	Observe      func(context.Context, int64, Device, string, Snapshot)
+	Forget       func(int64, int64)
+	DB           *sql.DB
+	Box          *secret.Box
+	Policy       func(int64) *policy.Policy
+	Workers      int
+	Retention    time.Duration
+	AggRetention time.Duration
+	Log          *slog.Logger
 }
 
 type Device struct {
@@ -189,15 +196,21 @@ func (s *Service) History(ctx context.Context, t, id, index, limit, before int64
 // jobs accumulate when the workers are occupied. The lease expires after a crash.
 type job struct {
 	Device
-	tenant, revision int64
-	sealed           string
-	failures         int
+	tenant, revision, lease int64
+	sealed                  string
+	failures                int
 }
 
 func (s *Service) claim(ctx context.Context) (job, error) {
 	var j job
 	now := time.Now()
-	err := s.DB.QueryRowContext(ctx, `UPDATE snmp_devices SET due_ms=? WHERE id=(SELECT id FROM snmp_devices WHERE due_ms<=? ORDER BY due_ms,id LIMIT 1) RETURNING `+columns+",tenant_id,revision,sealed,failures", now.Add(time.Minute).UnixMilli(), now.UnixMilli()).Scan(append(dest(&j.Device), &j.tenant, &j.revision, &j.sealed, &j.failures)...)
+	// An idle worker can check for due work without acquiring SQLite's writer lock.
+	var id int64
+	if err := s.DB.QueryRowContext(ctx, "SELECT id FROM snmp_devices WHERE due_ms<=? ORDER BY due_ms,id LIMIT 1", now.UnixMilli()).Scan(&id); err != nil {
+		return j, err
+	}
+	err := s.DB.QueryRowContext(ctx, `UPDATE snmp_devices SET due_ms=?,lease_generation=lease_generation+1 WHERE id=? AND due_ms<=? RETURNING `+columns+",tenant_id,revision,sealed,failures,lease_generation", now.Add(time.Minute).UnixMilli(), id, now.UnixMilli()).Scan(append(dest(&j.Device), &j.tenant, &j.revision, &j.sealed, &j.failures, &j.lease)...)
+
 	return j, err
 }
 func (s *Service) collect(ctx context.Context, j job) (Snapshot, string) {
@@ -206,7 +219,7 @@ func (s *Service) collect(ctx context.Context, j job) (Snapshot, string) {
 			return false
 		}
 		var active int
-		return s.DB.QueryRowContext(ctx, "SELECT 1 FROM snmp_devices WHERE tenant_id=? AND id=? AND revision=?", j.tenant, j.ID, j.revision).Scan(&active) == nil
+		return s.DB.QueryRowContext(ctx, "SELECT 1 FROM snmp_devices WHERE tenant_id=? AND id=? AND revision=? AND lease_generation=?", j.tenant, j.ID, j.revision, j.lease).Scan(&active) == nil
 	}
 	if !permit() {
 		return Snapshot{}, "policy_denied"
@@ -241,7 +254,7 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "UPDATE snmp_devices SET state=?,attempted_ms=?,due_ms=?,failures=? WHERE tenant_id=? AND id=? AND revision=?", state, now.UnixMilli(), now.Add(delay).UnixMilli(), failures, j.tenant, j.ID, j.revision)
+	res, err := tx.ExecContext(ctx, "UPDATE snmp_devices SET state=?,attempted_ms=?,due_ms=?,failures=?,lease_generation=lease_generation+1 WHERE tenant_id=? AND id=? AND revision=? AND lease_generation=?", state, now.UnixMilli(), now.Add(delay).UnixMilli(), failures, j.tenant, j.ID, j.revision, j.lease)
 	if err != nil {
 		return err
 	}
@@ -252,6 +265,13 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 	commit := func() error {
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+		s.M.Polls.Add(1)
+		if state == "poll_failed" {
+			s.M.Failed.Add(1)
+		}
+		if state == "available" {
+			s.M.InterfaceSamples.Add(uint64(len(snap.Interfaces)))
 		}
 		if s.Observe != nil {
 			s.Observe(ctx, j.tenant, j.Device, state, snap)
@@ -285,10 +305,19 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 		return err
 	}
 	defer stmt.Close()
+	hourly, err := tx.PrepareContext(ctx, addHourly)
+	if err != nil {
+		return err
+	}
+	defer hourly.Close()
 	for i := range snap.Interfaces {
 		r := &snap.Interfaces[i]
 		if p, ok := old[r.Index]; ok {
 			Rates(p, r)
+		}
+		hour := time.UnixMilli(r.At).UTC().Truncate(time.Hour).UnixMilli()
+		if _, err = hourly.ExecContext(ctx, j.tenant, j.ID, r.Index, hour, r.Name, r.Description, r.InBps, r.OutBps); err != nil {
+			return err
 		}
 		b, err := json.Marshal(r)
 		if err != nil {
@@ -330,15 +359,20 @@ func (s *Service) Run(ctx context.Context) {
 				j, err := s.claim(ctx)
 				delay := time.Second
 				if err == nil {
+					s.M.InFlight.Add(1)
 					snap, state := s.collect(ctx, j)
+					s.M.InFlight.Add(-1)
 					if ctx.Err() != nil {
 						return
 					}
 					err = s.save(ctx, j, snap, state)
 					delay = 50 * time.Millisecond
 				}
-				if err != nil && !errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil && s.Log != nil {
-					s.Log.Warn("SNMP worker could not update device state")
+				if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, ErrDenied) && ctx.Err() == nil {
+					s.M.StoreErrors.Add(1)
+					if s.Log != nil {
+						s.Log.Warn("SNMP worker could not update device state")
+					}
 				}
 				timer.Reset(delay)
 			}
@@ -348,6 +382,12 @@ func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
+		if s.AggRetention > 0 {
+			_, err := s.DB.ExecContext(ctx, "DELETE FROM snmp_hourly WHERE bucket_ms<?", time.Now().Add(-s.AggRetention).Truncate(time.Hour).UnixMilli())
+			if err != nil && ctx.Err() == nil && s.Log != nil {
+				s.Log.Warn("SNMP hourly expiry failed")
+			}
+		}
 		if s.Retention > 0 {
 			_, err := s.DB.ExecContext(ctx, "DELETE FROM snmp_interface_samples WHERE observed_ms<?", time.Now().Add(-s.Retention).UnixMilli())
 			if err != nil && ctx.Err() == nil && s.Log != nil {

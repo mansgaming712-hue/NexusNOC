@@ -149,6 +149,7 @@ func Poll(ctx context.Context, c Config, cred Credential, allowed func() bool) (
 	snap.Uptime = num(values[sys+"3.0"], g.TimeTicks)
 	if p := values[sys+"2.0"]; p.Type == g.ObjectIdentifier {
 		snap.ObjectID, _ = p.Value.(string)
+		snap.Enterprise = agentEnterprise(snap.ObjectID)
 	}
 	if snap.Uptime == nil && snap.Name == "" && snap.Description == "" && snap.ObjectID == "" {
 		return Snapshot{}, ErrPoll

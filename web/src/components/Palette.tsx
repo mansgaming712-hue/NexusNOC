@@ -58,7 +58,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       .slice(0, 40)
       .map((x) => x.c);
   }, [q, commands, dyn]);
-  useEffect(() => setSel(0), [q]);
+  const selected = Math.max(0, Math.min(sel, items.length - 1));
   const run = (c?: Command) => {
     if (!c) return;
     onClose();
@@ -75,8 +75,8 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
-          aria-activedescendant={items[sel] ? "pc-" + items[sel].id : undefined}
-          onChange={(e) => setQ(e.target.value)}
+          aria-activedescendant={items[selected] ? "pc-" + items[selected].id : undefined}
+          onChange={(e) => {setQ(e.target.value); setSel(0);}}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
@@ -84,14 +84,14 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setSel((s) => Math.max(0, s - 1));
-            } else if (e.key === "Enter") run(items[sel]);
+            } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {e.preventDefault(); run(items[selected]);}
             else if (e.key === "Escape") onClose();
           }}
         />
         <ul id="palette-list" role="listbox">
           {items.length === 0 && <li className="faint">Nothing matches.</li>}
           {items.map((c, i) => (
-            <li key={c.id} id={"pc-" + c.id} role="option" aria-selected={i === sel} onMouseEnter={() => setSel(i)} onClick={() => run(c)}>
+            <li key={c.id} id={"pc-" + c.id} role="option" aria-selected={i === selected} onMouseEnter={() => setSel(i)} onClick={() => run(c)}>
               {c.icon && <Icon name={c.icon} />}
               <span className="ellipsis">{c.label}</span>
               <span className="group">{c.group}</span>

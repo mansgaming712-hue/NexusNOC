@@ -71,6 +71,7 @@ test("keyboard opens the command palette and navigates",async({page})=>{
   const search=page.getByRole("combobox",{name:"Search"});
   await expect(search).toBeFocused();
   await search.fill("Platform health");
+  await expect(page.getByRole("option",{name:"Platform health Go to",selected:true})).toBeVisible();
   await search.press("Enter");
   await expect(page.getByRole("heading",{name:"System",exact:true})).toBeVisible();
 });

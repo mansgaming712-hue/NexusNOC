@@ -182,6 +182,13 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	line := func(name, help, typ string, v any) {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n", name, help, name, typ, name, v)
 	}
+	if s.SNMP != nil {
+		line("nexusnoc_snmp_poll_cycles_total", "SNMP collection cycles with a persisted result.", "counter", s.SNMP.M.Polls.Load())
+		line("nexusnoc_snmp_poll_failures_total", "Persisted cycles reporting an unsuccessful SNMP poll.", "counter", s.SNMP.M.Failed.Load())
+		line("nexusnoc_snmp_in_flight", "Devices being polled by SNMP workers.", "gauge", s.SNMP.M.InFlight.Load())
+		line("nexusnoc_snmp_interface_samples_total", "Interface observations committed by SNMP workers.", "counter", s.SNMP.M.InterfaceSamples.Load())
+		line("nexusnoc_snmp_store_errors_total", "SNMP worker database errors.", "counter", s.SNMP.M.StoreErrors.Load())
+	}
 	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
 	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
 	line("nexusnoc_scheduler_missed_ticks_total", "Scheduled attempts skipped because the previous attempt or the worker pool was busy.", "counter", m.Missed.Load())

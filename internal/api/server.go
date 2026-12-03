@@ -77,7 +77,7 @@ const (
 func New(s *Server) *Server {
 	s.started = time.Now()
 	if s.SNMP == nil && s.Store != nil {
-		s.SNMP = &snmp.Service{DB: s.Store.DB, Box: s.Box, Policy: s.policy, Workers: s.Cfg.SNMPWorkers, Retention: s.Cfg.RawRetention, Log: s.Log}
+		s.SNMP = &snmp.Service{DB: s.Store.DB, Box: s.Box, Policy: s.policy, Workers: s.Cfg.SNMPWorkers, Retention: s.Cfg.RawRetention, AggRetention: s.Cfg.AggRetention, Log: s.Log}
 	}
 	for _, p := range s.Cfg.TrustedProxies {
 		if pr, err := netip.ParsePrefix(p); err == nil {
@@ -533,6 +533,7 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},
 		{"DELETE", "/api/v1/snmp/devices/{id}", auth.PermSNMPManage, false, s.snmpDelete, "session"},
+		{"GET", "/api/v1/snmp/devices/{id}/interfaces/{index}/hourly", auth.PermRead, false, s.snmpHourly, ""},
 		{"GET", "/api/v1/snmp/devices/{id}/interfaces/{index}/samples", auth.PermRead, false, s.snmpHistory, ""},
 		{"GET", "/api/v1/status/{key}", "", false, s.publicStatus, "public"},
 		{"GET", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publication, ""},
