@@ -8,7 +8,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !ke
 const child = spawn(resolve(process.env.NEXUSNOC_E2E_BINARY || "../bin/nexusnoc"), ["serve"], {
   stdio: ["ignore", "inherit", "inherit"],
   env: {...env, NEXUSNOC_ADDR: "127.0.0.1:18748", NEXUSNOC_DATA_DIR: data,
-    NEXUSNOC_DEMO: "true", NEXUSNOC_ASN_LOOKUP: "false",
+    NEXUSNOC_DEMO: "true", NEXUSNOC_ALLOW_CIDRS: "127.0.0.1/32,::1/128", NEXUSNOC_ASN_LOOKUP: "false",
     NEXUSNOC_DEMO_PASSWORD: process.env.NEXUSNOC_E2E_PASSWORD,
     NEXUSNOC_PUBLIC_URL: "http://127.0.0.1:18748"},
 });
