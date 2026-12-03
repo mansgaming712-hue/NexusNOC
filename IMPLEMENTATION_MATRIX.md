@@ -17,7 +17,7 @@ requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
 
 The v0.1 core provides reachability and service checks, MTR, alerts, incidents, SLA and ISP reports, tenant scopes, and SQLite retention. Phase A adds real browser coverage and release-specific deployment assets. Older Linux and release evidence in the table refers to v0.1 unless explicitly dated. The development branch carries a distinct verification record. [Phase A verification](docs/phase-a-verification.md)
 
-Additional SNMP MIBs, passive BGP/RPKI, discovery, topology, cross-source correlation, distributed probes, SSO and HA remain planned. [Roadmap](ROADMAP.md)
+Vendor-specific SNMP MIBs, continuous BGP ingestion, authorized discovery, topology, cross-source correlation, distributed probes, SSO and HA remain planned. [Roadmap](ROADMAP.md)
 
 ## Every requirement
 

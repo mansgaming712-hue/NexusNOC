@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Passive routing development branch
+
+- Inspect IPv4 and IPv6 RIB snapshots by collector, ASN prefix periods and route updates, with reporting peer, AS path and timestamp.
+- Compare successive announcements and inspect observed multi-origin prefixes. Query current RIPEstat RPKI validation with stale or unavailable data shown explicitly.
+
 ## Unreleased · SNMP development branch
 
 - Enroll a single authorized SNMPv2c or SNMPv3 authPriv device and rotate its encrypted credential from the device inventory.

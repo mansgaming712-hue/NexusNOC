@@ -1,6 +1,6 @@
 # Passive routing data providers
 
-Provider evaluation on 2026-12-02 for Phase C. NexusNOC 0.2 development has no routing ingestion, routing lookup, route anomaly detector or RPKI UI. MTR observations continue to describe the local probe path. Public routing observations require their own source, collector or validator, event time, retrieval time and coverage.
+The passive-routing development branch supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
 
 | Provider | Data and coverage | Operational constraints |
 | --- | --- | --- |

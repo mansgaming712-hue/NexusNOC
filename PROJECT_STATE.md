@@ -2,7 +2,13 @@
 
 Updated 2026-11-29. Read this first when picking the work back up.
 
-## Where things stand
+## Network intelligence development
+
+The core checkpoint, SNMP subsystem and on-demand routing explorer are proposed in [PR 10](https://github.com/mansgaming712-hue/NexusNOC/pull/10), [PR 11](https://github.com/mansgaming712-hue/NexusNOC/pull/11) and [PR 12](https://github.com/mansgaming712-hue/NexusNOC/pull/12). The routing checkout includes both earlier phases. Verify the commit and check status for each PR before merging. The development database schema is version 8.
+
+Local verification of the routing tree included 120 passing top-level Go tests with the race detector, eight frontend unit tests, desktop and mobile Chromium, and a cold restore of schema 8. One raw ICMP loopback test skipped on macOS. The RIPE fixtures and configuration guides describe the observation windows and optional live tests. Vendor hardware, passive neighbor topology, scheduled route watches with alerting, cross-source ISP evidence and mixed-workload release gates remain open.
+
+## Historical 0.1.0 status
 
 NexusNOC 0.1.0 is built, audited and pushed to the public repository with the owner's approval; CI and CodeQL pass there.
 The production-readiness audit (AUDIT_REPORT.md) fixed two high and four medium defects and added load, soak,
