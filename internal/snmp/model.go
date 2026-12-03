@@ -80,25 +80,27 @@ type Counter struct {
 	Width int    `json:"width"`
 }
 type Interface struct {
-	Index         int      `json:"index"`
-	Name          string   `json:"name,omitempty"`
-	Description   string   `json:"description,omitempty"`
-	At            int64    `json:"observed_ms"`
-	Uptime        *uint32  `json:"uptime_ticks"`
-	Discontinuity *uint32  `json:"discontinuity_ticks"`
-	Admin         *uint32  `json:"admin_status"`
-	Oper          *uint32  `json:"oper_status"`
-	Speed         *uint64  `json:"speed_bps,string"`
-	In            *Counter `json:"in_octets"`
-	Out           *Counter `json:"out_octets"`
-	InErrors      *uint32  `json:"in_errors"`
-	OutErrors     *uint32  `json:"out_errors"`
-	InDiscards    *uint32  `json:"in_discards"`
-	OutDiscards   *uint32  `json:"out_discards"`
-	InBps         *float64 `json:"in_bps"`
-	OutBps        *float64 `json:"out_bps"`
-	InUtil        *float64 `json:"in_utilization_pct"`
-	OutUtil       *float64 `json:"out_utilization_pct"`
+	ErrorsPerSecond   *float64 `json:"errors_per_second"`
+	DiscardsPerSecond *float64 `json:"discards_per_second"`
+	Index             int      `json:"index"`
+	Name              string   `json:"name,omitempty"`
+	Description       string   `json:"description,omitempty"`
+	At                int64    `json:"observed_ms"`
+	Uptime            *uint32  `json:"uptime_ticks"`
+	Discontinuity     *uint32  `json:"discontinuity_ticks"`
+	Admin             *uint32  `json:"admin_status"`
+	Oper              *uint32  `json:"oper_status"`
+	Speed             *uint64  `json:"speed_bps,string"`
+	In                *Counter `json:"in_octets"`
+	Out               *Counter `json:"out_octets"`
+	InErrors          *uint32  `json:"in_errors"`
+	OutErrors         *uint32  `json:"out_errors"`
+	InDiscards        *uint32  `json:"in_discards"`
+	OutDiscards       *uint32  `json:"out_discards"`
+	InBps             *float64 `json:"in_bps"`
+	OutBps            *float64 `json:"out_bps"`
+	InUtil            *float64 `json:"in_utilization_pct"`
+	OutUtil           *float64 `json:"out_utilization_pct"`
 }
 
 type Snapshot struct {
@@ -113,6 +115,7 @@ type Snapshot struct {
 // Rates conservatively starts a new baseline when continuity cannot be established.
 func Rates(prev Interface, next *Interface) {
 	next.InBps, next.OutBps, next.InUtil, next.OutUtil = nil, nil, nil, nil
+	next.ErrorsPerSecond, next.DiscardsPerSecond = nil, nil
 	elapsed := float64(next.At-prev.At) / 1000
 	if elapsed <= 0 || prev.Index != next.Index || prev.Name != next.Name || prev.Description != next.Description || (next.Name == "" && next.Description == "") {
 		return
@@ -128,6 +131,19 @@ func Rates(prev Interface, next *Interface) {
 		return
 	}
 	speed := float64(*next.Speed)
+	events := func(a, b, c, d *uint32) *float64 {
+		if a == nil || b == nil || c == nil || d == nil || speed*elapsed/8 >= math.Exp2(32) {
+			return nil
+		}
+		total := float64(uint64(*b-*a) + uint64(*d-*c))
+		if total > 2*speed*elapsed/8 {
+			return nil
+		}
+		v := total / elapsed
+		return &v
+	}
+	next.ErrorsPerSecond = events(prev.InErrors, next.InErrors, prev.OutErrors, next.OutErrors)
+	next.DiscardsPerSecond = events(prev.InDiscards, next.InDiscards, prev.OutDiscards, next.OutDiscards)
 	rate := func(a, b *Counter) (*float64, *float64) {
 		if a == nil || b == nil || a.Width != b.Width || (b.Width != 32 && b.Width != 64) {
 			return nil, nil

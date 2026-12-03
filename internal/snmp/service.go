@@ -19,6 +19,8 @@ import (
 var ErrCapacity = errors.New("SNMP enrollment limit reached")
 
 type Service struct {
+	Observe   func(context.Context, int64, Device, string, Snapshot)
+	Forget    func(int64, int64)
 	DB        *sql.DB
 	Box       *secret.Box
 	Policy    func(int64) *policy.Policy
@@ -126,7 +128,11 @@ func (s *Service) change(ctx context.Context, q string, args ...any) error {
 	return err
 }
 func (s *Service) Delete(ctx context.Context, t, id int64) error {
-	return s.change(ctx, "DELETE FROM snmp_devices WHERE tenant_id=? AND id=?", t, id)
+	err := s.change(ctx, "DELETE FROM snmp_devices WHERE tenant_id=? AND id=?", t, id)
+	if err == nil && s.Forget != nil {
+		s.Forget(t, id)
+	}
+	return err
 }
 func (s *Service) List(ctx context.Context, t int64, limit, offset int64) ([]Device, error) {
 	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM snmp_devices WHERE tenant_id=? ORDER BY id LIMIT ? OFFSET ?", t, limit, offset)
@@ -243,8 +249,17 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 	if err != nil || n == 0 {
 		return err
 	}
+	commit := func() error {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		if s.Observe != nil {
+			s.Observe(ctx, j.tenant, j.Device, state, snap)
+		}
+		return nil
+	}
 	if state != "available" {
-		return tx.Commit()
+		return commit()
 	}
 	if !s.allowed(j.tenant, j.Address) {
 		return ErrDenied
@@ -295,7 +310,7 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return commit()
 }
 
 func (s *Service) Run(ctx context.Context) {

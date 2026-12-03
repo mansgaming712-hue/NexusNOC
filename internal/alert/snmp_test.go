@@ -1,0 +1,76 @@
+package alert
+
+import (
+	"context"
+	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"testing"
+	"time"
+)
+
+func TestSNMPIncidentLifecycle(t *testing.T) {
+	st, e, notifications, m := setup(t)
+	ctx := context.Background()
+	// A real enrolled row is required for the FK and tenant check.
+	res, err := st.DB.Exec(`INSERT INTO snmp_devices(tenant_id,name,address,port,interval_s,timeout_s,retries,walk_mode,version,sealed) VALUES(?,'fixture','192.0.2.1',161,60,1,0,'bulk','3','')`, m.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	d := snmp.Device{ID: id, Config: snmp.Config{Name: "fixture", Address: "192.0.2.1"}}
+	rule := store.Rule{TenantID: m.TenantID, Name: "SNMP check", Metric: "snmp_poll_failed", Op: ">=", Threshold: 1, Window: 1, ForCount: 2, Severity: "warning", ChannelIDs: []int64{1}, Enabled: true}
+	if err := ValidRule(&rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateRule(ctx, &rule); err != nil {
+		t.Fatal(err)
+	}
+	observe := func(state string) { e.ObserveSNMP(ctx, m.TenantID, d, state, snmp.Snapshot{}) }
+	observe("poll_failed")
+	observe("policy_denied")
+	observe("poll_failed")
+	if len(notifications.msgs) != 0 {
+		t.Fatal("incomplete streak fired")
+	}
+	observe("poll_failed")
+	observe("poll_failed")
+	inc, err := st.ListIncidents(ctx, m.TenantID, "active", 10)
+	if err != nil || len(inc) != 1 || inc[0].MonitorID != nil || inc[0].DeviceID == nil || *inc[0].DeviceID != id || len(notifications.msgs) != 1 {
+		t.Fatal("SNMP evidence or deduplication failed")
+	}
+	observe("available")
+	observe("available")
+	if len(notifications.msgs) != 2 || notifications.msgs[1].Event != "incident.resolved" {
+		t.Fatal("recovery failed")
+	}
+	now := time.Now().UnixMilli()
+	if err := st.CreateMaintenance(ctx, &store.Maintenance{TenantID: m.TenantID, Name: "upgrade", StartsAt: now - 1000, EndsAt: now + 60000}); err != nil {
+		t.Fatal(err)
+	}
+	observe("poll_failed")
+	observe("poll_failed")
+	if len(notifications.msgs) != 2 {
+		t.Fatal("maintenance did not suppress")
+	}
+	e.ForgetSNMP(m.TenantID, id)
+	if len(e.state) != 0 {
+		t.Fatal("deleted device state retained")
+	}
+}
+func TestSNMPMissingSignals(t *testing.T) {
+	h := snmpReadings("available", snmp.Snapshot{})
+	if len(h) != 1 || h["snmp_poll_failed"].value != 0 {
+		t.Fatal("fabricated signals from an empty response")
+	}
+	cold := 0.0
+	hot := 78.0
+	memory := snmp.MemoryPool{Index: 1, Name: "RAM", Used: 4, Total: 8}
+	snap := snmp.Snapshot{Health: &snmp.Health{CPU: &cold, RAM: []snmp.MemoryPool{memory}, Sensors: []snmp.Sensor{{Index: 4, Status: 1, Value: &hot, Unit: "°C"}, {Index: 5, Status: 3, Value: &hot, Unit: "°C"}}}}
+	got := snmpReadings("available", snap)
+	if got["snmp_cpu_pct"].value != 0 || got["snmp_memory_pct"].value != 50 || got["snmp_temperature_c"].value != 78 {
+		t.Fatal(got)
+	}
+	if len(snmpReadings("policy_denied", snap)) != 0 {
+		t.Fatal("out-of-scope device evaluated")
+	}
+}

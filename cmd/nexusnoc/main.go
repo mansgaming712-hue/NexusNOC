@@ -275,6 +275,8 @@ func serve() error {
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
 		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
+	srv.SNMP.Observe = engine.ObserveSNMP
+	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 

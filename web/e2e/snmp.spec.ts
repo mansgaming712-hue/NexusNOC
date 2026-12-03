@@ -7,57 +7,67 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("enroll a local agent and open its measured interface history",async({page},info)=>{
-  const bin=process.env.NEXUSNOC_TEST_SNMPD;
-  test.skip(!bin,"requires local Net-SNMP");
-  const dir=await mkdtemp(join(tmpdir(),"nexusnoc-ui-snmp-"));
-  const socket=createSocket("udp4");
-  socket.bind(0,"127.0.0.1");
-  await once(socket,"listening");
-  const port=socket.address().port;
+test("enroll a local agent and open its measured interface history", async ({ page }, info) => {
+  const bin = process.env.NEXUSNOC_TEST_SNMPD;
+  test.skip(!bin, "requires local Net-SNMP");
+  const dir = await mkdtemp(join(tmpdir(), "nexusnoc-ui-snmp-"));
+  const socket = createSocket("udp4");
+  socket.bind(0, "127.0.0.1");
+  await once(socket, "listening");
+  const port = socket.address().port;
   socket.close();
-  const community=randomBytes(24).toString("hex");
-  const conf=join(dir,"agent.conf");
-  await writeFile(conf,[
-    "agentaddress udp:127.0.0.1:"+port,"sysName NexusNOC-loopback","sysDescr Net-SNMP loopback integration agent",
-    "rocommunity "+community+" 127.0.0.1",""
-  ].join("\n"),{mode:0o600});
-  const agent=spawn(bin!,["-f","-Lo","-C","-c",conf,"-p",join(dir,"agent.pid")],{
-    stdio:"ignore",env:{...process.env,SNMP_PERSISTENT_DIR:dir,SNMPCONFPATH:dir,HOME:dir,MIBS:""}
+  const community = randomBytes(24).toString("hex");
+  const conf = join(dir, "agent.conf");
+  await writeFile(
+    conf,
+    [
+      "agentaddress udp:127.0.0.1:" + port,
+      "sysName NexusNOC-loopback",
+      "sysDescr Net-SNMP loopback integration agent",
+      "rocommunity " + community + " 127.0.0.1",
+      "",
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  const agent = spawn(bin!, ["-f", "-Lo", "-C", "-c", conf, "-p", join(dir, "agent.pid")], {
+    stdio: "ignore",
+    env: { ...process.env, SNMP_PERSISTENT_DIR: dir, SNMPCONFPATH: dir, HOME: dir, MIBS: "" },
   });
-  const exit=once(agent,"exit");
+  const exit = once(agent, "exit");
   try {
     await page.goto("/#/login");
     await page.getByLabel("Email").fill("demo@nexusnoc.local");
-    await page.getByLabel("Password",{exact:true}).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
-    await page.getByRole("button",{name:"Sign in",exact:true}).click();
-    await expect(page.getByRole("heading",{name:"Command center",exact:true})).toBeVisible();
+    await page.getByLabel("Password", { exact: true }).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Command center", exact: true })).toBeVisible();
     await page.goto("/#/snmp");
-    await page.getByRole("button",{name:"Enroll device"}).click();
-    const form=page.getByRole("dialog");
+    await page.getByRole("button", { name: "Enroll device" }).click();
+    const form = page.getByRole("dialog");
     await form.getByLabel("Device name").fill("Loopback agent");
     await form.getByLabel(/Management IP/).fill("127.0.0.1");
     await form.getByLabel("UDP port").fill(String(port));
     await form.getByLabel("Interval (seconds)").fill("15");
     await form.getByLabel("SNMP version").selectOption("2c");
     await form.getByLabel(/Read-only community/).fill(community);
-    await form.getByRole("button",{name:"Enroll device"}).click();
-    await expect(page.getByRole("heading",{name:"Loopback agent",exact:true})).toBeVisible();
-    await expect(page.getByText("Responding",{exact:true})).toBeVisible({timeout:25000});
-    const link=page.getByRole("table",{name:"Interface observations"}).getByRole("link").first();
+    await form.getByRole("button", { name: "Enroll device" }).click();
+    await expect(page.getByRole("heading", { name: "Loopback agent", exact: true })).toBeVisible();
+    await expect(page.getByText("Responding", { exact: true })).toBeVisible({ timeout: 25000 });
+    const link = page.getByRole("table", { name: "Interface observations" }).getByRole("link").first();
     await expect(link).toBeVisible();
-    await page.screenshot({path:info.outputPath("snmp-device.png")});
+    await page.screenshot({ path: info.outputPath("snmp-device.png") });
     await link.click();
-    await expect(page.getByRole("heading",{name:"Interface analytics"})).toBeVisible();
-    const rows=page.getByRole("table",{name:"Interface sample history"}).locator("tbody tr");
-    await expect.poll(()=>rows.count(),{timeout:30000}).toBeGreaterThanOrEqual(2);
-    await page.screenshot({path:info.outputPath("snmp-interface.png")});
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBeTruthy();
-    await page.getByRole("link",{name:"Device inventory",exact:true}).click();
-    await page.getByRole("button",{name:"Remove device",exact:true}).click();
-    await page.getByRole("button",{name:"Confirm removal"}).click();
-    await expect(page.getByRole("heading",{name:"SNMP devices",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Interface analytics" })).toBeVisible();
+    const rows = page.getByRole("table", { name: "Interface sample history" }).locator("tbody tr");
+    await expect.poll(() => rows.count(), { timeout: 30000 }).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: info.outputPath("snmp-interface.png") });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
+    await page.getByRole("link", { name: "Device inventory", exact: true }).click();
+    await page.getByRole("button", { name: "Remove device", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    await expect(page.getByRole("heading", { name: "SNMP devices", exact: true })).toBeVisible();
   } finally {
-    agent.kill("SIGTERM");await exit;await rm(dir,{recursive:true,force:true});
+    agent.kill("SIGTERM");
+    await exit;
+    await rm(dir, { recursive: true, force: true });
   }
 });

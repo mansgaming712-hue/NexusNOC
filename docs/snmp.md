@@ -28,6 +28,12 @@ When the agent exposes HOST-RESOURCES-MIB, the device page shows the arithmetic 
 
 References are [RFC 2790](https://www.rfc-editor.org/rfc/rfc2790), [RFC 6933](https://www.rfc-editor.org/rfc/rfc6933) and [RFC 3433](https://www.rfc-editor.org/rfc/rfc3433).
 
-Vendor-specific hardware, physical sensor interoperability, topology, alert rules and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
+Vendor-specific hardware, physical sensor interoperability, topology and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
 
 Protocol references are [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863), [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418), [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826). The wire client is [GoSNMP](https://github.com/gosnmp/gosnmp) under its BSD license.
+
+## Alert rules
+
+In **Alert rules**, select an SNMP metric to apply a rule to enrolled devices in the tenant. Poll failure, administratively up interfaces reporting down, utilization, errors and discards per second, CPU load, RAM utilization and Celsius temperature are supported. A rule evaluates the largest observed interface, RAM pool or sensor reading on each successful poll. The incident names the contributing source at opening and links to the enrolled device. Coverage follows the device’s current MIB view. An absent metric interrupts its streak. Poll failures do not supply values for CPU, interfaces or sensors. A poll failure alone does not establish the cause of the failure.
+
+The existing engine applies consecutive breach/recovery counts, tenant maintenance windows, cooldowns, delivery limits and the selected notification channels. A new enrollment has no default alert rules.
