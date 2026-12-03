@@ -32,4 +32,4 @@ The standard image carries the Linux `NET_RAW` file capability and the chart gra
 
 Keep the encryption key and a consistent cold backup of the complete volume. Scale the deployment to zero before copying the volume. Helm retains the PVC during uninstall. For a schema downgrade, restore the pre-upgrade volume and key together with the matching older image. A Helm rollback alone does not reverse SQLite migrations. [Recovery guide](disaster-recovery.md)
 
-On the disposable `kind` cluster, `scripts/kind-smoke.sh` checks readiness, authenticated metrics and persistence across a pod replacement. Run it only on the named test context after loading the local image. [CI workflow](../.github/workflows/ci.yml)
+On the disposable `kind` cluster, `scripts/kind-smoke.sh standard` and `scripts/kind-smoke.sh restricted` check readiness, authenticated metrics, the reported raw-socket capability and persistence across a pod replacement. The restricted test labels its namespace to enforce the Kubernetes restricted profile. Run it only on the named test context after loading the local image. [CI workflow](../.github/workflows/ci.yml)

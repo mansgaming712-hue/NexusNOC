@@ -64,7 +64,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Build image
-        run: docker build -t nexusnoc:local .
+        run: |
+          docker build -t nexusnoc:local .
+          docker build --target restricted -t nexusnoc:restricted .
       - name: Start demo with compose and wait for healthy
         run: |
           docker compose --profile demo up -d --no-build demo
@@ -82,8 +84,9 @@ jobs:
       - name: Deploy to a disposable Kubernetes cluster
         run: |
           kind create cluster --name nexusnoc-ci --wait 120s
-          kind load docker-image nexusnoc:local --name nexusnoc-ci
-          bash scripts/kind-smoke.sh
+          kind load docker-image nexusnoc:local nexusnoc:restricted --name nexusnoc-ci
+          bash scripts/kind-smoke.sh standard
+          bash scripts/kind-smoke.sh restricted
 
   platform:
     strategy:
