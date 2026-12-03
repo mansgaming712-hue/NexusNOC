@@ -28,7 +28,7 @@ RUN go build -ldflags "-s -w -X github.com/mansgaming712-hue/nexusnoc/internal/v
       -tags timetzdata -o /out/nexusnoc ./cmd/nexusnoc \
  && go build -ldflags "-s -w" -o /out/setcap ./tools/setcap
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # No package downloads here: CA certificates come with the base image, time zone
 # data is compiled into the binary, and a tiny helper grants CAP_NET_RAW (for
 # ICMP ping and MTR) to the binary and is then removed.
