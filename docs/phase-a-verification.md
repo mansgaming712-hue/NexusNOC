@@ -2,6 +2,12 @@
 
 Development version **0.2.0-dev**, based on published v0.1.0 and main commit `122dd76`. This is a development checkpoint. The [draft pull request](https://github.com/mansgaming712-hue/NexusNOC/pull/10) holds the current hosted checks and review state. The active application still covers core probes, MTR, alerting, tenant administration and reports.
 
+## Verified checkpoint on 2026-12-03
+
+The branch `checkpoint/v0.2-core` pins commit `e67c2c1a5c770f5729f245fc2c11a970040e6528`. Linux Go and web jobs, secrets scanning, native macOS and Windows jobs, Docker Compose and both Kubernetes profiles passed. The kind tests installed the standard and restricted images, checked the reported raw socket capability in each, authenticated the scrape and retained data across a pod replacement. Both CodeQL language jobs succeeded. Enforcing tenant egress using a production CNI and a screen-reader audit remain outside these runs. [CI](https://github.com/mansgaming712-hue/NexusNOC/actions/runs/47065660086) · [CodeQL](https://github.com/mansgaming712-hue/NexusNOC/actions/runs/47065660133)
+
+The follow-up local race run passed 105 top-level Go test functions. The unprivileged raw ICMP test skipped. All six Chromium navigation tests passed and both cold restore drills succeeded. Windows CI verified private ACLs and protection of an existing key. The core checkpoint allows Phase B development. PR review and publication remain separate release steps.
+
 ## Local evidence on 2026-12-02
 
 | Check | Observed result |

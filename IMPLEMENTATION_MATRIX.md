@@ -1,6 +1,6 @@
 # Implementation matrix
 
-Every section of the product plan ([docs/DIRECTIVE.md](docs/DIRECTIVE.md)) with its development status on 2026-12-02. No
+Every section of the product plan ([docs/DIRECTIVE.md](docs/DIRECTIVE.md)) with its development status on 2026-12-03. No
 requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
 
 **Status meanings**
@@ -58,7 +58,7 @@ SNMP, passive BGP/RPKI, discovery, topology, cross-source correlation, distribut
 | 30 | Premium product design, no template look | Implemented | Custom React UI and brand; desktop and mobile Chromium navigation tested |
 | 31 | Required application modules, no fake navigation | Implemented | Every page in the navigation is backed by a working API; unbuilt modules aren't in the navigation. Exercised in Chromium at desktop and mobile widths |
 | 32 | Enterprise deployment: Docker Compose | Validated | Container smoke test: both services healthy |
-| 32 | Kubernetes / Helm | In progress | Chart lint and static rendering pass. Real cluster rollout, restart and PVC checks are tracked in the Phase A record |
+| 32 | Kubernetes / Helm | Validated | Chart lint, deterministic rendering, both Linux privilege profiles, authenticated metrics and PVC persistence across a pod restart passed on kind. See the Phase A record |
 | 33 | Isolated, labelled demo | Validated | Demo in container: labelled, local lab on loopback, 7 up / 1 degraded by design; `TestLabAndSeed` |
 | 34 | Automated testing | Tested | Local Go race suite, frontend and Playwright tests, contrast, migration and restore. Platform and cluster evidence is tracked per branch |
 | 35 | Adversarial engineering review | Implemented | docs/threat-model.md (STRIDE), SECURITY_REPORT.md. No external pen test |
