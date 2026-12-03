@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 test("enroll a local agent and open its measured interface history", async ({ page }, info) => {
   const bin = process.env.NEXUSNOC_TEST_SNMPD;
@@ -29,12 +30,21 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     ].join("\n"),
     { mode: 0o600 },
   );
+  const agentEnv = {...process.env,SNMP_PERSISTENT_DIR:dir,SNMPCONFPATH:dir,HOME:dir,MIBS:""};
+  await writeFile(join(dir,"snmp.conf"),"defCommunity "+community+"\n",{mode:0o600});
   const agent = spawn(bin!, ["-f", "-Lo", "-C", "-c", conf, "-p", join(dir, "agent.pid")], {
     stdio: "ignore",
-    env: { ...process.env, SNMP_PERSISTENT_DIR: dir, SNMPCONFPATH: dir, HOME: dir, MIBS: "" },
+    env: agentEnv,
   });
   const exit = once(agent, "exit");
   try {
+    // Start the browser flow only after an authenticated agent round trip.
+    await expect.poll(async ()=>{
+      try {
+        const result=await promisify(execFile)("snmpget",["-v2c","-t","1","-r","0","-On","127.0.0.1:"+port,".1.3.6.1.2.1.1.5.0"],{env:agentEnv,timeout:2500});
+        return result.stdout.includes("NexusNOC-loopback");
+      }catch{return false}
+    },{timeout:20000,message:"the isolated SNMP agent answers sysName"}).toBe(true);
     await page.goto("/#/login");
     await page.getByLabel("Email").fill("demo@nexusnoc.local");
     await page.getByLabel("Password", { exact: true }).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
