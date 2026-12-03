@@ -1,0 +1,27 @@
+# Read-only SNMP monitoring
+
+An administrator enrolls a single numeric IPv4 or IPv6 address and UDP port. Add the address to the tenant target scope or the operator's `NEXUSNOC_ALLOW_CIDRS` first. Both the server destination policy and any narrower tenant scope apply on every datagram. Prefer an exact /32 or /128 for a single agent. The collector has no automatic enrollment.
+
+## Credentials and polling
+
+Choose **v3 authPriv** with a USM user configured for HMAC-SHA-256 and AES-128-CFB. Give this user a read-only view of SNMPv2-MIB, IF-MIB and the ifXTable. Legacy **v2c transmits its community and measurements in cleartext**. Use an isolated management network when an agent requires v2c. Configure HTTPS before submitting credentials over a network. An administrator can rotate the secret separately from the device identity.
+
+Session-authenticated administrators can POST `/api/v1/snmp/devices` with JSON fields `name`, `address`, `port`, `interval_seconds`, `timeout_seconds`, `retries`, `walk_mode`, and `credential`. Set credential version to `3` with `username`, `auth_password`, and `privacy_password`, or `2c` with `community`. Use PUT on `/{id}/credential` for rotation or DELETE on `/{id}` to remove the enrollment and history. These paths are relative to the device collection. Cookie-authenticated mutations require the session CSRF header. The master key seals each credential against its tenant, device ID, address and port. Back up the key with the SQLite database.
+
+Tenant readers can list devices and GET `/{id}` for the latest successful inventory. GET `/{id}/interfaces/{index}/samples` returns newest-first history, with `limit` up to 500 and an exclusive `before_ms` cursor. All sample timestamps are Unix milliseconds. A failed poll updates the attempt status while retaining the last successful observation and its timestamp. A timeout can also result from access-view or authentication problems. It does not establish device downtime.
+
+Defaults are a 60-second interval, 2-second request timeout, zero retries and a bulk walk. Select `next` for devices requiring GETNEXT walks. Two independent workers run by default. Configure `NEXUSNOC_SNMP_WORKERS` between 1 and 32. Each poll has a 45-second deadline, a maximum of 256 interfaces, and no partial snapshots. Repeated failures increase the interval up to 15 minutes or the configured interval if longer. Enrollment is capped at 128 devices per tenant and 2,048 per instance. Interface history uses the raw retention window and a maximum of 32,768 rows per device. High-port-count devices can therefore have a shorter history.
+
+## Interpreting interface measurements
+
+The agent supplies sysName, sysDescr, sysObjectID, sysUpTime, ifIndex, ifName/ifDescr, admin/oper status, speed, input/output octets, errors and discards. The collector prefers high-capacity counters. Exact octet counts are decimal strings. Missing objects are null or omitted. Speed is in bits per second. Calculated traffic rates and utilization require two compatible observations, the actual elapsed time, a known speed and a stable discontinuity marker. A reboot, uptime rollover, interface index/name/description change, speed change or ambiguous counter wrap starts a new baseline. Silent counter resets without standards-compliant discontinuity indications cannot always be distinguished by an observer.
+
+The 256-interface bound applies to one device. A device over that limit reports `inventory_limit`. A missing sysName alone does not fail an otherwise usable response. The service records raw measurements and derived rates independently of the ICMP/TCP and MTR schedulers.
+
+## Reproduce the agent test
+
+Set `NEXUSNOC_TEST_SNMPD` to the absolute path to a Net-SNMP binary with SHA-256 support, then run `go test -race -v ./internal/snmp`. The test creates a private configuration directory and isolated agent bound to 127.0.0.1 on an ephemeral port. It checks both walk modes with v2c and v3. Apple Net-SNMP 5.6.2.1 only supports older authentication protocols. Use `NEXUSNOC_TEST_SNMP_VERSIONS=2c` to run its v2c subset.
+
+Vendor-specific hardware, environmental sensors, topology, alert rules and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
+
+Protocol references are [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863), [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418), [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826). The wire client is [GoSNMP](https://github.com/gosnmp/gosnmp) under its BSD license.

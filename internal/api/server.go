@@ -31,6 +31,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
+	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
 
@@ -41,6 +42,7 @@ type Server struct {
 	Box    *secret.Box
 	Policy *policy.Policy
 	Hub    *hub.Hub
+	SNMP   *snmp.Service
 	Sched  *monitor.Scheduler
 	MTR    *monitor.MTRRunner
 	Alerts *alert.Engine
@@ -73,6 +75,9 @@ const (
 // New builds a server.
 func New(s *Server) *Server {
 	s.started = time.Now()
+	if s.SNMP == nil && s.Store != nil {
+		s.SNMP = &snmp.Service{DB: s.Store.DB, Box: s.Box, Policy: s.policy, Workers: s.Cfg.SNMPWorkers, Retention: s.Cfg.RawRetention, Log: s.Log}
+	}
 	for _, p := range s.Cfg.TrustedProxies {
 		if pr, err := netip.ParsePrefix(p); err == nil {
 			s.trusted = append(s.trusted, pr)
@@ -521,6 +526,12 @@ func (s *Server) table() []route {
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
+		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
+		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
+		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},
+		{"DELETE", "/api/v1/snmp/devices/{id}", auth.PermSNMPManage, false, s.snmpDelete, "session"},
+		{"GET", "/api/v1/snmp/devices/{id}/interfaces/{index}/samples", auth.PermRead, false, s.snmpHistory, ""},
 		{"GET", "/api/v1/status/{key}", "", false, s.publicStatus, "public"},
 		{"GET", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publication, ""},
 		{"PUT", "/api/v1/monitors/{id}/publication", auth.PermStatusPublish, false, s.publishStatus, ""},

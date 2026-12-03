@@ -193,3 +193,5 @@ described in [SECURITY.md](SECURITY.md).
 
 Apache License 2.0, see [LICENSE](LICENSE). Third-party licences are listed in
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Read the [SNMP enrollment and measurement guide](docs/snmp.md) for the development branch.
