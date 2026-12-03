@@ -1,5 +1,9 @@
 # Security
 
+## Default encryption key
+
+The generated `secret.key` grants owner access on Unix. On Windows, the file has a protected ACL granting access to the running service account and LocalSystem. Opening an existing generated key restricts its permissions and preserves its bytes. For externally managed encryption keys use `NEXUSNOC_SECRET_KEY_FILE`. The first startup publishes the default key atomically on the data volume.
+
 ## 0.2 development controls
 
 Scrapes require the configured metrics bearer. Anonymous monitor status requires an opt-in, revocable opaque key. Only a tenant administrator or super administrator using a session can manage a publication. Store a shareable label and limit proxy access logs for the status route. The application masks link keys in its access log.

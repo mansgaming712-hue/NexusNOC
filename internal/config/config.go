@@ -161,7 +161,7 @@ func Load() (*Config, error) {
 }
 
 // EnsureSecret makes sure a secret key exists. If none was configured it
-// generates one into DataDir/secret.key (mode 0600) and reuses it on restart.
+// generates one into DataDir/secret.key with private access and reuses it on restart.
 func (c *Config) EnsureSecret() (generated bool, err error) {
 	if c.SecretKey != "" {
 		if len(c.SecretKey) < 32 {
@@ -173,20 +173,65 @@ func (c *Config) EnsureSecret() (generated bool, err error) {
 		return false, err
 	}
 	c.SecretKeyFile = filepath.Join(c.DataDir, "secret.key")
-	if b, err := os.ReadFile(c.SecretKeyFile); err == nil {
-		c.SecretKey = strings.TrimSpace(string(b))
-		if len(c.SecretKey) < 32 {
-			return false, errors.New(c.SecretKeyFile + " is too short")
-		}
+	key, err := readGeneratedKey(c.SecretKeyFile)
+	if err == nil {
+		c.SecretKey = key
 		return false, nil
 	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+
+	// Publish a complete key without replacing one installed by another starter.
+	dir, err := os.MkdirTemp(c.DataDir, ".key-init-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(dir)
+	staging := filepath.Join(dir, "key")
 	buf := make([]byte, 48)
 	if _, err := rand.Read(buf); err != nil {
 		return false, err
 	}
-	c.SecretKey = base64.RawURLEncoding.EncodeToString(buf)
-	if err := os.WriteFile(c.SecretKeyFile, []byte(c.SecretKey+"\n"), 0o600); err != nil {
+	key = base64.RawURLEncoding.EncodeToString(buf)
+	f, err := newPrivateKeyFile(staging)
+	if err != nil {
 		return false, err
 	}
+	_, err = f.WriteString(key + "\n")
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil || closeErr != nil {
+		return false, errors.Join(err, closeErr)
+	}
+	if err := publishNewKey(staging, c.SecretKeyFile); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return false, err
+		}
+		key, err := readGeneratedKey(c.SecretKeyFile)
+		if err != nil {
+			return false, err
+		}
+		c.SecretKey = key
+		return false, nil
+	}
+	c.SecretKey = key
 	return true, nil
+}
+
+func readGeneratedKey(path string) (string, error) {
+	if err := restrictKeyFile(path); err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	key := strings.TrimSpace(string(b))
+	if len(key) < 32 {
+		return "", errors.New(path + " is too short")
+	}
+	return key, nil
 }
