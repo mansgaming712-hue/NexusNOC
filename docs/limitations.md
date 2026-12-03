@@ -8,7 +8,7 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 
 | Area | Plan section | Notes |
 |---|---|---|
-| SNMP polling (interfaces, errors, CPU, memory) | §8 | Planned for 0.3 |
+| SNMP polling | §8 | Partial. The development branch collects interfaces and standard host resources. Hardware interoperability and vendor-specific MIBs remain open. [Configuration](snmp.md) |
 | Flow analytics (NetFlow, IPFIX, sFlow) | §9 | Planned |
 | BGP and routing intelligence | §10 | MTR route changes and ASN owner lookup exist; no BGP feeds |
 | Streaming telemetry (gNMI) | §11 | Exploring |

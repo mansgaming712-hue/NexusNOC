@@ -56,10 +56,11 @@ type Server struct {
 	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
 	RawSocket bool
 
-	started time.Time
-	trusted []netip.Prefix
-	loginIP *limiter
-	apiRate *limiter
+	started  time.Time
+	trusted  []netip.Prefix
+	loginIP  *limiter
+	apiRate  *limiter
+	snmpRate *limiter
 }
 
 // Session lifetimes.
@@ -86,6 +87,7 @@ func New(s *Server) *Server {
 		}
 	}
 	s.loginIP = newLimiter(10, 5*time.Minute)
+	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
 	return s
 }

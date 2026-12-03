@@ -57,7 +57,9 @@ func TestNetSNMP(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+		exited := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(exited) }()
+		defer func() { _ = cmd.Process.Kill(); <-exited }()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		c := Config{Name: "loopback", Address: "127.0.0.1", Port: uint16(port), Timeout: 1}
@@ -65,8 +67,12 @@ func TestNetSNMP(t *testing.T) {
 			c.WalkMode = mode
 			var snap Snapshot
 			var err error
-			for i := 0; i < 5; i++ {
-				time.Sleep(120 * time.Millisecond)
+			for ctx.Err() == nil {
+				select {
+				case <-exited:
+					t.Fatal("isolated snmpd exited before a successful poll")
+				case <-time.After(150 * time.Millisecond):
+				}
 				snap, err = Poll(ctx, c, cred, func() bool { return true })
 				if err == nil {
 					break
@@ -84,6 +90,10 @@ func TestNetSNMP(t *testing.T) {
 			if count == 0 {
 				t.Fatal("agent returned no interface octets")
 			}
+			if snap.Health == nil || (snap.Health.CPU == nil && len(snap.Health.RAM) == 0) {
+				t.Fatal("missing host-resource observations on Net-SNMP")
+			}
+			t.Logf("HOST-RESOURCES-MIB: %d processors, %d RAM pools", snap.Health.Processors, len(snap.Health.RAM))
 			t.Logf("v%s %s read %d interfaces, %d with octet counters", version, mode, len(snap.Interfaces), count)
 		}
 	}

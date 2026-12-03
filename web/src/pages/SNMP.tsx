@@ -14,10 +14,16 @@ interface Sample {
   in_octets: {value: string; width: number} | null; out_octets: {value: string; width: number} | null;
   in_errors: number | null; out_errors: number | null; in_discards: number | null; out_discards: number | null;
 }
+interface DeviceHealth {
+  observed_ms: number; cpu_pct: number | null; processor_count: number;
+  ram_pools: {index:number;name:string;used_bytes:string;total_bytes:string}[] | null;
+  chassis: {index:number;manufacturer:string;model:string}[] | null;
+  sensors: {index:number;name:string;status:number;value:number|null;unit?:string}[] | null;
+}
 interface Device {
   id: number; name: string; address: string; port: number; version: string; state: string;
   attempted_ms: number; measured_ms: number; interval_seconds: number;
-  snapshot?: {system_name?: string; system_description?: string; system_object_id?: string; uptime_ticks: number | null; interfaces: Sample[]};
+  snapshot?: {system_name?: string; system_description?: string; system_object_id?: string; uptime_ticks: number | null; interfaces: Sample[]; health?: DeviceHealth};
 }
 const stamp = (t: number) => t ? new Date(t).toLocaleString() : "No observation";
 const protocol = (v: string) => v === "3" ? "v3 authPriv" : "v2c";
@@ -93,6 +99,15 @@ export function SNMPDevices() {
 
 const oper = ["—","Up","Down","Testing","Unknown","Dormant","Not present","Lower layer down"];
 const adminStates = ["—","Up","Down","Testing"];
+function HealthCard({health}: {health?:DeviceHealth}) {
+  if (!health) return <Card title="Device health"><Empty title="No host or sensor observations">These values depend on the device MIB view.</Empty></Card>;
+  return <Card title="Device health">
+    {health.cpu_pct !== null && <p>CPU · {health.cpu_pct.toFixed(1)}% across {health.processor_count} processors · one-minute agent average</p>}
+    {health.ram_pools?.map(r=><p key={r.index}>{r.name || "RAM pool "+r.index} · {(Number(r.used_bytes)/Number(r.total_bytes)*100).toFixed(1)}% used · {(Number(r.used_bytes)/1048576).toLocaleString(undefined,{maximumFractionDigits:1})} of {(Number(r.total_bytes)/1048576).toLocaleString(undefined,{maximumFractionDigits:1})} MiB</p>)}
+    {health.chassis?.map(c=><p key={c.index}>Chassis {c.index} · {[c.manufacturer,c.model].filter(Boolean).join(" ")}</p>)}
+    {!!health.sensors?.length && <Table label="Hardware sensors"><thead><tr><th>Sensor</th><th>Reading</th><th>Status</th></tr></thead><tbody>{health.sensors.map(s=><tr key={s.index}><td>{s.name || "Sensor "+s.index}</td><td>{s.value===null ? "—" : s.value.toLocaleString()+" "+(s.unit ?? "")}</td><td>{["","OK","Unavailable","Nonoperational"][s.status]}</td></tr>)}</tbody></Table>}
+  </Card>;
+}
 export function SNMPDevice({id}: {id:number}) {
   const q = useGet<Device>(devices + "/" + id, 5000);
   const admin = useSession().can("snmp:manage");
@@ -108,6 +123,7 @@ export function SNMPDevice({id}: {id:number}) {
       <p>Last attempt {stamp(d.attempted_ms)} · Last successful observation {stamp(d.measured_ms)}</p>
       {d.snapshot && <p>{[d.snapshot.system_name,d.snapshot.system_description,d.snapshot.system_object_id].filter(Boolean).join(" · ")}</p>}
     </Card>
+    {d.snapshot && <HealthCard health={d.snapshot.health} />}
     <Card title="Interfaces" right={<input aria-label="Filter interfaces" type="search" placeholder="Filter interfaces" value={filter} onChange={e=>setFilter(e.target.value)} />}>
       {d.snapshot?.interfaces.length ? <Table label="Interface observations"><thead><tr><th>Interface</th><th>Admin / oper</th><th>Speed</th><th>Inbound</th><th>Outbound</th></tr></thead><tbody>
         {d.snapshot.interfaces.filter(r=>ifLabel(r).toLowerCase().includes(filter.toLowerCase())).map(r=><tr key={r.index}><td><a href={"#/snmp/"+id+"/interfaces/"+r.index}>{ifLabel(r)}</a></td><td>{adminStates[r.admin_status ?? 0] ?? "—"} / {oper[r.oper_status ?? 0] ?? "—"}</td><td>{rate(r.speed_bps === null ? null : Number(r.speed_bps))}</td><td>{rate(r.in_bps)}</td><td>{rate(r.out_bps)}</td></tr>)}

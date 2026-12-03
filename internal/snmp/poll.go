@@ -165,14 +165,19 @@ func Poll(ctx context.Context, c Config, cred Credential, allowed func() bool) (
 		}
 		snap.Interfaces = append(snap.Interfaces, row)
 	}
+	snap.Health = readHealth(client, c.WalkMode)
 	return snap, nil
 }
 
-// Walk only ifIndex. Reject partial error responses and non-increasing indices.
-func interfaceIndices(client *g.GoSNMP, mode string) ([]int, error) {
-	const root = ifEntry + "1"
+type cell struct {
+	index int
+	pdu   g.SnmpPDU
+}
+
+// walkColumn accepts only a fixed MIB column with one positive integer index.
+func walkColumn(client *g.GoSNMP, mode, root string, limit int) ([]cell, error) {
 	cursor := root
-	indices := []int{}
+	rows := []cell{}
 	for {
 		var pkt *g.SnmpPacket
 		var err error
@@ -187,20 +192,34 @@ func interfaceIndices(client *g.GoSNMP, mode string) ([]int, error) {
 		for _, p := range pkt.Variables {
 			suffix, inside := strings.CutPrefix(p.Name, root+".")
 			if p.Type == g.EndOfMibView || p.Type == g.NoSuchObject || p.Type == g.NoSuchInstance || !inside {
-				return indices, nil
+				return rows, nil
 			}
 			idx, err := strconv.ParseInt(suffix, 10, 32)
-			value := num(p, g.Integer)
-			if err != nil || idx <= 0 || value == nil || uint32(idx) != *value || (len(indices) > 0 && int(idx) <= indices[len(indices)-1]) {
+			if err != nil || idx <= 0 || (len(rows) > 0 && int(idx) <= rows[len(rows)-1].index) {
 				return nil, ErrPoll
 			}
-			if len(indices) >= MaxInterfaces {
+			if len(rows) >= limit {
 				return nil, ErrLimit
 			}
-			indices = append(indices, int(idx))
+			rows = append(rows, cell{int(idx), p})
 			cursor = p.Name
 		}
 	}
+}
+func interfaceIndices(client *g.GoSNMP, mode string) ([]int, error) {
+	rows, err := walkColumn(client, mode, ifEntry+"1", MaxInterfaces)
+	if err != nil {
+		return nil, err
+	}
+	indices := make([]int, 0, len(rows))
+	for _, row := range rows {
+		val := num(row.pdu, g.Integer)
+		if val == nil || int(*val) != row.index {
+			return nil, ErrPoll
+		}
+		indices = append(indices, row.index)
+	}
+	return indices, nil
 }
 
 func readInterface(client *g.GoSNMP, idx int) (Interface, error) {

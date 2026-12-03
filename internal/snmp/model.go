@@ -102,6 +102,7 @@ type Interface struct {
 }
 
 type Snapshot struct {
+	Health      *Health     `json:"health,omitempty"`
 	Name        string      `json:"system_name,omitempty"`
 	Description string      `json:"system_description,omitempty"`
 	ObjectID    string      `json:"system_object_id,omitempty"`

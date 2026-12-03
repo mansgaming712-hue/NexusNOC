@@ -1,13 +1,42 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
+	"strings"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 )
 
+// A decoder error can contain an untrusted field name. Keep credential errors generic.
+func readSNMPSecret(w http.ResponseWriter, r *http.Request, v any) bool {
+	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "application/json") {
+		fail(w, 415, "unsupported_media_type", "Content-Type must be application/json")
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		bad(w, "invalid SNMP credential request")
+		return false
+	}
+	if err := dec.Decode(new(any)); err != io.EOF {
+		bad(w, "invalid SNMP credential request")
+		return false
+	}
+	return true
+}
+func (s *Server) snmpMutation(w http.ResponseWriter, r *http.Request) bool {
+	if s.snmpRate.allow(idStr(getP(r).TenantID)) {
+		return true
+	}
+	w.Header().Set("Retry-After", "60")
+	fail(w, 429, "rate_limited", "SNMP enrollment changes are rate limited")
+	return false
+}
 func (s *Server) snmpError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, snmp.ErrDenied):
@@ -31,7 +60,7 @@ func (s *Server) snmpEnroll(w http.ResponseWriter, r *http.Request) {
 		snmp.Config
 		Credential snmp.Credential `json:"credential"`
 	}
-	if !decode(w, r, &in) {
+	if !s.snmpMutation(w, r) || !readSNMPSecret(w, r, &in) {
 		return
 	}
 	if err := in.Config.Validate(); err != nil {
@@ -70,7 +99,7 @@ func (s *Server) snmpRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var c snmp.Credential
-	if !decode(w, r, &c) {
+	if !s.snmpMutation(w, r) || !readSNMPSecret(w, r, &c) {
 		return
 	}
 	if err := c.Validate(); err != nil {
@@ -88,6 +117,9 @@ func (s *Server) snmpDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		notFound(w)
+		return
+	}
+	if !s.snmpMutation(w, r) {
 		return
 	}
 	if err := s.SNMP.Delete(r.Context(), getP(r).TenantID, id); err != nil {

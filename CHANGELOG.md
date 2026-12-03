@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased · SNMP development branch
+
+- Enroll a single authorized SNMPv2c or SNMPv3 authPriv device and rotate its encrypted credential from the device inventory.
+- Inspect timestamped interface counters, bandwidth and utilization. Discontinuities and ambiguous wraps leave rates unavailable.
+- Inspect standard host resources and physical entity sensors exposed by enrolled devices.
+
+
 ## Unreleased · 0.2.0-dev
 
 - Publish and revoke a per-monitor status link from an administrator session. The guest view shows an explicit label, current observation state and observation time.

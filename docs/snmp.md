@@ -22,6 +22,12 @@ The 256-interface bound applies to one device. A device over that limit reports 
 
 Set `NEXUSNOC_TEST_SNMPD` to the absolute path to a Net-SNMP binary with SHA-256 support, then run `go test -race -v ./internal/snmp`. The test creates a private configuration directory and isolated agent bound to 127.0.0.1 on an ephemeral port. It checks both walk modes with v2c and v3. Apple Net-SNMP 5.6.2.1 only supports older authentication protocols. Use `NEXUSNOC_TEST_SNMP_VERSIONS=2c` to run its v2c subset.
 
-Vendor-specific hardware, environmental sensors, topology, alert rules and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
+## Host resources and physical entities
+
+When the agent exposes HOST-RESOURCES-MIB, the device page shows the arithmetic mean of processor one-minute loads. It lists each hrStorageRam pool with its reported allocation-unit size, total and used bytes. Pools can overlap and are displayed separately. ENTITY-MIB adds manufacturer and model where the chassis reports them. ENTITY-SENSOR-MIB supplies sensor type, operating state, scaling and precision. Invalid or overflow readings remain unavailable. Returned values are bounded to 256 processors, 128 storage rows, 256 physical entities and 64 sensors per poll. These optional tables may be absent even when interface polling succeeds.
+
+References are [RFC 2790](https://www.rfc-editor.org/rfc/rfc2790), [RFC 6933](https://www.rfc-editor.org/rfc/rfc6933) and [RFC 3433](https://www.rfc-editor.org/rfc/rfc3433).
+
+Vendor-specific hardware, physical sensor interoperability, topology, alert rules and aggregated interface history require separate validation. Standard interface support does not certify any vendor model.
 
 Protocol references are [RFC 2863](https://www.rfc-editor.org/rfc/rfc2863), [RFC 3418](https://www.rfc-editor.org/rfc/rfc3418), [RFC 7860](https://www.rfc-editor.org/rfc/rfc7860) and [RFC 3826](https://www.rfc-editor.org/rfc/rfc3826). The wire client is [GoSNMP](https://github.com/gosnmp/gosnmp) under its BSD license.
