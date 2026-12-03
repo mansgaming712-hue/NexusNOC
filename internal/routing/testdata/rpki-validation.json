@@ -1,0 +1,21 @@
+{
+  "status": "ok",
+  "status_code": 200,
+  "data_call_name": "rpki-validation",
+  "version": "0.3",
+  "time": "2026-12-03T14:28:45.704013",
+  "data": {
+    "resource": "3333",
+    "prefix": "193.0.0.0/21",
+    "validating_roas": [
+      {
+        "origin": "3333",
+        "prefix": "193.0.0.0/21",
+        "validity": "valid",
+        "max_length": 21
+      }
+    ],
+    "status": "valid",
+    "validator": "routinator"
+  }
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
@@ -37,18 +38,20 @@ import (
 
 // Server wires the API to the rest of the system.
 type Server struct {
-	Cfg    *config.Config
-	Store  *store.Store
-	Box    *secret.Box
-	Policy *policy.Policy
-	Hub    *hub.Hub
-	SNMP   *snmp.Service
-	Sched  *monitor.Scheduler
-	MTR    *monitor.MTRRunner
-	Alerts *alert.Engine
-	Queue  *alert.Queue
-	Log    *slog.Logger
-	Static fs.FS // built web UI; nil serves a placeholder
+	Routing     *routing.Service
+	routingRate *limiter
+	Cfg         *config.Config
+	Store       *store.Store
+	Box         *secret.Box
+	Policy      *policy.Policy
+	Hub         *hub.Hub
+	SNMP        *snmp.Service
+	Sched       *monitor.Scheduler
+	MTR         *monitor.MTRRunner
+	Alerts      *alert.Engine
+	Queue       *alert.Queue
+	Log         *slog.Logger
+	Static      fs.FS // built web UI; nil serves a placeholder
 	// PolicyFor picks the destination policy per tenant (nil = Policy).
 	PolicyFor func(tenantID int64) *policy.Policy
 	// Scopes holds per-tenant target scopes; nil disables the scope endpoint.
@@ -76,6 +79,10 @@ const (
 // New builds a server.
 func New(s *Server) *Server {
 	s.started = time.Now()
+	if s.Routing == nil {
+		s.Routing = routing.New(routing.NewRIPE())
+	}
+	s.routingRate = newLimiter(30, time.Minute)
 	if s.SNMP == nil && s.Store != nil {
 		s.SNMP = &snmp.Service{DB: s.Store.DB, Box: s.Box, Policy: s.policy, Workers: s.Cfg.SNMPWorkers, Retention: s.Cfg.RawRetention, AggRetention: s.Cfg.AggRetention, Log: s.Log}
 	}
@@ -528,6 +535,7 @@ func (s *Server) table() []route {
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},

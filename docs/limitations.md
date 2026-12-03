@@ -10,7 +10,7 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 |---|---|---|
 | SNMP polling | §8 | Partial. The development branch collects interfaces and standard host resources. Hardware interoperability and vendor-specific MIBs remain open. [Configuration](snmp.md) |
 | Flow analytics (NetFlow, IPFIX, sFlow) | §9 | Planned |
-| BGP and routing intelligence | §10 | MTR route changes and ASN owner lookup exist; no BGP feeds |
+| BGP and routing intelligence | §10 | On-demand RIPEstat queries on the passive-routing branch. Continuous ingestion, anomaly alerting and multi-provider failover remain open. |
 | Streaming telemetry (gNMI) | §11 | Exploring |
 | Server and infrastructure agents | §13 | Not planned for 0.x yet |
 | Network discovery and asset inventory | §14 | Planned |

@@ -1,6 +1,6 @@
 # Passive routing data providers
 
-Provider evaluation on 2026-12-02 for Phase C. NexusNOC 0.2 development has no routing ingestion, routing lookup, route anomaly detector or RPKI UI. MTR observations continue to describe the local probe path. Public routing observations require their own source, collector or validator, event time, retrieval time and coverage.
+The passive-routing development branch supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
 
 | Provider | Data and coverage | Operational constraints |
 | --- | --- | --- |
@@ -13,3 +13,13 @@ Provider evaluation on 2026-12-02 for Phase C. NexusNOC 0.2 development has no r
 Two read-only HTTPS requests ran on 2026-12-02 at 16:02 UTC. The documented AS3333 / 193.0.0.0/21 RIPEstat example returned HTTP 200 with envelope status `ok`, endpoint version 0.3 and validator information. RouteViews `/collector/` returned HTTP 200 and paginated metadata. These checks establish availability at the recorded instant. Event-stream continuity, archive gaps, external service uptime and commercial redistribution remain unverified. [RIPEstat example](https://stat.ripe.net/data/rpki-validation/data.json?resource=3333&prefix=193.0.0.0%2F21) · [RouteViews collectors](https://api.routeviews.org/collector/)
 
 Phase C should keep provider failures and stale records visible, retain source attribution through alerting, and use collector-specific observations in visibility denominators. A withdrawal at one peer cannot establish a global incident. BMP remains a future option for explicitly authorized infrastructure.
+
+## Interactive lookups on the passive-routing branch
+
+Open **BGP intelligence** to query a prefix snapshot, ASN prefix periods, one hour of collector updates, or RPKI status. The authenticated endpoint is `GET /api/v1/routing/{kind}` with `prefix`, `asn`, `events` or `rpki` as the kind. Supply `resource`, plus `prefix` for RPKI. RIB and event requests can specify a numeric RIS collector (default RRC00). Optional historical `at` timestamps are UTC ISO 8601. ASN observations cover the preceding 24 hours. RPKI uses the provider's current service and exposes the response time. The validator's last repository synchronization time is unavailable.
+
+Queries contact the fixed RIPEstat HTTPS endpoint and display the returned scope, peer, AS path, and timestamp. A withdrawal carries no asserted origin. A provider error produces an unavailable response, or a visibly stale previously cached observation. The cache holds up to 128 queries. Limits are 30 lookups per tenant per minute, one upstream request per second, two simultaneous upstream requests, and 900 upstream requests per UTC day per running instance. These are on-demand lookups. Scheduled ingestion, route change alerting and correlation with ISP incidents remain open.
+
+Run `go test -race ./internal/routing` for the recorded data and error cases. Set `NEXUSNOC_TEST_RIPE=1` to include the read-only live provider test.
+
+Snapshot summaries count distinct peers that reported each prefix and list observed origins. Event comparisons use successive announcements for the same collector, peer and prefix. A withdrawal clears the previous path. Simultaneous timestamps are excluded from comparisons. These changes describe the collector view and do not establish an attack or a global outage. Cached responses share a 16 MiB serialized-size budget.
