@@ -43,7 +43,16 @@ func (s *Server) inventory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, items)
 }
 
+type mappedCDP struct {
+	snmp.CDPNeighbor
+	Interface string   `json:"interface,omitempty"`
+	Oper      *uint32  `json:"oper_status,omitempty"`
+	In        *float64 `json:"in_pct"`
+	Out       *float64 `json:"out_pct"`
+}
 type observedDevice struct {
+	CDP       []mappedCDP     `json:"cdp_neighbors"`
+	Incidents int             `json:"active_incidents"`
 	ID        int64           `json:"id"`
 	Name      string          `json:"name"`
 	Address   string          `json:"address"`
@@ -53,7 +62,14 @@ type observedDevice struct {
 }
 
 func (s *Server) topology(w http.ResponseWriter, r *http.Request) {
-	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT id,name,address,state,measured_ms,json_extract(snapshot,'$.lldp_neighbors') FROM snmp_devices WHERE tenant_id=? ORDER BY id LIMIT ? OFFSET ?`, getP(r).TenantID, queryInt(r, "limit", 20, 1, 32), queryInt(r, "offset", 0, 0, 2048))
+	search := r.URL.Query().Get("q")
+	if len(search) > 128 {
+		bad(w, "device filter exceeds 128 bytes")
+		return
+	}
+	rows, err := s.Store.DB.QueryContext(r.Context(), `SELECT d.id,d.name,d.address,d.state,d.measured_ms,d.snapshot,
+ (SELECT count(*) FROM incidents i WHERE i.tenant_id=d.tenant_id AND i.snmp_device_id=d.id AND i.status!='resolved')
+ FROM snmp_devices d WHERE d.tenant_id=? AND (instr(lower(d.name),lower(?))>0 OR instr(d.address,?)>0) ORDER BY d.id LIMIT ? OFFSET ?`, getP(r).TenantID, search, search, queryInt(r, "limit", 20, 1, 32), queryInt(r, "offset", 0, 0, 2048))
 	if err != nil {
 		storeErr(w, s, err)
 		return
@@ -63,14 +79,24 @@ func (s *Server) topology(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var d observedDevice
 		var raw sql.NullString
-		if err := rows.Scan(&d.ID, &d.Name, &d.Address, &d.State, &d.Observed, &raw); err != nil {
+		if err := rows.Scan(&d.ID, &d.Name, &d.Address, &d.State, &d.Observed, &raw, &d.Incidents); err != nil {
 			storeErr(w, s, err)
 			return
 		}
 		if raw.Valid {
-			if err := json.Unmarshal([]byte(raw.String), &d.Neighbors); err != nil {
+			var snap snmp.Snapshot
+			if err := json.Unmarshal([]byte(raw.String), &snap); err != nil {
 				storeErr(w, s, err)
 				return
+			}
+			d.Neighbors = snap.Neighbors
+			ports := make(map[int]snmp.Interface, len(snap.Interfaces))
+			for _, p := range snap.Interfaces {
+				ports[p.Index] = p
+			}
+			for _, n := range snap.CDP {
+				port := ports[n.IfIndex]
+				d.CDP = append(d.CDP, mappedCDP{n, port.Name, port.Oper, port.InUtil, port.OutUtil})
 			}
 		}
 		devices = append(devices, d)

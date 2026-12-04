@@ -24,6 +24,7 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     [
       "agentaddress udp:127.0.0.1:" + port,
       "sysName NexusNOC-loopback",
+      "pass_persist .1.3.6.1.4.1.9.9.23 /usr/bin/python3 "+resolve("../internal/snmp/testdata/lldp_agent.py")+" cdp",
       "pass_persist .1.0.8802.1.1.2 /usr/bin/python3 " + resolve("../internal/snmp/testdata/lldp_agent.py"),
       "sysDescr Net-SNMP loopback integration agent",
       "rocommunity " + community + " 127.0.0.1",
@@ -75,6 +76,10 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     await page.goto("/#/topology");
     await page.locator("summary").filter({hasText:"Loopback agent"}).click();
     await expect(page.getByText("Fixture neighbor",{exact:true})).toBeVisible();
+    await expect(page.getByText("Fixture CDP peer",{exact:true})).toBeVisible();
+    await page.getByLabel(/Authorized CIDR/).fill("127.0.0.1/32");
+    await page.getByRole("button",{name:"Find observed addresses"}).click();
+    await expect(page.getByRole("table",{name:"Discovered addresses"}).getByRole("cell",{name:"127.0.0.1",exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath("lldp-topology.png")});
     await page.getByRole("link",{name:"Open device interfaces"}).click();
     await page.getByRole("button", { name: "Remove device", exact: true }).click();

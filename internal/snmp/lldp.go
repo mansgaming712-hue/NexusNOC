@@ -45,9 +45,7 @@ func identifier(p g.SnmpPDU) string {
 	return hex.EncodeToString(b)
 }
 
-func readNeighbors(client *g.GoSNMP, mode string) []Neighbor {
-	const root = remoteEntry + "5"
-	var out []Neighbor
+func neighborKeys(client *g.GoSNMP, mode, root string, validIndex func(string) bool) []string {
 	walk := client.BulkWalk
 	if mode == "next" {
 		walk = client.Walk
@@ -57,7 +55,7 @@ func readNeighbors(client *g.GoSNMP, mode string) []Neighbor {
 	var keys []string
 	err := walk(root, func(p g.SnmpPDU) error {
 		idx, ok := strings.CutPrefix(p.Name, root+".")
-		if _, valid := remotePort(idx); !ok || !valid || identifier(p) == "" {
+		if !ok || !validIndex(idx) || identifier(p) == "" {
 			return ErrPoll
 		}
 		if len(keys) >= 64 {
@@ -69,6 +67,13 @@ func readNeighbors(client *g.GoSNMP, mode string) []Neighbor {
 	if err != nil {
 		return nil
 	}
+	return keys
+}
+
+func readNeighbors(client *g.GoSNMP, mode string) []Neighbor {
+	const root = remoteEntry + "5"
+	var out []Neighbor
+	keys := neighborKeys(client, mode, root, func(idx string) bool { _, ok := remotePort(idx); return ok })
 	for _, idx := range keys {
 		oid := func(col string) string { return remoteEntry + col + "." + idx }
 		cols := []string{oid("4"), oid("5"), oid("6"), oid("7"), oid("9")}

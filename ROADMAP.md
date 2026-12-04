@@ -4,6 +4,8 @@ This is a plan, not a promise. Order can change with feedback from people runnin
 the product plan in [docs/DIRECTIVE.md](docs/DIRECTIVE.md); its status lives in
 [IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md).
 
+The current review branch includes scheduled routing validation, read-only neighbor collection, scoped address discovery, joint ISP evidence and strict hybrid HTTPS. The remaining hardware and release gates are listed in the [network intelligence verification matrix](IMPLEMENTATION_MATRIX.md).
+
 ## How the order was chosen
 
 Three questions, in this order:

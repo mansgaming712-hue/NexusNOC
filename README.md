@@ -26,6 +26,8 @@ Explore configured targets and the LLDP neighbors reported by enrolled devices. 
 
 Compare local measurements with public collector observations in a printable [ISP evidence timeline](docs/isp-evidence.md).
 
+[Release candidate notes and upgrade procedure](docs/network-intelligence-candidate.md)
+
 ## The running application
 
 ![NexusNOC wallboard showing local demo measurements](.github/assets/screenshots/wallboard.gif)

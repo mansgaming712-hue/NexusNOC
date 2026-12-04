@@ -1,5 +1,13 @@
 # Benchmark report
 
+## Hybrid HTTPS mixed workload
+
+On 2026-12-04, an eight-logical-CPU arm64 Mac ran the native strict hybrid TLS profile for 300 seconds at revision `59a4d16`. OpenSSL negotiated X25519MLKEM768 and a classical-only control handshake failed. Five API readers completed 3,860 requests with zero read errors. API latency was 9.116 ms at p50 and 22.202 ms at p95. Sampled server CPU averaged 6.1% and peak RSS was 220,992 KiB. One local agent returned 400 interface samples over 20 polls. Of 768 probes, 45 failed. Maximum scheduler delay was 108.891 ms, with zero missed ticks and zero dropped or failed database writes.
+
+The workload used a loopback demo, one SNMPv2c agent, a cached archived RIB with 46 observations, and local HTTPS API readers. The MTR target reported an error on this Mac. It therefore provides no successful MTR throughput figure. Builds also ran on the host. These figures characterize this run, not an installation size limit. The Linux CI workload in `scripts/mixed-observability.py` exercises a live hourly watch and requires observed MTR replies from loopback using CAP_NET_RAW.
+
+
+
 ## Core development measurements on 2026-12-02
 
 Apple M2, 8 CPU cores, 16 GiB RAM, macOS 27.2.1 arm64, Go 1.27.4. The process served the built-in loopback lab and 160 additional TCP checks scheduled every two seconds for three minutes. Probe counts include the lab and measurement startup. Each minute includes 20 authenticated HTTP overview requests. Reported CPU values are cumulative process CPU seconds.

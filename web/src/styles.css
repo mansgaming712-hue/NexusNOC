@@ -1502,4 +1502,15 @@ svg.chart {
 
 .topology-device { padding: 0.75rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .topology-device summary { cursor: pointer; }
-.topology-device ul { border-inline-start: 2px solid currentColor; padding-inline-start: 1.5rem; }
+.neighbor-viewport { overflow: auto; max-height: 26rem; cursor: grab; margin: 0.75rem 0; }
+.neighbor-viewport:active { cursor: grabbing; }
+.neighbor-map { display: flex; align-items: center; min-width: 28rem; padding: 0.5rem; width: max-content; }
+.neighbor-root, .neighbor-map li { border: 1px solid var(--line); padding: 0.65rem 0.9rem; border-radius: 4px; }
+.neighbor-root { max-width: 12rem; }
+.neighbor-map ul { list-style: none; border-left: 2px solid currentColor; padding-left: 1rem; margin: 0 0 0 1rem; }
+.neighbor-map li { position: relative; margin: 0.4rem 0; max-width: 22rem; }
+.neighbor-map li::before, .neighbor-root::after { content: ""; position: absolute; border-top: 2px solid currentColor; width: 1rem; top: 50%; }
+.neighbor-map li::before { left: -1rem; }
+.neighbor-root { position: relative; }
+.neighbor-root::after { right: -1.05rem; }
+.neighbor-map li strong { display: block; }

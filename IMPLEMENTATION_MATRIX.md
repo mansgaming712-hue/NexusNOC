@@ -18,7 +18,7 @@ requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
 | Capability | Verified scope | Remaining validation |
 |---|---|---|
 | Hybrid HTTPS | Authenticated API request with TLS 1.3 and X25519MLKEM768 across restart. The restricted Kubernetes profile also exercises authenticated-certificate probes. | Operator certificate and client compatibility at the production endpoint. |
-| Tenant inventory and topology | Paginated configured targets and LLDP rows. An isolated Net-SNMP agent supplied a controlled neighbor over GETNEXT and GETBULK. Chromium exercised the device view on desktop and mobile. | Physical multi-vendor topology, CDP, interface-to-link joins and incident overlays. |
+| Tenant inventory and topology | Paginated configured targets and LLDP rows. An isolated Net-SNMP agent supplied a controlled neighbor over GETNEXT and GETBULK. Chromium exercised the device view on desktop and mobile. | Hardware verification of physical topology and LLDP port mapping across vendor models. CDP rows join local interfaces by ifIndex, with observed utilization and device incident counts. |
 | ISP evidence | Time-ordered monitor, incident, MTR, SNMP and public routing evidence with explicit source selection and collection limits. | Production incident review, extended mixed workload and multi-collector correlation. |
 
 ## Current development branch
@@ -46,8 +46,8 @@ Vendor-specific SNMP MIBs, continuous BGP ingestion, authorized discovery, topol
 | 11 | Streaming telemetry | Planned | ROADMAP, exploring |
 | 12 | Service and application monitoring | In progress | HTTP status/keyword, TLS expiry, DNS answers, NTP offset done; no multi-step transactions or protocol-specific checks |
 | 13 | Server and infrastructure monitoring | Planned | – |
-| 14 | Network discovery and asset inventory | Partial | Tenant inventory of configured monitors, MTR paths and enrolled SNMP devices |
-| 15 | Interactive topology | Partial | Expandable LLDP neighbor links with observation time and poll state; see [topology](docs/topology.md) |
+| 14 | Network discovery and asset inventory | Partial | Tenant inventory and CIDR reconciliation of successful configured ICMP monitors, SNMP management addresses and IP-MIB interface observations; timestamps and duplicate address evidence retained |
+| 15 | Interactive topology | Partial | Searchable, pannable LLDP/CDP map, source timestamps, same-poll CDP interface telemetry and device incident counts; see [topology](docs/topology.md) |
 | 16 | Distributed monitoring (agents) | Planned | Design in docs/agent-deployment.md |
 | 17 | High availability and disaster recovery | In progress | HA Planned (single node). Backup/restore Validated by drill (`scripts/dr-drill.sh`, TEST_REPORT.md) |
 | 18 | NOC command centre | In progress | Overview, live SSE updates, incident board and full-screen wallboard implemented; no custom dashboards. Exercised in Chromium at desktop and mobile widths |

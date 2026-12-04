@@ -38,21 +38,22 @@ import (
 
 // Server wires the API to the rest of the system.
 type Server struct {
-	Watches     *routing.Watches
-	Routing     *routing.Service
-	routingRate *limiter
-	Cfg         *config.Config
-	Store       *store.Store
-	Box         *secret.Box
-	Policy      *policy.Policy
-	Hub         *hub.Hub
-	SNMP        *snmp.Service
-	Sched       *monitor.Scheduler
-	MTR         *monitor.MTRRunner
-	Alerts      *alert.Engine
-	Queue       *alert.Queue
-	Log         *slog.Logger
-	Static      fs.FS // built web UI; nil serves a placeholder
+	Watches       *routing.Watches
+	Routing       *routing.Service
+	routingRate   *limiter
+	discoveryRate *limiter
+	Cfg           *config.Config
+	Store         *store.Store
+	Box           *secret.Box
+	Policy        *policy.Policy
+	Hub           *hub.Hub
+	SNMP          *snmp.Service
+	Sched         *monitor.Scheduler
+	MTR           *monitor.MTRRunner
+	Alerts        *alert.Engine
+	Queue         *alert.Queue
+	Log           *slog.Logger
+	Static        fs.FS // built web UI; nil serves a placeholder
 	// PolicyFor picks the destination policy per tenant (nil = Policy).
 	PolicyFor func(tenantID int64) *policy.Policy
 	// Scopes holds per-tenant target scopes; nil disables the scope endpoint.
@@ -90,6 +91,7 @@ func New(s *Server) *Server {
 			s.Watches.Forget = s.Alerts.ForgetWatch
 		}
 	}
+	s.discoveryRate = newLimiter(12, time.Minute)
 	s.routingRate = newLimiter(30, time.Minute)
 	if s.SNMP == nil && s.Store != nil {
 		s.SNMP = &snmp.Service{DB: s.Store.DB, Box: s.Box, Policy: s.policy, Workers: s.Cfg.SNMPWorkers, Retention: s.Cfg.RawRetention, AggRetention: s.Cfg.AggRetention, Log: s.Log}
@@ -543,6 +545,7 @@ func (s *Server) table() []route {
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"POST", "/api/v1/inventory/discovery", auth.PermMonitorsWrite, false, s.discover, "session"},
 		{"GET", "/api/v1/inventory", auth.PermRead, false, s.inventory, ""},
 		{"GET", "/api/v1/topology", auth.PermRead, false, s.topology, ""},
 		{"GET", "/api/v1/routing/watches", auth.PermRead, false, s.listWatches, ""},

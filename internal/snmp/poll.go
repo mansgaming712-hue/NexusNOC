@@ -168,6 +168,8 @@ func Poll(ctx context.Context, c Config, cred Credential, allowed func() bool) (
 	}
 	snap.Health = readHealth(client, c.WalkMode)
 	snap.Neighbors = readNeighbors(client, c.WalkMode)
+	snap.CDP = readCDP(client, c.WalkMode)
+	readAddresses(client, c.WalkMode, snap.Interfaces)
 	return snap, nil
 }
 

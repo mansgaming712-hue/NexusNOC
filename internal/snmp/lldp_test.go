@@ -20,3 +20,17 @@ func TestRemoteLLDPKeys(t *testing.T) {
 		t.Fatal(id)
 	}
 }
+
+func TestIPMIBIndex(t *testing.T) {
+	for idx, want := range map[string]string{"1.4.192.0.2.1": "192.0.2.1", "2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.1": "2001:db8::1"} {
+		got, ok := indexedIP(idx)
+		if !ok || got.String() != want {
+			t.Fatal(got, idx)
+		}
+	}
+	for _, idx := range []string{"1.4.10.0.0", "1.4.256.0.0.1", "2.4.10.0.0.1", "1.4.010.0.0.1"} {
+		if _, ok := indexedIP(idx); ok {
+			t.Fatal(idx)
+		}
+	}
+}

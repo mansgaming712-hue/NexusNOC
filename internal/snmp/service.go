@@ -319,7 +319,10 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 		if _, err = hourly.ExecContext(ctx, j.tenant, j.ID, r.Index, hour, r.Name, r.Description, r.InBps, r.OutBps); err != nil {
 			return err
 		}
-		b, err := json.Marshal(r)
+		// Addresses belong to the latest inventory; rate history only needs counters.
+		sample := *r
+		sample.Addresses = nil
+		b, err := json.Marshal(sample)
 		if err != nil {
 			return err
 		}

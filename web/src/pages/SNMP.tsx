@@ -8,6 +8,7 @@ import { useSession } from "../lib/session";
 
 const devices = "/api/v1/snmp/devices";
 interface Sample {
+  ip_addresses?: string[];
   index: number;
   name?: string;
   description?: string;
@@ -400,6 +401,7 @@ export function SNMPDevice({ id }: { id: number }) {
                       <tr key={r.index}>
                         <td>
                           <a href={"#/snmp/" + id + "/interfaces/" + r.index}>{ifLabel(r)}</a>
+                          {r.ip_addresses?.length ? <div className="sub">{r.ip_addresses.join(", ")}</div> : null}
                         </td>
                         <td>
                           {adminStates[r.admin_status ?? 0] ?? "—"} / {oper[r.oper_status ?? 0] ?? "—"}
