@@ -50,3 +50,17 @@ kill "$pf"; wait "$pf" || true; pf=""
 "${k[@]}" rollout status deployment/nexusnoc --timeout=150s
 forward
 curl -fsS "$base/api/v1/setup" | python3 -c 'import json,sys; assert json.load(sys.stdin)["needed"] is False'
+
+# Exercise certificate projection and verifying probes in the restricted deployment.
+if [[ $profile == restricted ]]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=noc.example.test \
+    -addext subjectAltName=DNS:noc.example.test \
+    -out "$secrets_dir/tls.crt" -keyout "$secrets_dir/tls.key" 2>/dev/null
+  "${k[@]}" create secret generic nexusnoc-tls --from-file="$secrets_dir/tls.crt" \
+    --from-file="$secrets_dir/tls.key" --from-file="ca.crt=$secrets_dir/tls.crt"
+  helm upgrade nexusnoc deploy/helm/nexusnoc --kube-context "$context" -n "$ns" --reuse-values \
+    --set hybridTLS.existingSecret=nexusnoc-tls --set hybridTLS.privateCA=true \
+    --set-string publicURL=https://noc.example.test --wait --timeout 3m
+  "${k[@]}" exec deployment/nexusnoc -- nexusnoc readinesscheck
+  "${k[@]}" exec deployment/nexusnoc -- nexusnoc healthcheck
+fi

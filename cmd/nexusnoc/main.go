@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,7 +45,9 @@ func main() {
 	case "version", "--version", "-v":
 		fmt.Printf("nexusnoc %s (%s, %s)\n", version.Version, version.Commit, version.Date)
 	case "healthcheck":
-		err = healthcheck()
+		err = healthcheck("/healthz")
+	case "readinesscheck":
+		err = healthcheck("/readyz")
 	case "migrate":
 		err = migrate()
 	case "reset-password":
@@ -69,9 +72,10 @@ Commands:
   migrate          apply database migrations and exit
   reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NEXUSNOC_NEW_PASSWORD)
   healthcheck      exit 0 if the local server answers /healthz (for container health checks)
+  readinesscheck   exit 0 if the local server answers /readyz
   version          print the version
 
-Configuration is read from NEXUSNOC_* environment variables; see docs/CONFIGURATION.md.`)
+Configuration is read from NEXUSNOC_* environment variables; see docs/configuration.md.`)
 }
 
 func logger(level string) *slog.Logger {
@@ -141,18 +145,35 @@ func resetPassword(args []string) error {
 	return nil
 }
 
-func healthcheck() error {
+func healthcheck(path string) error {
 	addr := os.Getenv("NEXUSNOC_ADDR")
 	if addr == "" {
 		addr = ":8080"
 	}
-	host := "127.0.0.1"
-	_, port, err := splitPort(addr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
-	c := &http.Client{Timeout: 3 * time.Second}
-	resp, err := c.Get("http://" + host + ":" + port + "/healthz") // #nosec G704 -- fixed loopback health URL
+	if host == "" || host == "0.0.0.0" {
+		host = "127.0.0.1"
+	} else if host == "::" {
+		host = "::1"
+	}
+	t, err := config.WebTransport(os.Getenv("NEXUSNOC_PUBLIC_URL"))
+	if err != nil {
+		return err
+	}
+	cfg, err := t.ProbeTLS()
+	if err != nil {
+		return err
+	}
+	scheme := "http"
+	if cfg != nil {
+		scheme = "https"
+	}
+	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Get(scheme + "://" + net.JoinHostPort(host, port) + path) // #nosec G704 -- operator-configured local listener
+
 	if err != nil {
 		return err
 	}
@@ -161,15 +182,6 @@ func healthcheck() error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
-}
-
-func splitPort(addr string) (string, string, error) {
-	for i := len(addr) - 1; i >= 0; i-- {
-		if addr[i] == ':' {
-			return addr[:i], addr[i+1:], nil
-		}
-	}
-	return "", "", errors.New("NEXUSNOC_ADDR needs a port")
 }
 
 func canRawICMP() bool {
@@ -185,6 +197,10 @@ func serve() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	webTLS, err := cfg.Transport.ServerTLS()
+	if err != nil {
+		return fmt.Errorf("configuring HTTPS: %w", err)
 	}
 	log := logger(cfg.LogLevel)
 	generated, err := cfg.EnsureSecret()
@@ -277,7 +293,7 @@ func serve() error {
 		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
 	srv.SNMP.Observe = engine.ObserveSNMP
 	srv.SNMP.Forget = engine.ForgetSNMP
-	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 
 	done := make(chan struct{}, 3)
@@ -286,8 +302,14 @@ func serve() error {
 	go func() { runner.Run(ctx); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
-		log.Info("NexusNOC listening", "addr", cfg.Addr, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
+		var err error
+		if webTLS != nil {
+			err = httpSrv.ListenAndServeTLS("", "")
+		} else {
+			err = httpSrv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()

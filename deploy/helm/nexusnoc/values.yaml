@@ -7,6 +7,9 @@ storage:
   size: 5Gi
   storageClassName: null
 publicURL: ""
+hybridTLS:
+  existingSecret: ""
+  privateCA: false
 # Set both the application allowlist and NetworkPolicy destinations.
 monitorCIDRs: []
 snmpWorkers: 2

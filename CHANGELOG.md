@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · HTTPS
+
+- Require hybrid X25519/ML-KEM-768 key exchange for dashboard, API and health clients with the native TLS listener. Compose and Helm support operator-provided certificates.
+
 ## Unreleased · Passive routing development branch
 
 - Inspect IPv4 and IPv6 RIB snapshots by collector, ASN prefix periods and route updates, with reporting peer, AS path and timestamp.

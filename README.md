@@ -20,6 +20,8 @@ network. NexusNOC is a different, broader tool: it is built for people who run n
 
 > **Development branch · 0.2.0-dev.** The published alpha is v0.1.0. This branch adds authenticated metrics, opt-in monitor status links, a responsive browser-tested UI and single-node deployment assets. The verification record distinguishes local runs from cluster and release gates. [Verification](docs/phase-a-verification.md)
 
+The dashboard and API support mandatory hybrid post-quantum key exchange over HTTPS. [Set up hybrid TLS](docs/post-quantum-tls.md)
+
 ## The running application
 
 ![NexusNOC wallboard showing local demo measurements](.github/assets/screenshots/wallboard.gif)
