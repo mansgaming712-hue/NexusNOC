@@ -30,9 +30,11 @@ Compare local measurements with public collector observations in a printable [IS
 
 ## The running application
 
-![NexusNOC wallboard showing local demo measurements](.github/assets/screenshots/wallboard.gif)
+![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, RPKI routing watch, incidents and SLA reports](.github/assets/demo/tour.gif)
 
-The recording shows the built-in loopback lab in a real Chromium window. The demo label stays visible while the clock and measurements update. A paused check, lost reply or unavailable measurement retains its own state. [Desktop overview](.github/assets/screenshots/overview-desktop.png) · [Mobile overview](.github/assets/screenshots/overview-mobile.png)
+The tour is recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and a live RIPEstat RPKI watch for 193.0.0.0/21. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP topology, routing watches, incidents and SLA reports. Rebuild it with `tools/demo-render/tour.sh`. [MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif)
+
+The wallboard recording shows the built-in loopback lab in a real Chromium window. The demo label stays visible while the clock and measurements update. A paused check, lost reply or unavailable measurement retains its own state. [Desktop overview](.github/assets/screenshots/overview-desktop.png) · [Mobile overview](.github/assets/screenshots/overview-mobile.png)
 
 ## What it does today
 
