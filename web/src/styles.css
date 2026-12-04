@@ -1499,3 +1499,7 @@ svg.chart {
   .topbar kbd { display: none; }
   .tiles, .wall .tiles { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
 }
+
+.topology-device { padding: 0.75rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.topology-device summary { cursor: pointer; }
+.topology-device ul { border-inline-start: 2px solid currentColor; padding-inline-start: 1.5rem; }

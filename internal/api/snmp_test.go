@@ -52,6 +52,19 @@ func TestSNMPEnrollmentIsolationAndRotation(t *testing.T) {
 	}
 	check(device)
 	check(path)
+	for _, resource := range []string{"/api/v1/topology", "/api/v1/inventory"} {
+		check(resource)
+		code, result, _ := admin.do("GET", resource, nil)
+		must(t, code, 200, result)
+		if len(result["items"].([]any)) == 0 {
+			t.Fatal("enrolled device missing", resource)
+		}
+		code, result, _ = other.do("GET", resource, nil)
+		must(t, code, 200, result)
+		if len(result["items"].([]any)) != 0 {
+			t.Fatal("cross-tenant inventory exposure", resource)
+		}
+	}
 	var old, updated string
 	if err := e.st.DB.QueryRow("SELECT sealed FROM snmp_devices WHERE id=?", id).Scan(&old); err != nil || !strings.HasPrefix(old, "v1:") || strings.Contains(old, credential["community"]) {
 		t.Fatal("credential storage")
