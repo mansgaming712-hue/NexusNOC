@@ -1,4 +1,6 @@
 {{- $name := .Release.Name -}}
+{{- $tls := .Values.hybridTLS.existingSecret -}}
+{{- if and $tls (not (hasPrefix "https://" .Values.publicURL)) -}}{{ fail "hybridTLS requires publicURL to start with https://" }}{{- end -}}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -44,6 +46,14 @@ spec:
             - {name: NEXUSNOC_SECRET_KEY_FILE, value: /etc/nexusnoc/secret-key}
             - {name: NEXUSNOC_METRICS_TOKEN_FILE, value: /etc/nexusnoc/metrics-token}
             - {name: NEXUSNOC_PUBLIC_URL, value: {{ .Values.publicURL | quote }}}
+            {{- if $tls }}
+            - {name: NEXUSNOC_TLS_MODE, value: hybrid-required}
+            - {name: NEXUSNOC_TLS_CERT_FILE, value: /run/nexusnoc-tls/tls.crt}
+            - {name: NEXUSNOC_TLS_KEY_FILE, value: /run/nexusnoc-tls/tls.key}
+            {{- if .Values.hybridTLS.privateCA }}
+            - {name: NEXUSNOC_TLS_CA_FILE, value: /run/nexusnoc-tls/ca.crt}
+            {{- end }}
+            {{- end }}
             - {name: NEXUSNOC_SNMP_WORKERS, value: {{ .Values.snmpWorkers | quote }}}
             - {name: NEXUSNOC_ALLOW_CIDRS, value: {{ join "," .Values.monitorCIDRs | quote }}}
           securityContext:
@@ -55,14 +65,27 @@ spec:
               add: [NET_RAW]
               {{- end }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- if $tls }}
+          startupProbe: {exec: {command: [nexusnoc, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 2, failureThreshold: 60}
+          readinessProbe: {exec: {command: [nexusnoc, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 5}
+          livenessProbe: {exec: {command: [nexusnoc, healthcheck]}, timeoutSeconds: 5, periodSeconds: 15}
+          {{- else }}
           startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 2, failureThreshold: 60}
           readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 15}
+          {{- end }}
           volumeMounts:
+            {{- if $tls }}
+            - {name: tls, mountPath: /run/nexusnoc-tls, readOnly: true}
+            {{- end }}
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
             - {name: secrets, mountPath: /etc/nexusnoc, readOnly: true}
       volumes:
+        {{- if $tls }}
+        - name: tls
+          secret: {secretName: {{ $tls | quote }}, defaultMode: 0440}
+        {{- end }}
         - name: data
           persistentVolumeClaim: {claimName: {{ $name }}-data}
         - name: tmp

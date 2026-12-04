@@ -20,6 +20,7 @@ import (
 
 // Config holds runtime settings.
 type Config struct {
+	Transport      Transport
 	Addr           string
 	DataDir        string
 	PublicURL      string
@@ -148,6 +149,8 @@ func Load() (*Config, error) {
 	add(err)
 	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")
 	add(err)
+	c.Transport, err = WebTransport(c.PublicURL)
+	add(err)
 	secure := strings.HasPrefix(c.PublicURL, "https://")
 	if c.PublicURL != "" {
 		u, err := url.Parse(c.PublicURL)
@@ -157,6 +160,9 @@ func Load() (*Config, error) {
 	}
 	c.CookieSecure, err = envBool("NEXUSNOC_COOKIE_SECURE", secure)
 	add(err)
+	if c.Transport.Mode == "hybrid-required" && !c.CookieSecure {
+		add(errors.New("hybrid TLS requires secure session cookies"))
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}

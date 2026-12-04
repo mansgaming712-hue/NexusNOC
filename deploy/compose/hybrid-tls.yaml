@@ -1,0 +1,15 @@
+services:
+  nexusnoc:
+    environment:
+      NEXUSNOC_PUBLIC_URL: ${NEXUSNOC_PUBLIC_URL:?Set the external HTTPS URL}
+      NEXUSNOC_TLS_MODE: hybrid-required
+      NEXUSNOC_TLS_CERT_FILE: /run/nexusnoc-tls/tls.crt
+      NEXUSNOC_TLS_KEY_FILE: /run/nexusnoc-tls/tls.key
+      NEXUSNOC_TLS_CA_FILE: ${NEXUSNOC_TLS_CA_FILE:-}
+    volumes:
+      - type: bind
+        source: ${NEXUSNOC_TLS_DIR:?Set the absolute path to the certificate directory}
+        target: /run/nexusnoc-tls
+        read_only: true
+        bind:
+          create_host_path: false
