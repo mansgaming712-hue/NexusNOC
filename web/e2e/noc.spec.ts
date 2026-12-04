@@ -35,6 +35,10 @@ test("navigate every tenant workspace at the available width", async ({page},inf
     expect(width.actual,route).toBeLessThanOrEqual(width.layout+1);
     if(process.env.NEXUSNOC_CAPTURE) await page.screenshot({path:info.outputPath(route+".png")});
   }
+  await page.goto("/#/reports");
+  await page.getByLabel("Monitor",{exact:true}).selectOption({label:"Web app"});
+  await expect(page.getByRole("heading",{name:"Evidence timeline"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Apply evidence sources"})).toBeVisible();
   await page.goto("/#/wall");
   await expect(page.getByRole("link",{name:"Exit"})).toBeVisible();
   await expect(page.getByRole("button",{name:/Slow API:/})).toBeVisible();

@@ -264,7 +264,11 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 	}
 	from, to := s.timeRange(r, 24*time.Hour)
 	sla := s.computeSLA(ctx, *m, from, to)
-	roll, _ := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
+	roll, err := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	var worst []store.Rollup
 	for _, x := range roll {
 		if x.Sent > 0 && x.Recv < x.Sent {
@@ -277,38 +281,49 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 	if len(worst) > 20 {
 		worst = worst[:20]
 	}
-	incs, _ := s.Store.IncidentsBetween(ctx, p.TenantID, from, to)
-	var mine []store.Incident
-	for _, x := range incs {
-		if x.MonitorID != nil && *x.MonitorID == m.ID {
-			mine = append(mine, x)
-		}
+	mine, err := s.Store.MonitorIncidentsBetween(ctx, p.TenantID, m.ID, from, to)
+	if err != nil {
+		storeErr(w, s, err)
+		return
 	}
 	out := map[string]any{
 		"title":   "Network evidence report: " + m.Name,
 		"monitor": m, "from": from, "to": to, "generated_at": time.Now().UnixMilli(), "demo": s.Cfg.Demo || m.Demo,
 		"availability": sla, "worst_loss_buckets": emptyIfNil(worst), "incidents": emptyIfNil(mine),
 		"limitations": []string{
-			"Measurements are from this NexusNOC instance's vantage point only.",
+			"Local measurements reflect this instance. Additional targets and the public prefix are operator selections. Coincident events do not establish causation.",
+			"Timeline includes the 20 highest-loss buckets, up to 200 route changes, up to 32 recent interface samples, and up to 50 public updates from one collector in the final hour.",
 			"Loss at an intermediate MTR hop that does not continue to later hops usually reflects ICMP rate limiting, not forwarding loss.",
 			"Periods without measurements are reported as gaps, not as uptime.",
 		},
 	}
+	timeline := monitorEvidence(*m, worst, mine, from, to)
 	if mid := queryInt(r, "mtr_id", 0, 0, 1<<62); mid > 0 {
-		if t, err := s.Store.GetMTRTarget(ctx, p.TenantID, mid); err == nil {
-			ch, _ := s.Store.RouteChanges(ctx, p.TenantID, t.ID, 200)
-			var inRange []store.RouteChangeRow
-			for _, c := range ch {
-				if c.TS >= from && c.TS < to {
-					inRange = append(inRange, c)
-				}
-			}
-			hist, _ := s.Store.MTRHistory(ctx, p.TenantID, t.ID, from, to, 1)
-			out["mtr"] = map[string]any{"target": t, "route_changes": emptyIfNil(inRange), "latest_snapshot": emptyIfNil(hist)}
-			if st, ok := s.MTR.StatusOne(p.TenantID, t.ID); ok {
-				out["mtr_live"] = st.Snapshot
-			}
+		t, err := s.Store.GetMTRTarget(ctx, p.TenantID, mid)
+		if err != nil {
+			storeErr(w, s, err)
+			return
 		}
+		ch, err := s.Store.RouteChangesBetween(ctx, p.TenantID, t.ID, from, to, 200)
+		if err != nil {
+			storeErr(w, s, err)
+			return
+		}
+		for _, c := range ch {
+			timeline = append(timeline, evidenceEvent{c.TS, "MTR path", t.Name, fmt.Sprintf("Hop %d: %s → %s (%s)", c.TTL, c.Before, c.After, c.Reason)})
+		}
+		hist, err := s.Store.MTRHistory(ctx, p.TenantID, t.ID, from, to, 1)
+		if err != nil {
+			storeErr(w, s, err)
+			return
+		}
+		out["mtr"] = map[string]any{"target": t, "route_changes": emptyIfNil(ch), "latest_snapshot": emptyIfNil(hist)}
+		if st, ok := s.MTR.StatusOne(p.TenantID, t.ID); ok {
+			out["mtr_live"] = st.Snapshot
+		}
+	}
+	if !s.addEvidence(w, r, out, timeline, from, to) {
+		return
 	}
 	s.audit(r, "report.isp", "monitor:"+idStr(m.ID), "ok")
 	writeJSON(w, 200, out)

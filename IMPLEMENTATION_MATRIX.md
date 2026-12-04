@@ -13,6 +13,14 @@ requirement has been removed; unbuilt ones stay listed as Planned or Blocked.
   drill or manual API run), with the evidence named.
 - **Blocked:** can't be done in the current environment; the reason is given.
 
+## Network intelligence verification on 2026-12-04
+
+| Capability | Verified scope | Remaining validation |
+|---|---|---|
+| Hybrid HTTPS | Authenticated API request with TLS 1.3 and X25519MLKEM768 across restart. The restricted Kubernetes profile also exercises authenticated-certificate probes. | Operator certificate and client compatibility at the production endpoint. |
+| Tenant inventory and topology | Paginated configured targets and LLDP rows. An isolated Net-SNMP agent supplied a controlled neighbor over GETNEXT and GETBULK. Chromium exercised the device view on desktop and mobile. | Physical multi-vendor topology, CDP, interface-to-link joins and incident overlays. |
+| ISP evidence | Time-ordered monitor, incident, MTR, SNMP and public routing evidence with explicit source selection and collection limits. | Production incident review, extended mixed workload and multi-collector correlation. |
+
 ## Current development branch
 
 The v0.1 core provides reachability and service checks, MTR, alerts, incidents, SLA and ISP reports, tenant scopes, and SQLite retention. Phase A adds real browser coverage and release-specific deployment assets. Older Linux and release evidence in the table refers to v0.1 unless explicitly dated. The development branch carries a distinct verification record. [Phase A verification](docs/phase-a-verification.md)

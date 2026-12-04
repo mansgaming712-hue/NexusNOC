@@ -316,8 +316,8 @@ func (s *Store) IncidentEvents(ctx context.Context, tenantID, incidentID int64) 
 }
 
 // ResolvedIncidents returns incidents resolved or opened within [from, to) for MTTx.
-func (s *Store) IncidentsBetween(ctx context.Context, tenantID, from, to int64) ([]Incident, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id = ? AND opened_at >= ? AND opened_at < ? ORDER BY opened_at`, tenantID, from, to)
+func (s *Store) MonitorIncidentsBetween(ctx context.Context, tenantID, monitorID, from, to int64) ([]Incident, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id = ? AND monitor_id = ? AND opened_at < ? AND (resolved_at=0 OR resolved_at>=?) ORDER BY opened_at,id`, tenantID, monitorID, to, from)
 	if err != nil {
 		return nil, err
 	}
