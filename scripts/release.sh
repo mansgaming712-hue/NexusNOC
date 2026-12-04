@@ -17,6 +17,8 @@ for p in "$@"; do
   mkdir -p "dist/$name"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -tags timetzdata -ldflags "$ldflags" -o "dist/$name/nexusnoc$ext" ./cmd/nexusnoc
   cp LICENSE README.md "dist/$name/"
+  mkdir -p "dist/$name/docs"
+  cp docs/*.md "dist/$name/docs/"
   tar -C dist -czf "dist/$name.tar.gz" "$name"
   rm -r "dist/${name:?}"
 done
