@@ -1,6 +1,7 @@
 package snmp
 
 import (
+	"math"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -31,6 +32,9 @@ func readCDP(client *g.GoSNMP, mode string) []CDPNeighbor {
 			continue
 		}
 		local, _ := remotePort("0." + idx)
+		if local == 0 || local > math.MaxInt32 {
+			continue
+		}
 		out = append(out, CDPNeighbor{int(local), name, port, str(cells[cols[2]])})
 	}
 	return out
