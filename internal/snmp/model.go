@@ -80,6 +80,7 @@ type Counter struct {
 	Width int    `json:"width"`
 }
 type Interface struct {
+	Addresses         []string `json:"ip_addresses,omitempty"`
 	ErrorsPerSecond   *float64 `json:"errors_per_second"`
 	DiscardsPerSecond *float64 `json:"discards_per_second"`
 	Index             int      `json:"index"`
@@ -104,14 +105,15 @@ type Interface struct {
 }
 
 type Snapshot struct {
-	Neighbors   []Neighbor  `json:"lldp_neighbors,omitempty"`
-	Enterprise  string      `json:"agent_enterprise,omitempty"`
-	Health      *Health     `json:"health,omitempty"`
-	Name        string      `json:"system_name,omitempty"`
-	Description string      `json:"system_description,omitempty"`
-	ObjectID    string      `json:"system_object_id,omitempty"`
-	Uptime      *uint32     `json:"uptime_ticks"`
-	Interfaces  []Interface `json:"interfaces"`
+	CDP         []CDPNeighbor `json:"cdp_neighbors,omitempty"`
+	Neighbors   []Neighbor    `json:"lldp_neighbors,omitempty"`
+	Enterprise  string        `json:"agent_enterprise,omitempty"`
+	Health      *Health       `json:"health,omitempty"`
+	Name        string        `json:"system_name,omitempty"`
+	Description string        `json:"system_description,omitempty"`
+	ObjectID    string        `json:"system_object_id,omitempty"`
+	Uptime      *uint32       `json:"uptime_ticks"`
+	Interfaces  []Interface   `json:"interfaces"`
 }
 
 // Rates conservatively starts a new baseline when continuity cannot be established.

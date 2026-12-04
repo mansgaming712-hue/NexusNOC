@@ -9,6 +9,12 @@ rows = {entry + (col,) + index: cell for col, cell in {
     9: ("string", "Fixture neighbor"),
 }.items()}
 
+if sys.argv[1:] == ["cdp"]:
+    entry = (1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1)
+    rows = {entry + (col, 1, 9): ("string", text) for col, text in {
+        6: "Fixture CDP peer", 7: "Gi0/1", 8: "Controlled agent"
+    }.items()}
+
 for line in sys.stdin:
     cmd = line.strip()
     if cmd == "PING":

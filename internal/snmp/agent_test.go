@@ -44,6 +44,7 @@ func TestNetSNMP(t *testing.T) {
 			t.Fatal(err)
 		}
 		conf += fmt.Sprintf("pass_persist .1.0.8802.1.1.2 /usr/bin/python3 %s\n", fixture)
+		conf += fmt.Sprintf("pass_persist .1.3.6.1.4.1.9.9.23 /usr/bin/python3 %s cdp\n", fixture)
 		if version == "2c" {
 			cred.Community = gen()
 			conf += "rocommunity " + cred.Community + " 127.0.0.1\n"
@@ -88,6 +89,9 @@ func TestNetSNMP(t *testing.T) {
 			}
 			if len(snap.Neighbors) != 1 || snap.Neighbors[0].Name != "Fixture neighbor" || snap.Neighbors[0].LocalPort != 2 || snap.Neighbors[0].ChassisID != hex.EncodeToString([]byte("fixture-chassis")) {
 				t.Fatalf("LLDP fixture row missing in %s walk: %v", mode, snap.Neighbors)
+			}
+			if len(snap.CDP) != 1 || snap.CDP[0].IfIndex != 1 || snap.CDP[0].Name != "Fixture CDP peer" || snap.CDP[0].Port != "Gi0/1" {
+				t.Fatal("CDP fixture unavailable", snap.CDP)
 			}
 			count := 0
 			for _, r := range snap.Interfaces {
