@@ -42,7 +42,7 @@ Vendor-specific SNMP MIBs, continuous BGP ingestion, authorized discovery, topol
 | 07 | ISP intelligence: evidence report | In progress | ISP report (availability, worst loss, incidents, route changes, limitations) implemented and served; no speed tests, no cross-customer ISP comparison |
 | 08 | SNMP enterprise monitoring | Partial | Enrolled v2c/v3 devices, standard interfaces, encrypted credentials and bounded history. [Guide](docs/snmp.md) |
 | 09 | Flow analytics | Planned | ROADMAP |
-| 10 | BGP and routing intelligence | Partial | On-demand RIS snapshots, events, ASN prefix periods and RPKI status through RIPEstat. [Provider guide](docs/routing-providers.md) |
+| 10 | BGP and routing intelligence | Partial | Scheduled RIS/RPKI watches and threshold alerts with observation timestamps, on-demand RIB snapshots, events and ASN prefix periods. [Provider guide](docs/routing-providers.md) |
 | 11 | Streaming telemetry | Planned | ROADMAP, exploring |
 | 12 | Service and application monitoring | In progress | HTTP status/keyword, TLS expiry, DNS answers, NTP offset done; no multi-step transactions or protocol-specific checks |
 | 13 | Server and infrastructure monitoring | Planned | – |

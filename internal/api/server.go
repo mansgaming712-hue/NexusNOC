@@ -38,6 +38,7 @@ import (
 
 // Server wires the API to the rest of the system.
 type Server struct {
+	Watches     *routing.Watches
 	Routing     *routing.Service
 	routingRate *limiter
 	Cfg         *config.Config
@@ -81,6 +82,13 @@ func New(s *Server) *Server {
 	s.started = time.Now()
 	if s.Routing == nil {
 		s.Routing = routing.New(routing.NewRIPE())
+	}
+	if s.Store != nil {
+		s.Watches = &routing.Watches{DB: s.Store.DB, Routing: s.Routing}
+		if s.Alerts != nil {
+			s.Watches.Observe = s.Alerts.ObserveRouting
+			s.Watches.Forget = s.Alerts.ForgetWatch
+		}
 	}
 	s.routingRate = newLimiter(30, time.Minute)
 	if s.SNMP == nil && s.Store != nil {
@@ -537,6 +545,9 @@ func (s *Server) table() []route {
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
 		{"GET", "/api/v1/inventory", auth.PermRead, false, s.inventory, ""},
 		{"GET", "/api/v1/topology", auth.PermRead, false, s.topology, ""},
+		{"GET", "/api/v1/routing/watches", auth.PermRead, false, s.listWatches, ""},
+		{"POST", "/api/v1/routing/watches", auth.PermAlertsWrite, false, s.addWatch, "session"},
+		{"DELETE", "/api/v1/routing/watches/{id}", auth.PermAlertsWrite, false, s.removeWatch, "session"},
 		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},

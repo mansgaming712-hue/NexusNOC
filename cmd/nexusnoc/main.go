@@ -296,7 +296,11 @@ func serve() error {
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 
-	done := make(chan struct{}, 3)
+	done := make(chan struct{}, 4)
+	go func() {
+		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
+		done <- struct{}{}
+	}()
 	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
 	go func() { sched.Run(ctx); done <- struct{}{} }()
 	go func() { runner.Run(ctx); done <- struct{}{} }()
@@ -323,9 +327,9 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	<-done
-	<-done
-	<-done
+	for range 4 {
+		<-done
+	}
 	queue.Wait()
 	return nil
 }

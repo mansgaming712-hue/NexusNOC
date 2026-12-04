@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { get } from "../lib/api";
 import { Card, Empty, Field, PageHead } from "../components/ui";
+import { RoutingWatches } from "./RoutingWatches";
 import { Table } from "../components/Table";
 
 type Kind = "prefix" | "asn" | "events" | "rpki";
@@ -198,6 +199,7 @@ export function RoutingPage() {
           )}
         </Card>
       )}
+    <RoutingWatches/>
     </>
   );
 }
