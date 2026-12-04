@@ -314,7 +314,7 @@ export function ReportsPage({ path }: { path: string }) {
         <Card title="Provider evidence">
           <div className="form two">
             <Field label="Monitor">
-              <select value={monitorId || ""} onChange={(e) => set(Number(e.target.value), mtrId)}>
+              <select aria-label="Report monitor" value={monitorId || ""} onChange={(e) => set(Number(e.target.value), mtrId)}>
                 <option value="">Choose a monitor</option>
                 {(mons.data ?? []).map((m) => (
                   <option key={m.id} value={m.id}>
