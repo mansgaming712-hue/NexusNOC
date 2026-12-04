@@ -167,6 +167,7 @@ func Poll(ctx context.Context, c Config, cred Credential, allowed func() bool) (
 		snap.Interfaces = append(snap.Interfaces, row)
 	}
 	snap.Health = readHealth(client, c.WalkMode)
+	snap.Neighbors = readNeighbors(client, c.WalkMode)
 	return snap, nil
 }
 

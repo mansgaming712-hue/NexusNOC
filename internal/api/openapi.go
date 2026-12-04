@@ -47,6 +47,9 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		var params []any
 		for _, m := range paramRe.FindAllStringSubmatch(rt.Path, -1) {
 			schema := map[string]any{"type": "integer", "minimum": 1}
+			if m[1] == "kind" {
+				schema = map[string]any{"type": "string", "enum": []string{"prefix", "asn", "events", "rpki"}}
+			}
 			if m[1] == "key" {
 				schema = map[string]any{"type": "string", "pattern": "^[A-Za-z0-9_-]{32}$"}
 			}

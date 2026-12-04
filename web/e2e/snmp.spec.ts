@@ -5,7 +5,7 @@ import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 test("enroll a local agent and open its measured interface history", async ({ page }, info) => {
@@ -24,6 +24,7 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     [
       "agentaddress udp:127.0.0.1:" + port,
       "sysName NexusNOC-loopback",
+      "pass_persist .1.0.8802.1.1.2 /usr/bin/python3 " + resolve("../internal/snmp/testdata/lldp_agent.py"),
       "sysDescr Net-SNMP loopback integration agent",
       "rocommunity " + community + " 127.0.0.1",
       "",
@@ -71,7 +72,11 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     await expect.poll(() => rows.count(), { timeout: 30000 }).toBeGreaterThanOrEqual(2);
     await page.screenshot({ path: info.outputPath("snmp-interface.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
-    await page.getByRole("link", { name: "Device inventory", exact: true }).click();
+    await page.goto("/#/topology");
+    await page.locator("summary").filter({hasText:"Loopback agent"}).click();
+    await expect(page.getByText("Fixture neighbor",{exact:true})).toBeVisible();
+    await page.screenshot({path:info.outputPath("lldp-topology.png")});
+    await page.getByRole("link",{name:"Open device interfaces"}).click();
     await page.getByRole("button", { name: "Remove device", exact: true }).click();
     await page.getByRole("button", { name: "Confirm removal" }).click();
     await expect(page.getByRole("heading", { name: "SNMP devices", exact: true })).toBeVisible();

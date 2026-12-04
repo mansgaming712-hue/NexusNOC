@@ -39,6 +39,11 @@ func TestNetSNMP(t *testing.T) {
 		}
 		cred := Credential{Version: version}
 		conf := fmt.Sprintf("agentaddress udp:127.0.0.1:%d\nsysName NexusNOC-loopback\n", port)
+		fixture, err := filepath.Abs("testdata/lldp_agent.py")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf += fmt.Sprintf("pass_persist .1.0.8802.1.1.2 /usr/bin/python3 %s\n", fixture)
 		if version == "2c" {
 			cred.Community = gen()
 			conf += "rocommunity " + cred.Community + " 127.0.0.1\n"
@@ -80,6 +85,9 @@ func TestNetSNMP(t *testing.T) {
 			}
 			if err != nil || snap.Name != "NexusNOC-loopback" || snap.Uptime == nil || len(snap.Interfaces) == 0 {
 				t.Fatalf("v%s %s observation failed (%v), interfaces %d", version, mode, err, len(snap.Interfaces))
+			}
+			if len(snap.Neighbors) != 1 || snap.Neighbors[0].Name != "Fixture neighbor" || snap.Neighbors[0].LocalPort != 2 || snap.Neighbors[0].ChassisID != hex.EncodeToString([]byte("fixture-chassis")) {
+				t.Fatalf("LLDP fixture row missing in %s walk: %v", mode, snap.Neighbors)
 			}
 			count := 0
 			for _, r := range snap.Interfaces {

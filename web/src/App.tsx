@@ -7,6 +7,7 @@ import { applyTheme, loadTheme, type Theme } from "./lib/theme";
 import { Wordmark } from "./components/Brand";
 import { Icon, type IconName } from "./components/Icons";
 import { Palette, type Command } from "./components/Palette";
+import { TopologyPage } from "./pages/Topology";
 import { RoutingPage } from "./pages/Routing";
 import { SNMPDevices, SNMPDevice, SNMPInterface } from "./pages/SNMP";
 import { PublicStatus } from "./pages/PublicStatus";
@@ -33,6 +34,7 @@ const NAV: NavItem[] = [
   { path: "/wall", label: "NOC wallboard", icon: "wall", group: "Operate" },
   { path: "/incidents", label: "Incidents", icon: "incidents", group: "Operate" },
   { path: "/monitors", label: "Monitors", icon: "monitors", group: "Monitor" },
+  { path: "/topology", label: "Network topology", icon: "sites", group: "Monitor" },
   { path: "/routing", label: "BGP intelligence", icon: "mtr", group: "Monitor" },
   { path: "/snmp", label: "SNMP devices", icon: "sites", group: "Monitor" },
   { path: "/mtr", label: "Continuous MTR", icon: "mtr", group: "Monitor" },
@@ -186,6 +188,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/overview") return <OverviewPage />;
   if (p === "/monitors") return <MonitorsPage path={path} />;
   if ((m = match("/monitors/:id", p))) return <MonitorDetail id={Number(m.id)} />;
+  if (p === "/topology") return <TopologyPage />;
   if (p === "/routing") return <RoutingPage />;
   if (p === "/snmp") return <SNMPDevices />;
   if ((m = match("/snmp/:id/interfaces/:index", p))) return <SNMPInterface key={p} id={Number(m.id)} index={Number(m.index)} />;

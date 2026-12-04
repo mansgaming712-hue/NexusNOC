@@ -22,6 +22,8 @@ network. NexusNOC is a different, broader tool: it is built for people who run n
 
 The dashboard and API support mandatory hybrid post-quantum key exchange over HTTPS. [Set up hybrid TLS](docs/post-quantum-tls.md)
 
+Explore configured targets and the LLDP neighbors reported by enrolled devices. [Network topology](docs/topology.md)
+
 ## The running application
 
 ![NexusNOC wallboard showing local demo measurements](.github/assets/screenshots/wallboard.gif)
