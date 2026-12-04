@@ -47,3 +47,5 @@ Use GET `/{id}/interfaces/{index}/hourly` for the latest 24 hourly buckets or se
 ## Agent identification
 
 The numeric sysObjectID is matched on the exact private enterprise number for Cisco, Hewlett-Packard, Huawei, Juniper, Net-SNMP, Aruba, MikroTik, Ubiquiti and Hewlett Packard Enterprise. This label identifies the registered enterprise. Chassis manufacturer and model come from ENTITY-MIB when the hardware supplies them. Every listed family currently uses the standard MIB collector. Proprietary vendor metrics and physical model certification remain open. [IANA enterprise registry](https://www.iana.org/assignments/enterprise-numbers/)
+
+Interface inventory includes IP-MIB address rows where accessible. The topology view uses LLDP-MIB and CISCO-CDP-MIB neighbor advertisements and joins CDP ifIndex to the same poll. [Inventory and topology](topology.md)

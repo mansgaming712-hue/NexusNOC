@@ -29,6 +29,9 @@ func (w Watch) query() (Query, error) {
 	if w.Kind != "prefix" && w.Kind != "events" && w.Kind != "rpki" {
 		return q, ErrInvalid
 	}
+	if w.Kind == "events" && w.ASN != 0 {
+		return q, ErrInvalid
+	}
 	if w.ASN != 0 {
 		if _, err := Canonical(Query{Kind: "asn", Resource: strconv.FormatUint(uint64(w.ASN), 10)}, time.Now()); err != nil {
 			return q, err
@@ -84,6 +87,9 @@ func signals(w Watch, r Result) Signals {
 			if len(v.Origins) > 0 {
 				s.Origins = v.Origins
 				s.Values["bgp_origin_count"] = float64(len(v.Origins))
+				if w.Kind == "events" && w.ASN != 0 {
+					return q, ErrInvalid
+				}
 				if w.ASN != 0 {
 					s.Values["bgp_unexpected_origin"] = 0
 					for _, a := range v.Origins {

@@ -77,6 +77,9 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     await page.locator("summary").filter({hasText:"Loopback agent"}).click();
     await expect(page.getByText("Fixture neighbor",{exact:true})).toBeVisible();
     await expect(page.getByText("Fixture CDP peer",{exact:true})).toBeVisible();
+    await page.getByLabel(/Authorized CIDR/).fill("127.0.0.1/32");
+    await page.getByRole("button",{name:"Find observed addresses"}).click();
+    await expect(page.getByRole("table",{name:"Discovered addresses"}).getByRole("cell",{name:"127.0.0.1",exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath("lldp-topology.png")});
     await page.getByRole("link",{name:"Open device interfaces"}).click();
     await page.getByRole("button", { name: "Remove device", exact: true }).click();

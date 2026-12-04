@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { useGet } from "../lib/hooks";
 import { dateTime, pct } from "../lib/format";
 import { Async, Card, Empty, PageHead } from "../components/ui";
+import { Discovery } from "./Discovery";
+import { useSession } from "../lib/session";
 import { Table } from "../components/Table";
 
 interface Neighbor { local_port: number; chassis_type: number; chassis_id_hex: string; port_type: number; port_id_hex: string; system_name?: string }
@@ -40,6 +42,7 @@ function NeighborMap({device}: {device:Device}) {
 }
 
 export function TopologyPage() {
+ const session=useSession();
  const [inv,setInv]=useState(0),[map,setMap]=useState(0);
  const [query,setQuery]=useState(""),[draft,setDraft]=useState("");
  const inventory=useGet<Item[]>("/api/v1/inventory?limit=25&offset="+(inv*25));
@@ -48,6 +51,7 @@ export function TopologyPage() {
  <div className="stack"><Card title="Observed neighbor links"><form className="row" onSubmit={e=>{e.preventDefault();setMap(0);setQuery(draft)}}><input aria-label="Reporting device name or IP" maxLength={128} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Device name or IP"/><button className="btn sm">Search</button></form><Async q={topology}>{devices=><>
  {devices.length ? devices.map(d=><NeighborMap key={d.id} device={d}/>) : <Empty title="No devices on this page"><a href="#/snmp">Open SNMP devices</a></Empty>}
  <Pager page={map} set={setMap} full={devices.length===12}/></>}</Async></Card>
+ {session.can("monitors:write") && <Discovery/>}
  <Card title="Configured inventory"><Async q={inventory}>{items=><>
  {items.length ? <Table label="Configured targets"><thead><tr><th>Source</th><th>Name</th><th>Destination</th></tr></thead><tbody>
  {items.map(i=><tr key={i.kind+i.id}><td>{i.kind.toUpperCase()}</td><td><a href={"#/"+paths[i.kind]+"/"+i.id}>{i.name}</a></td><td>{i.target}</td></tr>)}</tbody></Table> : <Empty title="No configured targets on this page"/>}

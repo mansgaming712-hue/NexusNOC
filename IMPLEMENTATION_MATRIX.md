@@ -46,8 +46,8 @@ Vendor-specific SNMP MIBs, continuous BGP ingestion, authorized discovery, topol
 | 11 | Streaming telemetry | Planned | ROADMAP, exploring |
 | 12 | Service and application monitoring | In progress | HTTP status/keyword, TLS expiry, DNS answers, NTP offset done; no multi-step transactions or protocol-specific checks |
 | 13 | Server and infrastructure monitoring | Planned | – |
-| 14 | Network discovery and asset inventory | Partial | Tenant inventory of configured monitors, MTR paths and enrolled SNMP devices |
-| 15 | Interactive topology | Partial | Expandable LLDP neighbor links with observation time and poll state; see [topology](docs/topology.md) |
+| 14 | Network discovery and asset inventory | Partial | Tenant inventory and CIDR reconciliation of successful configured ICMP monitors, SNMP management addresses and IP-MIB interface observations; timestamps and duplicate address evidence retained |
+| 15 | Interactive topology | Partial | Searchable, pannable LLDP/CDP map, source timestamps, same-poll CDP interface telemetry and device incident counts; see [topology](docs/topology.md) |
 | 16 | Distributed monitoring (agents) | Planned | Design in docs/agent-deployment.md |
 | 17 | High availability and disaster recovery | In progress | HA Planned (single node). Backup/restore Validated by drill (`scripts/dr-drill.sh`, TEST_REPORT.md) |
 | 18 | NOC command centre | In progress | Overview, live SSE updates, incident board and full-screen wallboard implemented; no custom dashboards. Exercised in Chromium at desktop and mobile widths |
