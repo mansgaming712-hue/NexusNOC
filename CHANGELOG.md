@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased · Network evidence
+
+- Browse tenant inventory and observed LLDP neighbors. Build an ISP timeline from monitor, incident, MTR, SNMP and optional BGP evidence. Schedule hourly collector and RPKI watches, review their timestamps and apply notification rules.
+
 ## Unreleased · HTTPS
 
 - Require hybrid X25519/ML-KEM-768 key exchange for dashboard, API and health clients with the native TLS listener. Compose and Helm support operator-provided certificates.

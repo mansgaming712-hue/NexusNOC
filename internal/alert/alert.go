@@ -34,7 +34,7 @@ const (
 )
 
 // Metrics lists every metric.
-var Metrics = append([]string{MetricDown, MetricLoss, MetricLatencyAvg, MetricLatencyP95, MetricJitter, MetricCertDays, MetricAnomaly}, snmpMetrics...)
+var Metrics = append(append([]string{MetricDown, MetricLoss, MetricLatencyAvg, MetricLatencyP95, MetricJitter, MetricCertDays, MetricAnomaly}, snmpMetrics...), routingMetrics...)
 
 // Ops lists comparison operators.
 var Ops = []string{">", ">=", "<", "<="}
@@ -50,8 +50,8 @@ func ValidRule(r *store.Rule) error {
 	if !contains(Metrics, r.Metric) {
 		return fmt.Errorf("metric must be one of %s", strings.Join(Metrics, ", "))
 	}
-	if contains(snmpMetrics, r.Metric) && (r.MonitorID != nil || r.Window != 1) {
-		return fmt.Errorf("SNMP rules use enrolled devices and one poll per evaluation")
+	if (contains(snmpMetrics, r.Metric) || contains(routingMetrics, r.Metric)) && (r.MonitorID != nil || r.Window != 1) {
+		return fmt.Errorf("device and routing rules use one observation per evaluation and cannot select a monitor")
 	}
 	if !contains(Ops, r.Op) {
 		return fmt.Errorf("op must be one of %s", strings.Join(Ops, " "))
@@ -380,7 +380,7 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, f
 	if err != nil || !isNew {
 		return
 	}
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title})
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
 	e.publish(m.TenantID, "incident.opened", inc)
 
 	e.mu.Lock()
