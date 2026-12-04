@@ -30,7 +30,7 @@ test("enroll a public prefix watch and stop it",async({page},info)=>{
  await page.getByLabel("Origin ASN to validate").fill("3333");
  await page.getByRole("button",{name:"Add routing watch"}).click();
  const table=page.getByRole("table",{name:"Scheduled routing watches"});
- await expect(table.getByText("193.0.0.0/21",{exact:true})).toBeVisible();
+ await expect(table.getByRole("cell",{name:/193\.0\.0\.0\/21.*AS3333/})).toBeVisible();
  if(process.env.NEXUSNOC_TEST_RIPE){
   await expect(table.locator("details summary")).toBeVisible({timeout:45000});
   await table.locator("details summary").click();
