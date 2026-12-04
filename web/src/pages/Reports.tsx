@@ -26,6 +26,8 @@ interface ISPReport {
   demo: boolean;
   availability: SLA;
   worst_loss_buckets: Rollup[];
+  timeline: {at_ms:number;source:string;subject:string;observation:string}[];
+  routing_evidence?: {prefix:string;collector:string;status:string;from_ms:number;to_ms:number};
   incidents: Incident[];
   limitations: string[];
   mtr?: { target: { id: number; name: string; target: string }; route_changes: RouteChange[] };
@@ -119,9 +121,29 @@ function SLAReportCard() {
   );
 }
 
+function EvidenceSources({apply}: {apply:(params:string)=>void}) {
+  const [device,setDevice]=useState("");
+  const devices=useGet<{id:number;name:string}[]>("/api/v1/snmp/devices?limit=128");
+  const detail=useGet<{id:number;snapshot?:{interfaces:{index:number;name?:string}[]}}>(device ? "/api/v1/snmp/devices/"+device : null);
+  const rows=detail.data?.id===Number(device) ? detail.data.snapshot?.interfaces ?? [] : [];
+  return <form className="form two" onSubmit={e=>{
+    e.preventDefault();
+    const f=new FormData(e.currentTarget), args=new URLSearchParams();
+    for(const k of ["routing_prefix","device_id","if_index"]){const v=String(f.get(k)??"").trim();if(v)args.set(k,v)}
+    apply(args.toString());
+  }}>
+   <Field label="Public BGP prefix (optional)" help="Applying sends the prefix to RIPEstat for the final hour of the report."><input name="routing_prefix" placeholder="IPv4 or IPv6 prefix"/></Field>
+   <Field label="SNMP device (optional)"><select name="device_id" value={device} onChange={e=>setDevice(e.target.value)}><option value="">None</option>{devices.data?.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+   {device && <Field label="Measured interface"><select key={device} name="if_index" required defaultValue=""><option value="">Choose an interface</option>{rows.map(i=><option key={i.index} value={i.index}>{i.index} · {i.name || "Unnamed"}</option>)}</select></Field>}
+   <button type="submit" className="btn">Apply evidence sources</button>
+   {(devices.error || (device && detail.error)) && <p role="alert">SNMP inventory could not be loaded.</p>}
+  </form>
+}
+
 function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number }) {
   const [r, setR, from, to] = useRange();
-  const q = useGet<ISPReport>(`/api/v1/reports/isp?monitor_id=${monitorId}&from=${from}&to=${to}${mtrId ? `&mtr_id=${mtrId}` : ""}`);
+  const [sources,setSources]=useState("");
+  const q = useGet<ISPReport>(`/api/v1/reports/isp?monitor_id=${monitorId}&from=${from}&to=${to}${mtrId ? `&mtr_id=${mtrId}` : ""}&${sources}`);
   return (
     <Card
       title="Evidence report"
@@ -134,6 +156,7 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
         </div>
       }
     >
+      <EvidenceSources apply={setSources}/>
       <Async q={q} rows={6}>
         {(rep) => (
           <div className="report">
@@ -258,6 +281,11 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
                 </p>
               </>
             )}
+            <h3>Evidence timeline</h3>
+            {rep.routing_evidence && <p>Public routing · {rep.routing_evidence.prefix} · {rep.routing_evidence.collector} · {rep.routing_evidence.status} · {dateTime(rep.routing_evidence.from_ms)} to {dateTime(rep.routing_evidence.to_ms)}</p>}
+            {rep.timeline.length ? <Table label="Evidence timeline"><thead><tr><th>Time</th><th>Source</th><th>Subject</th><th>Observation</th></tr></thead><tbody>
+              {rep.timeline.map((e,i)=><tr key={i}><td>{dateTime(e.at_ms)}</td><td>{e.source}</td><td>{e.subject}</td><td>{e.observation}</td></tr>)}
+            </tbody></Table> : <p>No matching observations in the selected sources and interval.</p>}
             <h3>Limitations</h3>
             <ul className="small muted">
               {rep.limitations.map((l) => (
@@ -286,7 +314,7 @@ export function ReportsPage({ path }: { path: string }) {
         <Card title="Provider evidence">
           <div className="form two">
             <Field label="Monitor">
-              <select value={monitorId || ""} onChange={(e) => set(Number(e.target.value), mtrId)}>
+              <select aria-label="Report monitor" value={monitorId || ""} onChange={(e) => set(Number(e.target.value), mtrId)}>
                 <option value="">Choose a monitor</option>
                 {(mons.data ?? []).map((m) => (
                   <option key={m.id} value={m.id}>
@@ -307,7 +335,7 @@ export function ReportsPage({ path }: { path: string }) {
             </Field>
           </div>
         </Card>
-        {monitorId > 0 && <ISPReportView monitorId={monitorId} mtrId={mtrId} />}
+        {monitorId > 0 && <ISPReportView key={monitorId} monitorId={monitorId} mtrId={mtrId} />}
       </div>
     </>
   );

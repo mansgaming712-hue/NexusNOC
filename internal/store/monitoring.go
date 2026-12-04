@@ -495,8 +495,12 @@ type RouteChangeRow struct {
 }
 
 func (s *Store) RouteChanges(ctx context.Context, tenantID, targetID int64, limit int) ([]RouteChangeRow, error) {
+	return s.RouteChangesBetween(ctx, tenantID, targetID, 0, 1<<63-1, limit)
+}
+
+func (s *Store) RouteChangesBetween(ctx context.Context, tenantID, targetID, from, to int64, limit int) ([]RouteChangeRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.target_id, c.ts, c.ttl, c.before, c.after, c.reason FROM route_changes c JOIN mtr_targets t ON t.id = c.target_id
-		WHERE t.tenant_id = ? AND c.target_id = ? ORDER BY c.ts DESC LIMIT ?`, tenantID, targetID, limit)
+		WHERE t.tenant_id = ? AND c.target_id = ? AND c.ts>=? AND c.ts<? ORDER BY c.ts DESC,c.id DESC LIMIT ?`, tenantID, targetID, from, to, limit)
 	if err != nil {
 		return nil, err
 	}

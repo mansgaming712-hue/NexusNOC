@@ -24,6 +24,8 @@ The dashboard and API support mandatory hybrid post-quantum key exchange over HT
 
 Explore configured targets and the LLDP neighbors reported by enrolled devices. [Network topology](docs/topology.md)
 
+Compare local measurements with public collector observations in a printable [ISP evidence timeline](docs/isp-evidence.md).
+
 ## The running application
 
 ![NexusNOC wallboard showing local demo measurements](.github/assets/screenshots/wallboard.gif)
