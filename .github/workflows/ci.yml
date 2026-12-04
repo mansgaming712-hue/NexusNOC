@@ -29,6 +29,11 @@ jobs:
       - run: go test -race -count=1 ./...
         env:
           NEXUSNOC_TEST_SNMPD: /usr/sbin/snmpd
+      - name: Measure a mixed workload with loopback raw ICMP and passive routing
+        run: |
+          go build -o "$RUNNER_TEMP/nexusnoc-mixed" ./cmd/nexusnoc
+          sudo setcap cap_net_raw=ep "$RUNNER_TEMP/nexusnoc-mixed"
+          python3 scripts/mixed-observability.py "$RUNNER_TEMP/nexusnoc-mixed" /usr/sbin/snmpd
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
