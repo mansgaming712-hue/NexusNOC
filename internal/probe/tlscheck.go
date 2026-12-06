@@ -42,8 +42,10 @@ func (p *TLS) Probe(ctx context.Context) Result {
 	d := &tls.Dialer{
 		NetDialer: dialer(p.Policy, p.Timeout),
 		// Verification is done below so an invalid chain is reported, not just refused.
-		Config: tlsCheckConfig(sni), // #nosec G402 -- InsecureSkipVerify is set; the chain is verified manually below
+		Config: &tls.Config{ServerName: sni, InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}, // #nosec G402 -- verified manually below
 	}
+	// Hybrid post-quantum groups are offered first so the result shows whether the server supports them.
+	d.Config.CurvePreferences = pqtls.Client(0).CurvePreferences
 	start := time.Now()
 	c, err := d.DialContext(ctx, "tcp", addr)
 	rtt := time.Since(start)
@@ -95,15 +97,6 @@ func (p *TLS) Probe(ctx context.Context) Result {
 		res.Error = "certificate expired"
 	}
 	return res
-}
-
-// tlsCheckConfig accepts any chain so an invalid one is reported rather than refused, and offers hybrid
-// post-quantum key exchange first so the result shows whether the server supports it.
-func tlsCheckConfig(sni string) *tls.Config {
-	c := pqtls.Client(tls.VersionTLS10)
-	c.ServerName = sni
-	c.InsecureSkipVerify = true // #nosec G402 -- verified manually in Probe
-	return c
 }
 
 func shortVerifyErr(err error) string {
