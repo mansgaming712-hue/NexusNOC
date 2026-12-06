@@ -194,6 +194,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
+	// Only failed attempts count against the address budget: operators sharing one office or VPN address must not
+	// lock each other out by signing in.
+	s.loginIP.refund("login:" + ip)
 	outcome := "ok"
 	if u.MFAEnabled {
 		outcome = "mfa_pending"

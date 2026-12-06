@@ -13,6 +13,7 @@ import (
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 	"github.com/mansgaming712-hue/nexusnoc/internal/version"
 )
@@ -145,6 +146,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"version": version.Version, "commit": version.Commit, "go": runtime.Version(), "uptime_s": int(time.Since(s.started).Seconds()),
 		"demo":         s.Cfg.Demo,
 		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
+		"crypto":       cryptoSummary(s.Cfg.Transport.Mode, s.Cfg.PublicURL),
 		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
@@ -327,4 +329,28 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "report.isp", "monitor:"+idStr(m.ID), "ok")
 	writeJSON(w, 200, out)
+}
+
+// cryptoSummary describes the key exchange and storage protection in use, for the System page.
+func cryptoSummary(mode, publicURL string) map[string]any {
+	inbound := "plain HTTP (loopback or a trusted network)"
+	switch {
+	case mode == "hybrid-required":
+		inbound = "TLS 1.3, X25519MLKEM768 only (hybrid post-quantum)"
+	case strings.HasPrefix(publicURL, "https://"):
+		inbound = "HTTPS at the reverse proxy: check that it offers X25519MLKEM768"
+	}
+	names := make([]string, 0, 3)
+	for _, id := range pqtls.Preferred {
+		if pqtls.IsHybrid(id) {
+			names = append(names, id.String())
+		}
+	}
+	return map[string]any{
+		"inbound_key_exchange":        inbound,
+		"inbound_post_quantum":        mode == "hybrid-required",
+		"outbound_key_exchange_first": strings.Join(names, ", ") + " (classical fallback for peers without them)",
+		"stored_secrets":              "AES-256-GCM, key derived with HKDF-SHA256",
+		"passwords":                   "Argon2id",
+	}
 }

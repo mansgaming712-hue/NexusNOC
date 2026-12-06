@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 )
 
 // TLS performs a TLS handshake and reports the certificate's validity.
@@ -41,7 +42,7 @@ func (p *TLS) Probe(ctx context.Context) Result {
 	d := &tls.Dialer{
 		NetDialer: dialer(p.Policy, p.Timeout),
 		// Verification is done below so an invalid chain is reported, not just refused.
-		Config: &tls.Config{ServerName: sni, InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}, // #nosec G402 -- verified manually below
+		Config: tlsCheckConfig(sni), // #nosec G402 -- InsecureSkipVerify is set; the chain is verified manually below
 	}
 	start := time.Now()
 	c, err := d.DialContext(ctx, "tcp", addr)
@@ -67,6 +68,10 @@ func (p *TLS) Probe(ctx context.Context) Result {
 		"address":        addr,
 		"chain_verified": false,
 	}
+	if kx, pq := pqtls.Describe(st); kx != "" {
+		detail["key_exchange"] = kx
+		detail["post_quantum"] = pq
+	}
 	inter := x509.NewCertPool()
 	for _, ic := range st.PeerCertificates[1:] {
 		inter.AddCert(ic)
@@ -90,6 +95,15 @@ func (p *TLS) Probe(ctx context.Context) Result {
 		res.Error = "certificate expired"
 	}
 	return res
+}
+
+// tlsCheckConfig accepts any chain so an invalid one is reported rather than refused, and offers hybrid
+// post-quantum key exchange first so the result shows whether the server supports it.
+func tlsCheckConfig(sni string) *tls.Config {
+	c := pqtls.Client(tls.VersionTLS10)
+	c.ServerName = sni
+	c.InsecureSkipVerify = true // #nosec G402 -- verified manually in Probe
+	return c
 }
 
 func shortVerifyErr(err error) string {

@@ -9,13 +9,12 @@ Supply a certificate chain for the public DNS name, its matching private key, an
 ```sh
 export NEXUSNOC_PUBLIC_URL=https://noc.example.net:8443
 export NEXUSNOC_ADDR=:8443
-export NEXUSNOC_TLS_MODE=hybrid-required
 export NEXUSNOC_TLS_CERT_FILE=/etc/nexusnoc/tls/tls.crt
 export NEXUSNOC_TLS_KEY_FILE=/etc/nexusnoc/tls/tls.key
 nexusnoc serve
 ```
 
-For a private CA, set `NEXUSNOC_TLS_CA_FILE` to the trusted CA bundle for the health client. Run `nexusnoc readinesscheck` with the same environment. It connects to the local listener, validates the certificate against the public hostname and verifies HTTP 200. Browsers and API clients also need to trust the issuer. An unset TLS mode retains the HTTP listener used by existing installations.
+For a private CA, set `NEXUSNOC_TLS_CA_FILE` to the trusted CA bundle for the health client. Run `nexusnoc readinesscheck` with the same environment. It connects to the local listener, validates the certificate against the public hostname and verifies HTTP 200. Browsers and API clients also need to trust the issuer. Setting a certificate and key is enough: with no `NEXUSNOC_TLS_MODE`, NexusNOC selects `hybrid-required`. Without a certificate it keeps the HTTP listener used by existing installations, and warns at startup when that listener is on a non-loopback address or behind an HTTPS proxy.
 
 ## Docker Compose
 
@@ -43,4 +42,27 @@ openssl s_client -connect noc.example.net:443 -servername noc.example.net \
 
 Repeat with `-groups X25519`. The strict listener must reject that handshake. The Go integration test creates an isolated certificate and database, opens a secure session, checks the negotiated group and reuses the session after restarting the server. Run `go test -v ./cmd/nexusnoc -run TestHybridLoginSurvivesRestart`.
 
-This setting protects inbound key exchange. Certificate authentication uses the supplied certificate's signature algorithm. Stored device secrets use AES-256-GCM. SNMPv3 authPriv protects the device link separately. SNMPv2c sends the community string in cleartext. Outbound monitoring and provider connections use their respective protocols.
+## Behind a reverse proxy
+
+When a proxy terminates HTTPS, the browser's key exchange is with the proxy, so the proxy needs the hybrid group:
+
+- Caddy 2.10 or later, and other Go-based proxies built with Go 1.24 or later, offer X25519MLKEM768 by default.
+- nginx with OpenSSL 3.5 or later: `ssl_ecdh_curve X25519MLKEM768:X25519;` (add `ssl_protocols TLSv1.3;` to refuse classical-only clients).
+- HAProxy with OpenSSL 3.5 or later: `ssl-default-bind-curves X25519MLKEM768:X25519`.
+
+Check the result with the `openssl s_client` command above.
+
+## Outbound connections
+
+Every outbound TLS connection (webhooks, chat and email notifications, RIPEstat, HTTP and TLS checks) offers
+X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 before any classical group. A peer that supports none of them
+still works over a classical group, so monitoring and alerts don't stop for services that haven't upgraded. HTTP and
+TLS checks record the negotiated `key_exchange` and a `post_quantum` flag, which the monitor's **Last result** shows.
+`go test ./internal/pqtls ./internal/probe ./internal/notify` covers each hybrid group, the classical fallback and a
+webhook to a server that accepts only X25519MLKEM768.
+
+## What this covers
+
+This protects key exchange. Certificate authentication uses the supplied certificate's signature algorithm. Stored
+device secrets use AES-256-GCM. SNMPv3 authPriv protects the device link separately. SNMPv2c sends the community
+string in cleartext. See the summary in [security.md](security.md#post-quantum-cryptography).

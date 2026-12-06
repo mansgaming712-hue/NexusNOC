@@ -553,6 +553,7 @@ interface SystemInfo {
   uptime_s: number;
   demo: boolean;
   capabilities: Record<string, boolean>;
+  crypto: Record<string, string | boolean>;
   scheduler: Record<string, number>;
   notifications: Record<string, number>;
   live: Record<string, number>;
@@ -600,6 +601,14 @@ export function SystemPage() {
               {!sys.capabilities.raw_icmp && (
                 <div className="note" style={{ marginTop: 8 }}>
                   ICMP ping and MTR need the NET_RAW capability (or ping_group_range). TCP, HTTP, DNS and TLS checks work without it.
+                </div>
+              )}
+            </Card>
+            <Card title="Cryptography">
+              <KV obj={sys.crypto} />
+              {!sys.crypto.inbound_post_quantum && (
+                <div className="note" style={{ marginTop: 8 }}>
+                  Set NEXUSNOC_TLS_CERT_FILE and NEXUSNOC_TLS_KEY_FILE to serve the dashboard over hybrid post-quantum HTTPS, or configure your reverse proxy for X25519MLKEM768.
                 </div>
               )}
             </Card>

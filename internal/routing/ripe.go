@@ -2,6 +2,7 @@ package routing
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 )
 
 const providerName = "RIPEstat / RIPE RIS"
@@ -26,7 +29,7 @@ func NewRIPE() *RIPE {
 	// The request host and transport are fixed. Resolve once, reject private answers
 	// and dial that IP. TLS still authenticates stat.ripe.net.
 	d := net.Dialer{Timeout: 4 * time.Second}
-	tr := &http.Transport{MaxConnsPerHost: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 4 * time.Second, ResponseHeaderTimeout: 7 * time.Second, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+	tr := &http.Transport{TLSClientConfig: pqtls.Client(tls.VersionTLS12), MaxConnsPerHost: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 4 * time.Second, ResponseHeaderTimeout: 7 * time.Second, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || host != "stat.ripe.net" || port != "443" {
 			return nil, ErrUnavailable

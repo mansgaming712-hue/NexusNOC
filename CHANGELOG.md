@@ -4,6 +4,13 @@
 
 - Browse tenant inventory and observed LLDP neighbors. Build an ISP timeline from monitor, incident, MTR, SNMP and optional BGP evidence. Schedule hourly collector and RPKI watches, review their timestamps and apply notification rules.
 
+## Unreleased · Post-quantum by default
+
+- Setting `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` now turns on hybrid post-quantum HTTPS without `NEXUSNOC_TLS_MODE`. A plain HTTP listener on a non-loopback address, or behind an HTTPS proxy, logs a warning at startup.
+- Webhooks, chat and email notifications, RIPEstat, and HTTP and TLS checks offer X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first, with a classical fallback.
+- HTTP and TLS checks report the negotiated key exchange and whether it is post-quantum. The System page shows the cryptography in use.
+- Fix: successful sign-ins no longer count toward the per-address login limit, so operators sharing an office or VPN address can't lock each other out. Failed attempts are still limited.
+
 ## Unreleased · HTTPS
 
 - Require hybrid X25519/ML-KEM-768 key exchange for dashboard, API and health clients with the native TLS listener. Compose and Helm support operator-provided certificates.

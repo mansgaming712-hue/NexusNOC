@@ -47,3 +47,30 @@ func TestWebTransportConfiguration(t *testing.T) {
 		t.Fatal("accepted unknown TLS mode")
 	}
 }
+
+func TestCertificateEnablesHybridAndPlainHTTPAdvice(t *testing.T) {
+	for _, name := range []string{"MODE", "CERT_FILE", "KEY_FILE", "CA_FILE"} {
+		t.Setenv("NEXUSNOC_TLS_"+name, "")
+	}
+	t.Setenv("NEXUSNOC_TLS_CERT_FILE", "tls.crt")
+	t.Setenv("NEXUSNOC_TLS_KEY_FILE", "tls.key")
+	if tr, err := WebTransport("https://noc.example.test"); err != nil || tr.Mode != "hybrid-required" {
+		t.Fatalf("a certificate without a mode must select hybrid HTTPS: %+v %v", tr, err)
+	}
+	if tr, _ := WebTransport("https://noc.example.test"); tr.PlainHTTPAdvice(":8443", "https://noc.example.test") != "" {
+		t.Fatal("hybrid listener warned about plain HTTP")
+	}
+	t.Setenv("NEXUSNOC_TLS_MODE", "http")
+	if _, err := WebTransport("https://noc.example.test"); err == nil {
+		t.Fatal("explicit http mode accepted a certificate")
+	}
+	plain := Transport{Mode: "http"}
+	for addr, warn := range map[string]bool{"127.0.0.1:8080": false, "[::1]:8080": false, "localhost:8080": false, ":8080": true, "0.0.0.0:8080": true, "192.0.2.10:8080": true} {
+		if got := plain.PlainHTTPAdvice(addr, ""); (got != "") != warn {
+			t.Errorf("%s: advice %q", addr, got)
+		}
+	}
+	if plain.PlainHTTPAdvice("127.0.0.1:8080", "https://noc.example.test") == "" {
+		t.Error("no advice for a TLS-terminating proxy")
+	}
+}

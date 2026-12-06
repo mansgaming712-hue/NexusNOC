@@ -207,6 +207,9 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	if advice := cfg.Transport.PlainHTTPAdvice(cfg.Addr, cfg.PublicURL); advice != "" {
+		log.Warn(advice)
+	}
 	if generated {
 		log.Warn("no NEXUSNOC_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
 	}

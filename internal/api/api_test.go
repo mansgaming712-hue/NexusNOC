@@ -193,6 +193,28 @@ func TestLoginRateLimitPerIP(t *testing.T) {
 	}
 }
 
+// Operators behind one office or VPN address sign in many times; only failed attempts may use up the budget.
+func TestLoginRateLimitCountsOnlyFailures(t *testing.T) {
+	e := newEnv(t)
+	e.setup()
+	for i := 0; i < 15; i++ {
+		if _, b := e.login("owner@example.com", testPassword); b["_status"] != float64(200) {
+			t.Fatalf("successful login %d refused: %v", i, b)
+		}
+	}
+	var last float64
+	for i := 0; i < 11; i++ {
+		_, b := e.login("x"+strconv.Itoa(i)+"@example.com", "wrong-password-xyz")
+		last = b["_status"].(float64)
+	}
+	if last != 429 {
+		t.Fatalf("failed attempts must still be limited, got %v", last)
+	}
+	if _, b := e.login("owner@example.com", testPassword); b["_status"] != float64(429) {
+		t.Fatalf("a limited address must wait even with the right password: %v", b)
+	}
+}
+
 func TestCSRFAndOrigin(t *testing.T) {
 	e := newEnv(t)
 	c := e.setup()

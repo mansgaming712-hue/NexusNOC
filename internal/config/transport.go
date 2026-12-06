@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"net"
 	"net/url"
 	"os"
 )
@@ -12,7 +13,14 @@ import (
 type Transport struct{ Mode, CertFile, KeyFile, CAFile, ServerName string }
 
 func WebTransport(publicURL string) (Transport, error) {
-	t := Transport{Mode: env("NEXUSNOC_TLS_MODE", "http"), CertFile: os.Getenv("NEXUSNOC_TLS_CERT_FILE"), KeyFile: os.Getenv("NEXUSNOC_TLS_KEY_FILE"), CAFile: os.Getenv("NEXUSNOC_TLS_CA_FILE")}
+	t := Transport{Mode: os.Getenv("NEXUSNOC_TLS_MODE"), CertFile: os.Getenv("NEXUSNOC_TLS_CERT_FILE"), KeyFile: os.Getenv("NEXUSNOC_TLS_KEY_FILE"), CAFile: os.Getenv("NEXUSNOC_TLS_CA_FILE")}
+	if t.Mode == "" {
+		// A configured certificate means native HTTPS, and native HTTPS is always hybrid post-quantum.
+		t.Mode = "http"
+		if t.CertFile != "" || t.KeyFile != "" {
+			t.Mode = "hybrid-required"
+		}
+	}
 	switch t.Mode {
 	case "http":
 		if t.CertFile != "" || t.KeyFile != "" || t.CAFile != "" {
@@ -64,4 +72,24 @@ func (t Transport) ProbeTLS() (*tls.Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// PlainHTTPAdvice returns a warning for an HTTP listener, or "" when none applies. Behind an HTTPS reverse proxy the
+// proxy negotiates the browser's key exchange, so it must offer X25519MLKEM768 itself; on any other non-loopback
+// address the dashboard is served without TLS at all.
+func (t Transport) PlainHTTPAdvice(addr, publicURL string) string {
+	if t.Mode != "http" {
+		return ""
+	}
+	if u, err := url.Parse(publicURL); err == nil && u.Scheme == "https" {
+		return "HTTPS is terminated by a reverse proxy: make sure it offers the X25519MLKEM768 hybrid post-quantum group, or set NEXUSNOC_TLS_CERT_FILE and NEXUSNOC_TLS_KEY_FILE for native hybrid HTTPS (docs/post-quantum-tls.md)"
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() || host == "localhost" {
+		return ""
+	}
+	return "the dashboard is served over plain HTTP on a non-loopback address: set NEXUSNOC_TLS_CERT_FILE and NEXUSNOC_TLS_KEY_FILE for hybrid post-quantum HTTPS, or put it behind a proxy that offers X25519MLKEM768 (docs/post-quantum-tls.md)"
 }

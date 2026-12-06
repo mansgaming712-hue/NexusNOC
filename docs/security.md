@@ -26,6 +26,26 @@ don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as descr
 - Base images are pinned by digest. The final image has no package manager step and no shell scripts at runtime.
 - The data directory is created with mode 0700 and files with umask 077.
 
+## Post-quantum cryptography
+
+NexusNOC protects key exchange against "record now, decrypt later" attacks with hybrid post-quantum TLS, and uses
+only symmetric or hash-based primitives with 256-bit security for data it stores.
+
+| Where | What is used |
+|---|---|
+| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting a certificate. Classical-only clients are refused |
+| Behind a reverse proxy | The proxy negotiates with browsers. NexusNOC logs a warning at startup and the System page says so; configure the proxy for X25519MLKEM768 |
+| Outbound: webhooks, Slack, Discord, Teams, Telegram, email (TLS and STARTTLS), RIPEstat, HTTP and TLS checks | X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 offered first; classical groups only when the peer has none of them |
+| HTTP and TLS checks | Report the negotiated `key_exchange` and `post_quantum` for every monitored endpoint |
+| Stored credentials and MFA seeds | AES-256-GCM, key derived with HKDF-SHA256 |
+| Passwords; session and API tokens | Argon2id; random 256-bit tokens stored only as SHA-256 hashes |
+| Webhook signatures | HMAC-SHA256 |
+
+Certificates are still signed with classical algorithms (RSA or ECDSA), because browsers and public CAs don't issue
+post-quantum certificates yet. An attacker would need a quantum computer during the handshake, not later, to exploit
+that. SNMPv3 uses the AES-128 and SHA-2 options that the protocol defines; SNMPv2c is unencrypted. The **System** page
+shows the cryptography in use on a running instance.
+
 ## Accounts and sessions
 
 - **Passwords:** Argon2id (64 MiB, 3 passes, 2 lanes, 16-byte salt). 12 to 128 characters, not on a common-password

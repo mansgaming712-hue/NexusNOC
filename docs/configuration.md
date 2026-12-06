@@ -16,6 +16,9 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 | `NEXUSNOC_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout |
 | `NEXUSNOC_SECRET_KEY` | generated | **secret.** At least 32 characters. Encrypts stored notification credentials and MFA seeds. If unset, a random key is written to `DATA_DIR/secret.key` (mode 0600) and reused |
 | `NEXUSNOC_METRICS_TOKEN` | empty | **secret.** Enables `/metrics` with `Authorization: Bearer <token>`. With an empty token the endpoint returns 404 |
+| `NEXUSNOC_TLS_CERT_FILE`, `NEXUSNOC_TLS_KEY_FILE` | empty | Certificate chain and key for native HTTPS. Setting them turns on hybrid post-quantum HTTPS (TLS 1.3, X25519MLKEM768 only) with no other change. See [post-quantum-tls.md](post-quantum-tls.md) |
+| `NEXUSNOC_TLS_MODE` | `http`, or `hybrid-required` when a certificate is set | `hybrid-required` or `http`. `http` with a certificate is refused |
+| `NEXUSNOC_TLS_CA_FILE` | empty | CA bundle the local health checks trust for a private CA |
 | `NEXUSNOC_ALLOW_CIDRS` | empty | If set, probes may only go to these ranges (plus nothing on the hard-deny list) |
 | `NEXUSNOC_DENY_CIDRS` | empty | Extra ranges probes may never reach |
 | `NEXUSNOC_ALLOW_LOOPBACK` | `false` | Allow probing `127.0.0.0/8` and `::1` |

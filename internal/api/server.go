@@ -322,6 +322,15 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
+// refund removes the most recent hit for key, so an attempt that turned out legitimate doesn't use up the budget.
+func (l *limiter) refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if h := l.hits[key]; len(h) > 0 {
+		l.hits[key] = h[:len(h)-1]
+	}
+}
+
 // ---------- middleware ----------
 
 func (s *Server) headers(next http.Handler) http.Handler {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 )
 
 // HTTP performs one GET or HEAD request and reports status and phase timings.
@@ -66,7 +67,7 @@ func NewHTTP(raw string, timeout time.Duration, opt map[string]string, pol *poli
 	tr := &http.Transport{
 		Proxy:                  nil,
 		DialContext:            dialer(pol, timeout).DialContext,
-		TLSClientConfig:        &tls.Config{InsecureSkipVerify: p.Insecure, MinVersion: tls.VersionTLS12}, // #nosec G402 -- opt-in per check, shown in results
+		TLSClientConfig:        httpTLS(p.Insecure), // #nosec G402 -- skipping verification is opt-in per check and shown in results
 		DisableKeepAlives:      true,
 		ResponseHeaderTimeout:  timeout,
 		MaxResponseHeaderBytes: 64 << 10,
@@ -145,6 +146,12 @@ func (p *HTTP) Probe(ctx context.Context) Result {
 	if p.Insecure {
 		d["tls_verify"] = "skipped"
 	}
+	if resp.TLS != nil {
+		if kx, pq := pqtls.Describe(*resp.TLS); kx != "" {
+			d["key_exchange"] = kx
+			d["post_quantum"] = pq
+		}
+	}
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		c := resp.TLS.PeerCertificates[0]
 		d["cert_days_left"] = int(time.Until(c.NotAfter).Hours() / 24)
@@ -159,4 +166,11 @@ func (p *HTTP) Probe(ctx context.Context) Result {
 		res.Error = "keyword not found in body"
 	}
 	return res
+}
+
+// httpTLS offers hybrid post-quantum key exchange first. insecure skips certificate verification (opt-in per check).
+func httpTLS(insecure bool) *tls.Config {
+	c := pqtls.Client(tls.VersionTLS12)
+	c.InsecureSkipVerify = insecure // #nosec G402 -- opt-in per check, shown in results
+	return c
 }

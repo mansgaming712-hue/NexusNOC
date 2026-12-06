@@ -367,3 +367,34 @@ func TestCleanError(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+func TestTLSAndHTTPReportPostQuantumKeyExchange(t *testing.T) {
+	pol := localPolicy(t)
+	cert, pool := selfSigned(t, time.Now().Add(30*24*time.Hour))
+	for _, tc := range []struct {
+		curve tls.CurveID
+		pq    bool
+	}{{tls.X25519MLKEM768, true}, {tls.X25519, false}} {
+		ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}, CurvePreferences: []tls.CurveID{tc.curve}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })}
+		go func() { _ = srv.Serve(ln) }()
+		port := ln.Addr().(*net.TCPAddr).Port
+		p := &TLS{Host: "127.0.0.1", Port: port, Timeout: 2 * time.Second, ServerName: "lab.test", Roots: pool, Policy: pol}
+		r := p.Probe(context.Background())
+		if !r.OK || r.Detail["key_exchange"] != tc.curve.String() || r.Detail["post_quantum"] != tc.pq {
+			t.Fatalf("tls check %v: %+v", tc.curve, r)
+		}
+		h, err := NewHTTP("https://127.0.0.1:"+strconv.Itoa(port)+"/", 2*time.Second, map[string]string{"insecure": "true"}, pol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hr := h.Probe(context.Background())
+		if !hr.OK || hr.Detail["key_exchange"] != tc.curve.String() || hr.Detail["post_quantum"] != tc.pq {
+			t.Fatalf("http check %v: %+v", tc.curve, hr)
+		}
+		_ = srv.Close()
+	}
+}
