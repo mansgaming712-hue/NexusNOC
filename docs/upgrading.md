@@ -47,6 +47,6 @@ The Compose upgrade path above uses the same binary and migrations but wasn't ru
 - `nexusnoc_write_failures_total` now counts failed write attempts rather than samples, because failed samples are
   now retried instead of dropped. Alerts on that metric may need a new threshold.
 
-### To 0.2.0-dev
+### To 0.2.0
 
-Prepare Prometheus credentials before deploying. Migration 4 adds unpublished monitor status fields and an index. Migration 5 scopes active incidents to their tenants, preserves historical incident IDs and initializes high-water IDs for monitors, MTR targets and alert rules. Existing sessions start with zero recorded MFA attempts. Existing MTR configurations above the cap are retained, with a bounded subset scheduled. Back up the volume and encryption key before starting the upgrade. A cold v0.1 restore into schema 5 preserved login, site and channel decryption. [Verification](phase-a-verification.md)
+Migrations 4–9 apply at startup. Prepare Prometheus credentials before deploying. Migration 4 adds unpublished monitor status fields and an index. Migration 5 scopes active incidents to their tenants, preserves historical incident IDs and initializes high-water IDs for monitors, MTR targets and alert rules. Existing sessions start with zero recorded MFA attempts. Existing MTR configurations above the cap are retained, with a bounded subset scheduled. Back up the volume and encryption key before starting the upgrade. A cold v0.1 restore into schema 5 preserved login, site and channel decryption. [Verification](phase-a-verification.md)

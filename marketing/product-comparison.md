@@ -2,9 +2,9 @@
 
 A rough guide from the maintainers' knowledge of each project's public documentation. It wasn't re-checked against
 their latest releases for this document, and none of the other products was run side by side. Projects change; check
-their docs before relying on this, and send a correction if something is wrong. "No" for NexusNOC means "not in 0.1". The 0.2.0-dev column describes the development line, which is not released yet.
+their docs before relying on this, and send a correction if something is wrong. "No" for NexusNOC means "not in 0.1". The 0.2 column describes the 0.2.0 alpha.
 
-| | NexusNOC 0.1 | NexusNOC 0.2.0-dev | Uptime Kuma | SmokePing | LibreNMS | Zabbix |
+| | NexusNOC 0.1 | NexusNOC 0.2 | Uptime Kuma | SmokePing | LibreNMS | Zabbix |
 |---|---|---|---|---|---|---|
 | Licence | Apache-2.0 | Apache-2.0 | MIT | GPL-2.0 | GPL-3.0 | AGPL-3.0 (7.0+) |
 | Language / storage | Go, SQLite | Go, SQLite | Node.js, SQLite or MariaDB | Perl, RRD | PHP, MySQL/MariaDB | C/PHP, SQL database |
