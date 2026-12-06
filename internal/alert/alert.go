@@ -34,7 +34,7 @@ const (
 )
 
 // Metrics lists every metric.
-var Metrics = []string{MetricDown, MetricLoss, MetricLatencyAvg, MetricLatencyP95, MetricJitter, MetricCertDays, MetricAnomaly}
+var Metrics = append(append([]string{MetricDown, MetricLoss, MetricLatencyAvg, MetricLatencyP95, MetricJitter, MetricCertDays, MetricAnomaly}, snmpMetrics...), routingMetrics...)
 
 // Ops lists comparison operators.
 var Ops = []string{">", ">=", "<", "<="}
@@ -49,6 +49,9 @@ func ValidRule(r *store.Rule) error {
 	}
 	if !contains(Metrics, r.Metric) {
 		return fmt.Errorf("metric must be one of %s", strings.Join(Metrics, ", "))
+	}
+	if (contains(snmpMetrics, r.Metric) || contains(routingMetrics, r.Metric)) && (r.MonitorID != nil || r.Window != 1) {
+		return fmt.Errorf("device and routing rules use one observation per evaluation and cannot select a monitor")
 	}
 	if !contains(Ops, r.Op) {
 		return fmt.Errorf("op must be one of %s", strings.Join(Ops, " "))
@@ -299,7 +302,7 @@ func (e *Engine) Observe(ctx context.Context, o Observation) {
 		if !ok {
 			continue
 		}
-		e.evaluate(ctx, r, m, v)
+		e.evaluate(ctx, r, subject{TenantID: m.TenantID, Name: m.Name, Description: "Monitor " + m.Name + " (" + m.Kind + " " + m.Target + ")", Demo: m.Demo, MonitorID: &m.ID, Dependency: m.Options["depends_on"]}, v, Fingerprint(r.ID, m.ID))
 	}
 	// The baseline learns after scoring so a spike is judged against the past.
 	if len(o.Window) > 0 && !last.Lost {
@@ -314,8 +317,14 @@ func Fingerprint(ruleID, monitorID int64) string {
 	return "r" + strconv.FormatInt(ruleID, 10) + ":m" + strconv.FormatInt(monitorID, 10)
 }
 
-func (e *Engine) evaluate(ctx context.Context, r store.Rule, m store.Monitor, v float64) {
-	fp := Fingerprint(r.ID, m.ID)
+type subject struct {
+	TenantID                      int64
+	Name, Description, Dependency string
+	Demo                          bool
+	MonitorID, DeviceID           *int64
+}
+
+func (e *Engine) evaluate(ctx context.Context, r store.Rule, m subject, v float64, fp string) {
 	e.mu.Lock()
 	st := e.state[fp]
 	if st == nil {
@@ -342,12 +351,16 @@ func (e *Engine) evaluate(ctx context.Context, r store.Rule, m store.Monitor, v 
 	}
 }
 
-func (e *Engine) suppressed(ctx context.Context, m store.Monitor) string {
-	if in, _ := e.Store.InMaintenance(ctx, m.TenantID, m.ID, e.Now().UnixMilli()); in {
+func (e *Engine) suppressed(ctx context.Context, m subject) string {
+	var mid int64
+	if m.MonitorID != nil {
+		mid = *m.MonitorID
+	}
+	if in, _ := e.Store.InMaintenance(ctx, m.TenantID, mid, e.Now().UnixMilli()); in {
 		return "maintenance window"
 	}
-	if dep := m.Options["depends_on"]; dep != "" {
-		if id, err := strconv.ParseInt(dep, 10, 64); err == nil && id != m.ID && e.Down(id) {
+	if dep := m.Dependency; dep != "" {
+		if id, err := strconv.ParseInt(dep, 10, 64); err == nil && id != mid && e.Down(id) {
 			if parent, err := e.Store.GetMonitor(ctx, m.TenantID, id); err == nil {
 				return "parent " + parent.Name + " is down"
 			}
@@ -356,18 +369,18 @@ func (e *Engine) suppressed(ctx context.Context, m store.Monitor) string {
 	return ""
 }
 
-func (e *Engine) fire(ctx context.Context, r store.Rule, m store.Monitor, v float64, fp string, st *ruleState) {
+func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, fp string, st *ruleState) {
 	if why := e.suppressed(ctx, m); why != "" {
-		e.publish(m.TenantID, "alert.suppressed", map[string]any{"rule_id": r.ID, "monitor_id": m.ID, "reason": why, "value": v})
+		e.publish(m.TenantID, "alert.suppressed", map[string]any{"rule_id": r.ID, "monitor_id": m.MonitorID, "snmp_device_id": m.DeviceID, "reason": why, "value": v})
 		return
 	}
 	title := fmt.Sprintf("%s: %s %s %s (now %s)", m.Name, r.Metric, r.Op, fmtNum(r.Threshold), fmtNum(v))
-	rid, mid := r.ID, m.ID
-	inc, isNew, err := e.Store.OpenIncident(ctx, &store.Incident{TenantID: m.TenantID, RuleID: &rid, MonitorID: &mid, Fingerprint: fp, Title: title, Severity: r.Severity, LastValue: &v})
+	rid := r.ID
+	inc, isNew, err := e.Store.OpenIncident(ctx, &store.Incident{TenantID: m.TenantID, RuleID: &rid, MonitorID: m.MonitorID, DeviceID: m.DeviceID, Fingerprint: fp, Title: title, Severity: r.Severity, LastValue: &v})
 	if err != nil || !isNew {
 		return
 	}
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title})
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
 	e.publish(m.TenantID, "incident.opened", inc)
 
 	e.mu.Lock()
@@ -381,15 +394,15 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m store.Monitor, v floa
 		return
 	}
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.opened", Title: title, Severity: r.Severity, Status: store.IncidentOpen,
-		Body: "Monitor " + m.Name + " (" + m.Kind + " " + m.Target + ")", Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
+		Body: m.Description, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
 }
 
-func (e *Engine) recover(ctx context.Context, r store.Rule, m store.Monitor, v float64, fp string) {
-	inc, err := e.Store.OpenIncidentByFingerprint(ctx, fp)
+func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64, fp string) {
+	inc, err := e.Store.OpenIncidentByFingerprint(ctx, m.TenantID, fp)
 	if err != nil {
 		return
 	}
-	if err := e.Store.ResolveIncident(ctx, inc.TenantID, inc.ID); err != nil {
+	if err := e.Store.ResolveIncident(ctx, m.TenantID, inc.ID); err != nil {
 		return
 	}
 	msg := fmt.Sprintf("Recovered: %s is %s (threshold %s %s)", r.Metric, fmtNum(v), r.Op, fmtNum(r.Threshold))
@@ -400,7 +413,8 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m store.Monitor, v f
 		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
 }
 
-func (e *Engine) allow(tenantID int64) bool {
+// AllowNotification reserves one notification from the tenant budget shared by alerts and tests.
+func (e *Engine) AllowNotification(tenantID int64) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.Now()
@@ -422,7 +436,7 @@ func (e *Engine) send(ctx context.Context, tenantID int64, channels []int64, inc
 	if len(channels) == 0 || e.Notifier == nil {
 		return
 	}
-	if !e.allow(tenantID) {
+	if !e.AllowNotification(tenantID) {
 		for _, c := range channels {
 			id := incidentID
 			_ = e.Store.AddDelivery(ctx, store.Delivery{TenantID: tenantID, ChannelID: c, IncidentID: &id, Event: m.Event, Status: "rate_limited", Error: "tenant notification limit reached"})

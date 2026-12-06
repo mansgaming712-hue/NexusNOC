@@ -1,6 +1,6 @@
 # Architecture
 
-NexusNOC 0.1 is a single process. This page describes its parts, how data moves, and the decisions behind them.
+NexusNOC is a single process. This page describes its parts, how data moves, and the decisions behind them.
 Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md).
 
 ![Architecture](../.github/assets/diagrams/architecture.png)
@@ -41,7 +41,7 @@ Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md
 5. Every state change is published on the hub. Browsers subscribe over Server-Sent Events, filtered to their tenant.
 
 MTR sessions run alongside: each session sends rounds of probes with increasing TTL, keeps per-hop statistics, and
-writes a snapshot per round. A changed hop sequence becomes a route-change event.
+persists snapshots at a bounded interval. A changed hop sequence becomes a route-change event.
 
 ## Tenancy
 
@@ -55,3 +55,21 @@ A single binary with SQLite starts with one command, needs no external database,
 10 seconds on four cores with no missed ticks ([BENCHMARK_REPORT.md](../BENCHMARK_REPORT.md)). The cost is no high
 availability; see [high-availability.md](high-availability.md). Distributed agents and an external database are on the
 [roadmap](../ROADMAP.md).
+
+## Publication and metrics
+
+```mermaid
+flowchart LR
+    Policy[Tenant target policy] --> Probe[Scheduled checks and MTR]
+    Probe --> Queue[Bounded write queue]
+    Queue --> DB[(SQLite)]
+    Admin[Administrator session] --> Publication[Publish or revoke a monitor label]
+    Publication --> DB
+    Guest[Guest with opaque link] --> Status[Read last published observation]
+    Status --> DB
+    Scheduler[Runtime counters] --> Metrics[Authenticated metrics endpoint]
+    Metrics --> Prometheus
+    Prometheus --> Grafana
+```
+
+The status projection computes freshness when a guest reads the link. The metrics endpoint exposes process metrics to the scrape identity. Monitor labels and targets remain outside that endpoint.

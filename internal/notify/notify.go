@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 )
 
 // Kinds of channel.
@@ -116,7 +117,7 @@ func (s *Sender) client() *http.Client {
 		Transport: &http.Transport{
 			Proxy:             nil,
 			DialContext:       (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext,
-			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+			TLSClientConfig:   pqtls.Client(tls.VersionTLS12),
 			DisableKeepAlives: true,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are not followed") },
@@ -223,7 +224,7 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 	_ = conn.SetDeadline(deadline)
 	var cl *smtp.Client
 	if c.SMTPPort == 465 {
-		tc := tls.Client(conn, &tls.Config{ServerName: c.SMTPHost, MinVersion: tls.VersionTLS12})
+		tc := tls.Client(conn, smtpTLS(c.SMTPHost))
 		cl, err = smtp.NewClient(tc, c.SMTPHost)
 	} else {
 		cl, err = smtp.NewClient(conn, c.SMTPHost)
@@ -235,7 +236,7 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 	defer cl.Close()
 	if c.SMTPPort != 465 {
 		if ok, _ := cl.Extension("STARTTLS"); ok {
-			if err := cl.StartTLS(&tls.Config{ServerName: c.SMTPHost, MinVersion: tls.VersionTLS12}); err != nil {
+			if err := cl.StartTLS(smtpTLS(c.SMTPHost)); err != nil {
 				return err
 			}
 		} else if !s.SMTPInsecure {
@@ -289,4 +290,11 @@ func (s *Sender) Retry(ctx context.Context, kind string, c Config, m Message, at
 		backoff *= 3
 	}
 	return attempts, err
+}
+
+// smtpTLS verifies the relay's certificate for host and offers hybrid post-quantum key exchange first.
+func smtpTLS(host string) *tls.Config {
+	c := pqtls.Client(tls.VersionTLS12)
+	c.ServerName = host
+	return c
 }

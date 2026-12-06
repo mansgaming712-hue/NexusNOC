@@ -18,22 +18,23 @@ NexusNOC shows a gap, never an estimate.
 It replaces [Who's On My WiFi](https://github.com/mansgaming712-hue/-who-on-my-wifi), which only listed devices on a home
 network. NexusNOC is a different, broader tool: it is built for people who run networks and need evidence.
 
-> **Status: 0.1.0, early.** The core described below is implemented and tested. Large parts of the original product plan
-> (SNMP, flow analytics, BGP, distributed agents, high availability) are **not built yet**; see
-> [Current limitations](#current-limitations) and the [roadmap](ROADMAP.md).
+> **Development branch · 0.2.0-dev.** The published alpha is v0.1.0. This branch adds authenticated metrics, opt-in monitor status links, a responsive browser-tested UI and single-node deployment assets. The verification record distinguishes local runs from cluster and release gates. [Verification](docs/phase-a-verification.md)
 
-## Demo
+The dashboard and API support mandatory hybrid post-quantum key exchange over HTTPS. [Set up hybrid TLS](docs/post-quantum-tls.md)
 
-<p align="center"><img src=".github/assets/demo/demo.gif" alt="NexusNOC demo: eight checks, a planned outage of the cache node opening a critical incident and recovering, and continuous MTR" width="900"></p>
+Explore configured targets and the LLDP neighbors reported by enrolled devices. [Network topology](docs/topology.md)
 
-What you see: the labelled demo running its built-in lab on loopback. The cache node is taken down on purpose for 90
-seconds, its check fails, a critical incident opens, and both recover when the service comes back. Every number is a real
-measurement read from NexusNOC's API during the recording, played back 8× faster
-([MP4](.github/assets/demo/demo.mp4), [still](.github/assets/demo/preview.png)).
+Compare local measurements with public collector observations in a printable [ISP evidence timeline](docs/isp-evidence.md).
 
-It is a drawing of that API data made with [`tools/demo-render`](tools/demo-render), **not a screenshot of the web UI**:
-the environment this release was built in had no browser. Screenshots of the UI itself will follow; until then, run the
-demo yourself, it takes about a minute.
+[Release candidate notes and upgrade procedure](docs/network-intelligence-candidate.md)
+
+## The running application
+
+![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, RPKI routing watch, incidents and SLA reports](.github/assets/demo/tour.gif)
+
+The tour is recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and a live RIPEstat RPKI watch for 193.0.0.0/21. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP topology, routing watches, incidents and SLA reports. Rebuild it with `tools/demo-render/tour.sh`. [MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif)
+
+The wallboard recording shows the built-in loopback lab in a real Chromium window. The demo label stays visible while the clock and measurements update. A paused check, lost reply or unavailable measurement retains its own state. [Desktop overview](.github/assets/screenshots/overview-desktop.png) · [Mobile overview](.github/assets/screenshots/overview-mobile.png)
 
 ## What it does today
 
@@ -72,7 +73,8 @@ demo yourself, it takes about a minute.
 - Multi-tenant, with role-based access (super admin, tenant admin, operator, auditor, viewer) and scoped API tokens.
 - Argon2id passwords, TOTP two-factor with recovery codes, session management, lockout, CSRF protection, audit log.
 - Live command centre and a full-screen NOC wallboard, updated over Server-Sent Events.
-- REST API with a generated OpenAPI 3.1 document, Prometheus metrics, health and readiness checks.
+- REST API with OpenAPI 3.1, bearer-authenticated Prometheus scrapes, Grafana dashboard, health and readiness checks.
+- Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
 
 </td></tr>
 </table>
@@ -129,9 +131,9 @@ capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page sh
 |---|---|
 | Linux amd64 (container or binary) | Tested in CI on Ubuntu; the container is the main target |
 | Linux arm64 (binary) | Cross-compiled by the release script; not tested on arm64 hardware yet |
-| macOS amd64, arm64 (binary) | Cross-compiled only; not tested on macOS yet |
+| macOS | arm64 development binary, SQLite migration, restore and browser suite exercised on Apple M2. amd64 runtime verification remains open |
 | Windows amd64 (binary) | Cross-compiled only; raw-socket ICMP and MTR are untested there |
-| Browsers | Modern evergreen browsers. Not yet validated in a browser test suite (see limitations) |
+| Browsers | Playwright on desktop and mobile-size Chromium. Firefox, Safari and physical mobile devices remain unverified |
 
 ## Security model
 
@@ -180,13 +182,11 @@ The full list is in [docs/limitations.md](docs/limitations.md). The most importa
   topology maps, distributed agents, high availability, automation runbooks, SSO (OIDC/SAML).
 - One node with SQLite. There is no clustering; back up the data volume (see
   [docs/disaster-recovery.md](docs/disaster-recovery.md)).
-- No browser-based end-to-end tests yet, and no screenshots of the web UI (the demo GIF is drawn from API data).
-- Kubernetes manifests are not provided yet; [docs/kubernetes.md](docs/kubernetes.md) explains what a deployment needs.
+- Kubernetes uses one SQLite writer and a persistent volume. The chart, static manifests and cluster verification instructions are in [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Roadmap
 
-Next up (0.2): browser end-to-end tests and real UI screenshots, a Grafana dashboard, Kubernetes manifests, and public
-status pages. Then SNMP polling, remote probe agents and discovery (0.3). [ROADMAP.md](ROADMAP.md) explains the order.
+The development sequence is core hardening, read-only SNMP, passive BGP and RPKI, authorized inventory and topology, then incident correlation and ISP reports. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
 
 ## Contributing
 
@@ -203,3 +203,5 @@ described in [SECURITY.md](SECURITY.md).
 
 Apache License 2.0, see [LICENSE](LICENSE). Third-party licences are listed in
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Read the [SNMP enrollment and measurement guide](docs/snmp.md) for the development branch.

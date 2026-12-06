@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased · Network evidence
+
+- Browse tenant inventory and observed LLDP neighbors. Build an ISP timeline from monitor, incident, MTR, SNMP and optional BGP evidence. Schedule hourly collector and RPKI watches, review their timestamps and apply notification rules.
+
+## Unreleased · Post-quantum by default
+
+- Setting `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` now turns on hybrid post-quantum HTTPS without `NEXUSNOC_TLS_MODE`. A plain HTTP listener on a non-loopback address, or behind an HTTPS proxy, logs a warning at startup.
+- Webhooks, chat and email notifications, RIPEstat, and HTTP and TLS checks offer X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 first, with a classical fallback.
+- HTTP and TLS checks report the negotiated key exchange and whether it is post-quantum. The System page shows the cryptography in use.
+- Fix: successful sign-ins no longer count toward the per-address login limit, so operators sharing an office or VPN address can't lock each other out. Failed attempts are still limited.
+
+## Unreleased · HTTPS
+
+- Require hybrid X25519/ML-KEM-768 key exchange for dashboard, API and health clients with the native TLS listener. Compose and Helm support operator-provided certificates.
+
+## Unreleased · Passive routing development branch
+
+- Inspect IPv4 and IPv6 RIB snapshots by collector, ASN prefix periods and route updates, with reporting peer, AS path and timestamp.
+- Compare successive announcements and inspect observed multi-origin prefixes. Query current RIPEstat RPKI validation with stale or unavailable data shown explicitly.
+
+## Unreleased · SNMP development branch
+
+- Enroll a single authorized SNMPv2c or SNMPv3 authPriv device and rotate its encrypted credential from the device inventory.
+- Inspect timestamped interface counters, bandwidth and utilization. Discontinuities and ambiguous wraps leave rates unavailable.
+- Inspect standard host resources and physical entity sensors exposed by enrolled devices.
+
+
+## Unreleased · 0.2.0-dev
+
+- Publish and revoke a per-monitor status link from an administrator session. The guest view shows an explicit label, current observation state and observation time.
+- Enable the Prometheus endpoint with a dedicated bearer token or token file. Existing unauthenticated scrapes require configuration before upgrading. Import the scheduler and storage dashboard into Grafana.
+- Use single-node Helm and static Kubernetes manifests with persistent storage, mounted secrets and network policies. See the validation boundaries for each deployment mode.
+- Navigate the tenant UI at desktop and mobile widths. Browser checks cover keyboard navigation, publishing, anonymous access and revocation.
+- Apply migrations 4 and 5 at startup. They add publications, durable identities for monitored objects, tenant-scoped incident deduplication and persisted MFA attempt accounting. Back up the database and key together before upgrading.
+- Correct queued observation ownership, session lifecycle and interactive work limits. [Verification and release gates](docs/phase-a-verification.md)
+
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
 ## [0.1.0] - 2026-11-29

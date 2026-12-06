@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -182,15 +183,33 @@ func TestTenantScopeAtProbeTime(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	base, _ := policy.New(policy.Config{AllowLoopback: true})
 	m := store.Monitor{Name: "h", Kind: "tcp", Target: "localhost", Port: port, IntervalS: 10, TimeoutMS: 1000, Options: map[string]string{}}
-	if res, err := RunOnce(context.Background(), m, base); err != nil || !res.OK {
+	if res, err := runOnce(context.Background(), m, base); err != nil || !res.OK {
 		t.Fatalf("base policy: %+v %v", res, err)
 	}
 	scoped, _ := base.Restrict([]string{"10.0.0.0/8"})
-	res, err := RunOnce(context.Background(), m, scoped)
+	res, err := runOnce(context.Background(), m, scoped)
 	if err == nil && res.OK {
 		t.Fatal("probe reached an address outside the tenant scope")
 	}
 	if msg := fmt.Sprint(err, res.Error); !strings.Contains(msg, "not allowed by policy") {
 		t.Fatalf("refused for the wrong reason: %s", msg)
+	}
+}
+
+func TestImmediateProbeSharesWorkerLimit(t *testing.T) {
+	s := New(nil, nil, nil, nil, nil, 4)
+	for range cap(s.sem) {
+		s.sem <- struct{}{}
+	}
+	if _, err := s.TestOnce(context.Background(), store.Monitor{}); !errors.Is(err, ErrTestBusy) {
+		t.Fatal(err)
+	}
+	if len(s.manual) != 0 {
+		t.Fatal("manual reservation leaked")
+	}
+	<-s.sem
+	s.manual <- struct{}{}
+	if _, err := s.TestOnce(context.Background(), store.Monitor{}); !errors.Is(err, ErrTestBusy) {
+		t.Fatal(err)
 	}
 }

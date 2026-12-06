@@ -6,6 +6,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -46,7 +47,7 @@ var (
 // SampleWriter stores batches of samples. *store.Store implements it; tests
 // substitute a failing one.
 type SampleWriter interface {
-	InsertSamples(ctx context.Context, rows []store.SampleRow) error
+	InsertSamples(ctx context.Context, rows []store.SampleRow) (int64, error)
 }
 
 // Metrics are exported on /metrics. All counters are cumulative.
@@ -112,6 +113,7 @@ type Scheduler struct {
 	RawRetention, AggRetention time.Duration
 
 	sem    chan struct{}
+	manual chan struct{}
 	writes chan store.SampleRow
 	mu     sync.Mutex
 	loops  map[int64]*loop
@@ -124,7 +126,7 @@ func New(st *store.Store, pol *policy.Policy, al *alert.Engine, h *hub.Hub, log 
 		workers = 64
 	}
 	return &Scheduler{wake: make(chan struct{}, 1), Store: st, Policy: pol, Alerts: al, Hub: h, Log: log, RawRetention: 7 * 24 * time.Hour, AggRetention: 90 * 24 * time.Hour,
-		sem: make(chan struct{}, workers), writes: make(chan store.SampleRow, WriteQueue), loops: map[int64]*loop{}}
+		sem: make(chan struct{}, workers), manual: make(chan struct{}, max(1, workers/4)), writes: make(chan store.SampleRow, WriteQueue), loops: map[int64]*loop{}}
 }
 
 // Workers is the pool size.
@@ -342,7 +344,7 @@ func (s *Scheduler) attempt(ctx context.Context, m store.Monitor, p probe.Prober
 
 // Record stores one result and updates live state, alerts and the hub.
 func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at time.Time, res probe.Result) {
-	row := store.SampleRow{MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
+	row := store.SampleRow{TenantID: m.TenantID, MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
 	sample := stats.Sample{At: at, Lost: !res.OK}
 	if res.OK {
 		us := res.RTT.Microseconds()
@@ -433,7 +435,7 @@ func (s *Scheduler) writer(ctx context.Context) {
 			}
 			n := min(len(pending), BatchSize)
 			wctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err := w.InsertSamples(wctx, pending[:n])
+			written, err := w.InsertSamples(wctx, pending[:n])
 			cancel()
 			if err != nil {
 				s.M.WritesFailed.Add(1)
@@ -447,7 +449,8 @@ func (s *Scheduler) writer(ctx context.Context) {
 				s.M.WritePending.Store(int64(len(pending)))
 				return false
 			}
-			s.M.WritesOK.Add(int64(n))
+			s.M.WritesOK.Add(written)
+			s.M.WriteDropped.Add(int64(n) - written)
 			pending = append(pending[:0], pending[n:]...)
 			if backoff > 0 && s.Log != nil {
 				s.Log.Info("sample writes recovered")
@@ -455,7 +458,11 @@ func (s *Scheduler) writer(ctx context.Context) {
 			backoff, nextTry = 0, time.Time{}
 			s.M.WriteFailingSince.Store(0)
 		}
-		s.M.WritePending.Store(int64(len(pending)))
+		if backoff > 0 {
+			s.M.WritePending.Store(int64(len(pending)))
+		} else {
+			s.M.WritePending.Store(0)
+		}
 		return true
 	}
 	for {
@@ -533,9 +540,29 @@ func (s *Scheduler) LiveOne(tenantID, id int64) (Live, []stats.Sample, bool) {
 	return l.live, l.ring.Samples(), true
 }
 
-// RunOnce executes a probe immediately (the "test now" button). It records
+// ErrTestBusy signals that another attempt must wait for capacity.
+var ErrTestBusy = errors.New("probe test capacity reached")
+
+// TestOnce admits an interactive check to the same worker budget as scheduled checks.
+func (s *Scheduler) TestOnce(ctx context.Context, m store.Monitor) (probe.Result, error) {
+	select {
+	case s.manual <- struct{}{}:
+		defer func() { <-s.manual }()
+	default:
+		return probe.Result{}, ErrTestBusy
+	}
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	default:
+		return probe.Result{}, ErrTestBusy
+	}
+	return runOnce(ctx, m, s.policy(m.TenantID))
+}
+
+// runOnce executes one immediate probe for its caller. It records
 // nothing; it only reports what happened.
-func RunOnce(ctx context.Context, m store.Monitor, pol *policy.Policy) (probe.Result, error) {
+func runOnce(ctx context.Context, m store.Monitor, pol *policy.Policy) (probe.Result, error) {
 	p, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, pol)
 	if err != nil {
 		return probe.Result{}, err

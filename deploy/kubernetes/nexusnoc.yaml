@@ -1,0 +1,108 @@
+---
+# Source: nexusnoc/templates/resources.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nexusnoc
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: nexusnoc}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              nexusnoc-client: "true"
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+
+---
+# Source: nexusnoc/templates/resources.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nexusnoc-data
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: "5Gi"}
+
+---
+# Source: nexusnoc/templates/resources.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: nexusnoc
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/instance: nexusnoc}
+  ports: [{name: http, port: 8080, targetPort: http}]
+
+---
+# Source: nexusnoc/templates/resources.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexusnoc
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: nexusnoc}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: nexusnoc}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nexusnoc
+          image: "nexusnoc:local"
+          imagePullPolicy: IfNotPresent
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: NEXUSNOC_DATA_DIR, value: /data}
+            - {name: NEXUSNOC_SECRET_KEY_FILE, value: /etc/nexusnoc/secret-key}
+            - {name: NEXUSNOC_METRICS_TOKEN_FILE, value: /etc/nexusnoc/metrics-token}
+            - {name: NEXUSNOC_PUBLIC_URL, value: ""}
+            - {name: NEXUSNOC_SNMP_WORKERS, value: "2"}
+            - {name: NEXUSNOC_ALLOW_CIDRS, value: ""}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_RAW]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 2, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 15}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: secrets, mountPath: /etc/nexusnoc, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: nexusnoc-data}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 16Mi}
+        - name: secrets
+          secret: {secretName: nexusnoc-secrets, defaultMode: 0440}

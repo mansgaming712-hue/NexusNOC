@@ -1,5 +1,9 @@
 # Test report
 
+## Development branch verification on 2026-12-02
+
+The macOS arm64 run passed 103 Go test functions under the race detector. The raw ICMP loopback test skipped for missing socket permission. Eight Vitest tests passed. Chromium passed all six navigation, keyboard and publishing scenarios across two viewports and the desktop recording test. The duplicate mobile recording is intentionally skipped. Cold recovery from both a fresh database and v0.1 passed with schema 5. The remainder of this document records the earlier v0.1 Linux run. [Commands and outstanding gates](docs/phase-a-verification.md)
+
 Run on 2026-11-29 in a Linux amd64 sandbox (Intel Xeon 2.1 GHz, 4 cores, 16 GB RAM), Go 1.26.11, Node.js 22. Tests
 ran as root, so the raw-socket ICMP and MTR tests ran fully instead of skipping. CI runs the same suite on Linux, macOS
 and Windows.

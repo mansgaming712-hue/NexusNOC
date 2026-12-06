@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 )
 
 // TLS performs a TLS handshake and reports the certificate's validity.
@@ -43,6 +44,8 @@ func (p *TLS) Probe(ctx context.Context) Result {
 		// Verification is done below so an invalid chain is reported, not just refused.
 		Config: &tls.Config{ServerName: sni, InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}, // #nosec G402 -- verified manually below
 	}
+	// Hybrid post-quantum groups are offered first so the result shows whether the server supports them.
+	d.Config.CurvePreferences = pqtls.Client(0).CurvePreferences
 	start := time.Now()
 	c, err := d.DialContext(ctx, "tcp", addr)
 	rtt := time.Since(start)
@@ -66,6 +69,10 @@ func (p *TLS) Probe(ctx context.Context) Result {
 		"handshake_ms":   float64(rtt) / float64(time.Millisecond),
 		"address":        addr,
 		"chain_verified": false,
+	}
+	if kx, pq := pqtls.Describe(st); kx != "" {
+		detail["key_exchange"] = kx
+		detail["post_quantum"] = pq
 	}
 	inter := x509.NewCertPool()
 	for _, ic := range st.PeerCertificates[1:] {

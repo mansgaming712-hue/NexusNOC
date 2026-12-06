@@ -13,6 +13,7 @@ import (
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
+	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 	"github.com/mansgaming712-hue/nexusnoc/internal/version"
 )
@@ -145,6 +146,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"version": version.Version, "commit": version.Commit, "go": runtime.Version(), "uptime_s": int(time.Since(s.started).Seconds()),
 		"demo":         s.Cfg.Demo,
 		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
+		"crypto":       cryptoSummary(s.Cfg.Transport.Mode, s.Cfg.PublicURL),
 		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
@@ -162,15 +164,18 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, out)
 }
 
-// metrics exposes Prometheus text format. If NEXUSNOC_METRICS_TOKEN is set,
-// the request needs "Authorization: Bearer <token>".
+// Metrics contain instance-wide counters and use a dedicated scrape credential.
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
-	if s.Cfg.MetricsToken != "" {
-		tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !auth.EqualHash(auth.HashToken(tok), auth.HashToken(s.Cfg.MetricsToken)) {
-			fail(w, http.StatusUnauthorized, "unauthenticated", "metrics token required")
-			return
-		}
+	w.Header().Set("Cache-Control", "no-store")
+	if s.Cfg.MetricsToken == "" {
+		notFound(w)
+		return
+	}
+	tok, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !bearer || !auth.EqualHash(auth.HashToken(tok), auth.HashToken(s.Cfg.MetricsToken)) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+		fail(w, http.StatusUnauthorized, "unauthenticated", "metrics token required")
+		return
 	}
 	m := &s.Sched.M
 	var ms runtime.MemStats
@@ -178,6 +183,13 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	line := func(name, help, typ string, v any) {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n", name, help, name, typ, name, v)
+	}
+	if s.SNMP != nil {
+		line("nexusnoc_snmp_poll_cycles_total", "SNMP collection cycles with a persisted result.", "counter", s.SNMP.M.Polls.Load())
+		line("nexusnoc_snmp_poll_failures_total", "Persisted cycles reporting an unsuccessful SNMP poll.", "counter", s.SNMP.M.Failed.Load())
+		line("nexusnoc_snmp_in_flight", "Devices being polled by SNMP workers.", "gauge", s.SNMP.M.InFlight.Load())
+		line("nexusnoc_snmp_interface_samples_total", "Interface observations committed by SNMP workers.", "counter", s.SNMP.M.InterfaceSamples.Load())
+		line("nexusnoc_snmp_store_errors_total", "SNMP worker database errors.", "counter", s.SNMP.M.StoreErrors.Load())
 	}
 	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
 	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
@@ -190,7 +202,7 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
 	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
 	line("nexusnoc_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
-	line("nexusnoc_write_dropped_total", "Samples lost: write queue full, retry buffer full, or database failing at shutdown.", "counter", m.WriteDropped.Load())
+	line("nexusnoc_write_dropped_total", "Samples discarded at capacity, on stale monitor ownership, or after failed shutdown writes.", "counter", m.WriteDropped.Load())
 	line("nexusnoc_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
 	line("nexusnoc_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
 	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())
@@ -254,7 +266,11 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 	}
 	from, to := s.timeRange(r, 24*time.Hour)
 	sla := s.computeSLA(ctx, *m, from, to)
-	roll, _ := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
+	roll, err := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	var worst []store.Rollup
 	for _, x := range roll {
 		if x.Sent > 0 && x.Recv < x.Sent {
@@ -267,39 +283,74 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 	if len(worst) > 20 {
 		worst = worst[:20]
 	}
-	incs, _ := s.Store.IncidentsBetween(ctx, p.TenantID, from, to)
-	var mine []store.Incident
-	for _, x := range incs {
-		if x.MonitorID != nil && *x.MonitorID == m.ID {
-			mine = append(mine, x)
-		}
+	mine, err := s.Store.MonitorIncidentsBetween(ctx, p.TenantID, m.ID, from, to)
+	if err != nil {
+		storeErr(w, s, err)
+		return
 	}
 	out := map[string]any{
 		"title":   "Network evidence report: " + m.Name,
 		"monitor": m, "from": from, "to": to, "generated_at": time.Now().UnixMilli(), "demo": s.Cfg.Demo || m.Demo,
 		"availability": sla, "worst_loss_buckets": emptyIfNil(worst), "incidents": emptyIfNil(mine),
 		"limitations": []string{
-			"Measurements are from this NexusNOC instance's vantage point only.",
+			"Local measurements reflect this instance. Additional targets and the public prefix are operator selections. Coincident events do not establish causation.",
+			"Timeline includes the 20 highest-loss buckets, up to 200 route changes, up to 32 recent interface samples, and up to 50 public updates from one collector in the final hour.",
 			"Loss at an intermediate MTR hop that does not continue to later hops usually reflects ICMP rate limiting, not forwarding loss.",
 			"Periods without measurements are reported as gaps, not as uptime.",
 		},
 	}
+	timeline := monitorEvidence(*m, worst, mine, from, to)
 	if mid := queryInt(r, "mtr_id", 0, 0, 1<<62); mid > 0 {
-		if t, err := s.Store.GetMTRTarget(ctx, p.TenantID, mid); err == nil {
-			ch, _ := s.Store.RouteChanges(ctx, p.TenantID, t.ID, 200)
-			var inRange []store.RouteChangeRow
-			for _, c := range ch {
-				if c.TS >= from && c.TS < to {
-					inRange = append(inRange, c)
-				}
-			}
-			hist, _ := s.Store.MTRHistory(ctx, p.TenantID, t.ID, from, to, 1)
-			out["mtr"] = map[string]any{"target": t, "route_changes": emptyIfNil(inRange), "latest_snapshot": emptyIfNil(hist)}
-			if st, ok := s.MTR.StatusOne(p.TenantID, t.ID); ok {
-				out["mtr_live"] = st.Snapshot
-			}
+		t, err := s.Store.GetMTRTarget(ctx, p.TenantID, mid)
+		if err != nil {
+			storeErr(w, s, err)
+			return
 		}
+		ch, err := s.Store.RouteChangesBetween(ctx, p.TenantID, t.ID, from, to, 200)
+		if err != nil {
+			storeErr(w, s, err)
+			return
+		}
+		for _, c := range ch {
+			timeline = append(timeline, evidenceEvent{c.TS, "MTR path", t.Name, fmt.Sprintf("Hop %d: %s → %s (%s)", c.TTL, c.Before, c.After, c.Reason)})
+		}
+		hist, err := s.Store.MTRHistory(ctx, p.TenantID, t.ID, from, to, 1)
+		if err != nil {
+			storeErr(w, s, err)
+			return
+		}
+		out["mtr"] = map[string]any{"target": t, "route_changes": emptyIfNil(ch), "latest_snapshot": emptyIfNil(hist)}
+		if st, ok := s.MTR.StatusOne(p.TenantID, t.ID); ok {
+			out["mtr_live"] = st.Snapshot
+		}
+	}
+	if !s.addEvidence(w, r, out, timeline, from, to) {
+		return
 	}
 	s.audit(r, "report.isp", "monitor:"+idStr(m.ID), "ok")
 	writeJSON(w, 200, out)
+}
+
+// cryptoSummary describes the key exchange and storage protection in use, for the System page.
+func cryptoSummary(mode, publicURL string) map[string]any {
+	inbound := "plain HTTP (loopback or a trusted network)"
+	switch {
+	case mode == "hybrid-required":
+		inbound = "TLS 1.3, X25519MLKEM768 only (hybrid post-quantum)"
+	case strings.HasPrefix(publicURL, "https://"):
+		inbound = "HTTPS at the reverse proxy: check that it offers X25519MLKEM768"
+	}
+	names := make([]string, 0, 3)
+	for _, id := range pqtls.Preferred {
+		if pqtls.IsHybrid(id) {
+			names = append(names, id.String())
+		}
+	}
+	return map[string]any{
+		"inbound_key_exchange":        inbound,
+		"inbound_post_quantum":        mode == "hybrid-required",
+		"outbound_key_exchange_first": strings.Join(names, ", ") + " (classical fallback for peers without them)",
+		"stored_secrets":              "AES-256-GCM, key derived with HKDF-SHA256",
+		"passwords":                   "Argon2id",
+	}
 }

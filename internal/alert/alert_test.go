@@ -2,6 +2,7 @@ package alert
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -156,16 +157,36 @@ func TestTenantRateLimit(t *testing.T) {
 	_, e, _, _ := setup(t)
 	n := 0
 	for i := 0; i < 100; i++ {
-		if e.allow(1) {
+		if e.AllowNotification(1) {
 			n++
 		}
 	}
 	if n != NotifyPerMinute {
 		t.Fatal(n)
 	}
-	if !e.allow(2) {
+	if !e.AllowNotification(2) {
 		t.Fatal("limit leaked across tenants")
 	}
 }
 
 func itoa(i int64) string { return fmtNum(float64(i)) }
+
+func TestNotificationTestRespectsQueueCapacity(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q := NewQueue(ctx, nil, nil, nil, 0)
+	q.tests <- struct{}{}
+	if _, err := q.DeliverTest(ctx, 1, 1, notify.Message{}); !errors.Is(err, ErrTestBusy) {
+		t.Fatal(err)
+	}
+	<-q.tests
+	for range cap(q.jobs) {
+		q.jobs <- job{}
+	}
+	if _, err := q.DeliverTest(ctx, 1, 1, notify.Message{}); !errors.Is(err, ErrTestBusy) {
+		t.Fatal(err)
+	}
+	if len(q.tests) != 0 {
+		t.Fatal("capacity leaked on admission failure")
+	}
+}

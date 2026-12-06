@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, del, post } from "../lib/api";
 import { useGet, useNow } from "../lib/hooks";
@@ -91,7 +92,7 @@ export function MTRPage({ path }: { path: string }) {
                 A continuous MTR shows where along the path loss or latency starts.
               </Empty>
             ) : (
-              <table className="t">
+              <Table label="MTR targets">
                 <thead>
                   <tr>
                     <th>State</th>
@@ -107,7 +108,7 @@ export function MTRPage({ path }: { path: string }) {
                   {list.map((x) => (
                     <tr key={x.target.id} className="click" onClick={() => navigate(`/mtr/${x.target.id}`)}>
                       <td>
-                        <Pill status={x.state === "error" ? "down" : x.state === "paused" ? "paused" : x.dest_ttl ? "up" : "pending"}>{x.state === "error" ? "Error" : x.state === "paused" ? "Paused" : x.dest_ttl ? "Reached" : "Tracing"}</Pill>
+                        <Pill status={x.state === "error" ? "down" : x.state === "paused" ? "paused" : x.dest_ttl ? "up" : "pending"}>{x.state === "error" ? "Error" : x.state === "paused" ? "Paused" : x.state === "pending" ? "Pending" : x.dest_ttl ? "Reached" : "Tracing"}</Pill>
                       </td>
                       <td className="name">
                         <a href={`#/mtr/${x.target.id}`} onClick={(e) => e.stopPropagation()} style={{ color: "var(--text)" }}>
@@ -123,7 +124,7 @@ export function MTRPage({ path }: { path: string }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )
           }
         </Async>
@@ -195,8 +196,7 @@ export function MTRDetail({ id }: { id: number }) {
                 {!snap || snap.hops.length === 0 ? (
                   <Empty title="No hops yet">The first rounds are being sent.</Empty>
                 ) : (
-                  <div className="table-wrap">
-                    <table className="t">
+                  <Table label="Trace hops">
                       <thead>
                         <tr>
                           <th className="num">#</th>
@@ -252,8 +252,7 @@ export function MTRDetail({ id }: { id: number }) {
                           );
                         })}
                       </tbody>
-                    </table>
-                  </div>
+                    </Table>
                 )}
               </Card>
               <div className="grid cols-2">

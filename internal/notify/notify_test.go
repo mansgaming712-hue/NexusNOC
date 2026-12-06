@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -104,5 +105,27 @@ func TestValidate(t *testing.T) {
 	}
 	if Validate(KindEmail, Config{SMTPHost: "m", SMTPPort: 587, From: "a@b.c", To: "x@y.z,w@v.u"}) != nil {
 		t.Fatal("valid email refused")
+	}
+}
+
+func TestWebhookReachesPostQuantumOnlyServer(t *testing.T) {
+	var kx tls.CurveID
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { kx = r.TLS.CurveID }))
+	srv.TLS = &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}}
+	srv.StartTLS()
+	defer srv.Close()
+	s := sender(t)
+	// The test server's certificate isn't trusted by the sender, so trust it for this request only.
+	tr := srv.Client().Transport.(*http.Transport)
+	cfg := s.client()
+	cfg.Transport.(*http.Transport).TLSClientConfig.RootCAs = tr.TLSClientConfig.RootCAs
+	req, _ := http.NewRequest("POST", srv.URL, nil)
+	resp, err := cfg.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if kx != tls.X25519MLKEM768 {
+		t.Fatalf("negotiated %v", kx)
 	}
 }

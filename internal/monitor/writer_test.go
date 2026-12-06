@@ -18,15 +18,15 @@ type flakyWriter struct {
 	rows  []store.SampleRow
 }
 
-func (f *flakyWriter) InsertSamples(_ context.Context, rows []store.SampleRow) error {
+func (f *flakyWriter) InsertSamples(_ context.Context, rows []store.SampleRow) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.down {
-		return errors.New("database is locked")
+		return 0, errors.New("database is locked")
 	}
 	f.rows = append(f.rows, rows...)
-	return nil
+	return int64(len(rows)), nil
 }
 
 func (f *flakyWriter) set(down bool) { f.mu.Lock(); f.down = down; f.mu.Unlock() }
@@ -60,6 +60,7 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { s.writer(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
 	for i := range 1200 {
 		s.writes <- store.SampleRow{MonitorID: 1, TS: int64(i), OK: true}
 	}
@@ -67,14 +68,17 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 	if s.WriteFailingFor() <= 0 {
 		t.Fatal("failing duration not reported during the outage")
 	}
+	if s.M.WritePending.Load() == 0 {
+		t.Fatal("failed writes did not appear in the retry gauge")
+	}
 	if fw.stored() != 0 {
 		t.Fatal("rows stored while the database was down")
 	}
 	fw.set(false)
-	waitFor(t, 3*time.Second, func() bool { return fw.stored() == 1200 })
-	if s.WriteFailingFor() != 0 || s.M.WritePending.Load() != 0 {
-		t.Fatalf("not healthy after recovery: failing=%v pending=%d", s.WriteFailingFor(), s.M.WritePending.Load())
-	}
+	// The store acknowledges its write before the writer publishes the retry gauges.
+	waitFor(t, 3*time.Second, func() bool {
+		return fw.stored() == 1200 && s.WriteFailingFor() == 0 && s.M.WritePending.Load() == 0
+	})
 	if s.M.WriteDropped.Load() != 0 {
 		t.Fatalf("dropped %d samples", s.M.WriteDropped.Load())
 	}
@@ -84,8 +88,6 @@ func TestWriterRetriesAfterOutage(t *testing.T) {
 			t.Fatalf("row %d has ts %d", i, r.TS)
 		}
 	}
-	cancel()
-	<-done
 }
 
 // Backoff keeps a dead database from being hammered.
@@ -166,5 +168,21 @@ func TestWriterShutdown(t *testing.T) {
 		if down && s.M.WriteDropped.Load() != 300 {
 			t.Fatalf("dropped=%d, want 300 counted", s.M.WriteDropped.Load())
 		}
+	}
+}
+
+// A partially filled healthy batch has not entered the retry buffer.
+func TestHealthyBatchDoesNotReportRetries(t *testing.T) {
+	s := New(nil, nil, nil, nil, nil, 1)
+	s.Writer = &flakyWriter{}
+	s.writes = make(chan store.SampleRow)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.writer(ctx) }()
+	defer func() { cancel(); <-done }()
+	s.writes <- store.SampleRow{TS: 1}
+	s.writes <- store.SampleRow{TS: 2}
+	if retries := s.M.WritePending.Load(); retries != 0 {
+		t.Fatalf("healthy buffer reported %d retries", retries)
 	}
 }

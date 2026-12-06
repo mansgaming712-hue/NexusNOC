@@ -96,7 +96,7 @@ func scanMonitor(sc interface{ Scan(...any) error }) (*Monitor, error) {
 func (s *Store) CreateMonitor(ctx context.Context, m *Monitor) error {
 	m.CreatedAt = Now()
 	opts, _ := json.Marshal(m.Options)
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO monitors(tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO monitors(id, tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='monitors'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.TenantID, m.SiteID, m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, string(opts), m.Tags, b2i(m.Enabled), b2i(m.Demo), m.CreatedAt)
 	if err != nil {
 		return err
@@ -153,6 +153,7 @@ func (s *Store) CountMonitors(ctx context.Context, tenantID int64) (int, error) 
 
 // SampleRow is one stored measurement. RTTus is nil for failed attempts.
 type SampleRow struct {
+	TenantID  int64  `json:"-"` // ownership captured when the probe was scheduled
 	MonitorID int64  `json:"monitor_id"`
 	TS        int64  `json:"ts"`
 	OK        bool   `json:"ok"`
@@ -162,26 +163,37 @@ type SampleRow struct {
 }
 
 // InsertSamples writes a batch in one transaction.
-func (s *Store) InsertSamples(ctx context.Context, rows []SampleRow) error {
+func (s *Store) InsertSamples(ctx context.Context, rows []SampleRow) (int64, error) {
 	if len(rows) == 0 {
-		return nil
+		return 0, nil
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	st, err := tx.PrepareContext(ctx, `INSERT INTO samples(monitor_id, ts, ok, rtt_us, error, detail) VALUES (?, ?, ?, ?, ?, ?)`)
+	defer tx.Rollback()
+	st, err := tx.PrepareContext(ctx, `INSERT INTO samples(monitor_id, ts, ok, rtt_us, error, detail)
+		SELECT id, ?, ?, ?, ?, ? FROM monitors WHERE id=? AND tenant_id=?`)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer st.Close()
+	var written int64
 	for _, r := range rows {
-		if _, err := st.ExecContext(ctx, r.MonitorID, r.TS, b2i(r.OK), r.RTTus, r.Error, r.Detail); err != nil {
-			return err
+		res, err := st.ExecContext(ctx, r.TS, b2i(r.OK), r.RTTus, r.Error, r.Detail, r.MonitorID, r.TenantID)
+		if err != nil {
+			return 0, err
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		written += n
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return written, nil
 }
 
 // Samples returns samples of a tenant's monitor in [from, to), oldest first.
@@ -384,15 +396,23 @@ func scanMTR(sc interface{ Scan(...any) error }) (*MTRTarget, error) {
 	return &t, err
 }
 
+// MTR holds one raw socket per active target. Storage admission is atomic across API clients.
+const MaxMTRPerTenant = 64
+const MaxMTRTargets = 256
+
+var ErrMTRCapacity = errors.New("MTR target limit reached")
+
 func (s *Store) CreateMTRTarget(ctx context.Context, t *MTRTarget) error {
 	t.CreatedAt = Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO mtr_targets(tenant_id, name, target, ipv6, interval_s, max_hops, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.TenantID, t.Name, t.Target, b2i(t.IPv6), t.IntervalS, t.MaxHops, b2i(t.Enabled), t.CreatedAt)
-	if err != nil {
-		return err
+	err := s.DB.QueryRowContext(ctx, `INSERT INTO mtr_targets(id,tenant_id,name,target,ipv6,interval_s,max_hops,enabled,created_at)
+		SELECT last_id+1,?,?,?,?,?,?,?,? FROM object_sequences WHERE kind='mtr_targets'
+		AND (SELECT count(*) FROM mtr_targets WHERE tenant_id=?) < ?
+		AND (SELECT count(*) FROM mtr_targets) < ? RETURNING id`,
+		t.TenantID, t.Name, t.Target, b2i(t.IPv6), t.IntervalS, t.MaxHops, b2i(t.Enabled), t.CreatedAt, t.TenantID, MaxMTRPerTenant, MaxMTRTargets).Scan(&t.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrMTRCapacity
 	}
-	t.ID, _ = res.LastInsertId()
-	return nil
+	return err
 }
 
 func (s *Store) GetMTRTarget(ctx context.Context, tenantID, id int64) (*MTRTarget, error) {
@@ -404,7 +424,9 @@ func (s *Store) ListMTRTargets(ctx context.Context, tenantID int64) ([]MTRTarget
 }
 
 func (s *Store) AllEnabledMTRTargets(ctx context.Context) ([]MTRTarget, error) {
-	return s.queryMTR(ctx, `SELECT `+mtrCols+` FROM mtr_targets WHERE enabled = 1`)
+	return s.queryMTR(ctx, `SELECT `+mtrCols+` FROM
+		(SELECT *, row_number() OVER (PARTITION BY tenant_id ORDER BY id) AS rank FROM mtr_targets WHERE enabled=1)
+		WHERE rank<=? ORDER BY rank,id LIMIT ?`, MaxMTRPerTenant, MaxMTRTargets)
 }
 
 func (s *Store) queryMTR(ctx context.Context, q string, args ...any) ([]MTRTarget, error) {
@@ -428,8 +450,8 @@ func (s *Store) DeleteMTRTarget(ctx context.Context, tenantID, id int64) error {
 	return affected(s.DB.ExecContext(ctx, `DELETE FROM mtr_targets WHERE id = ? AND tenant_id = ?`, id, tenantID))
 }
 
-func (s *Store) SaveMTRSnapshot(ctx context.Context, targetID, ts int64, data []byte) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO mtr_snapshots(target_id, ts, data) VALUES (?, ?, ?)`, targetID, ts, string(data))
+func (s *Store) SaveMTRSnapshot(ctx context.Context, tenantID, targetID, ts int64, data []byte) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO mtr_snapshots(target_id, ts, data) SELECT id, ?, ? FROM mtr_targets WHERE id=? AND tenant_id=?`, ts, string(data), targetID, tenantID)
 	return err
 }
 
@@ -458,8 +480,8 @@ func (s *Store) MTRHistory(ctx context.Context, tenantID, targetID, from, to int
 	return out, rows.Err()
 }
 
-func (s *Store) SaveRouteChange(ctx context.Context, targetID, ts int64, ttl int, before, after, reason string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO route_changes(target_id, ts, ttl, before, after, reason) VALUES (?, ?, ?, ?, ?, ?)`, targetID, ts, ttl, before, after, reason)
+func (s *Store) SaveRouteChange(ctx context.Context, tenantID, targetID, ts int64, ttl int, before, after, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO route_changes(target_id, ts, ttl, before, after, reason) SELECT id, ?, ?, ?, ?, ? FROM mtr_targets WHERE id=? AND tenant_id=?`, ts, ttl, before, after, reason, targetID, tenantID)
 	return err
 }
 
@@ -473,8 +495,12 @@ type RouteChangeRow struct {
 }
 
 func (s *Store) RouteChanges(ctx context.Context, tenantID, targetID int64, limit int) ([]RouteChangeRow, error) {
+	return s.RouteChangesBetween(ctx, tenantID, targetID, 0, 1<<63-1, limit)
+}
+
+func (s *Store) RouteChangesBetween(ctx context.Context, tenantID, targetID, from, to int64, limit int) ([]RouteChangeRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.target_id, c.ts, c.ttl, c.before, c.after, c.reason FROM route_changes c JOIN mtr_targets t ON t.id = c.target_id
-		WHERE t.tenant_id = ? AND c.target_id = ? ORDER BY c.ts DESC LIMIT ?`, tenantID, targetID, limit)
+		WHERE t.tenant_id = ? AND c.target_id = ? AND c.ts>=? AND c.ts<? ORDER BY c.ts DESC,c.id DESC LIMIT ?`, tenantID, targetID, from, to, limit)
 	if err != nil {
 		return nil, err
 	}

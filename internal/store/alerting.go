@@ -103,7 +103,7 @@ func scanRule(sc interface{ Scan(...any) error }) (*Rule, error) {
 
 func (s *Store) CreateRule(ctx context.Context, r *Rule) error {
 	r.CreatedAt = Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO alert_rules(tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO alert_rules(id, tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='alert_rules'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.TenantID, r.Name, r.MonitorID, r.Metric, r.Op, r.Threshold, r.Window, r.ForCount, r.Severity, r.CooldownS, joinIDs(r.ChannelIDs), b2i(r.Enabled), r.CreatedAt)
 	if err != nil {
 		return err
@@ -163,6 +163,7 @@ type Incident struct {
 	TenantID    int64    `json:"tenant_id"`
 	RuleID      *int64   `json:"rule_id"`
 	MonitorID   *int64   `json:"monitor_id"`
+	DeviceID    *int64   `json:"snmp_device_id,omitempty"`
 	Fingerprint string   `json:"fingerprint"`
 	Title       string   `json:"title"`
 	Severity    string   `json:"severity"`
@@ -175,13 +176,13 @@ type Incident struct {
 	LastValue   *float64 `json:"last_value"`
 }
 
-const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value`
+const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id`
 
 func scanIncident(sc interface{ Scan(...any) error }) (*Incident, error) {
 	var x Incident
 	var rule, mon sql.NullInt64
 	var lv sql.NullFloat64
-	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv)
+	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -200,25 +201,39 @@ func scanIncident(sc interface{ Scan(...any) error }) (*Incident, error) {
 // OpenIncident creates an incident unless one with the same fingerprint is
 // already open (deduplication). It returns the incident and whether it is new.
 func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool, error) {
-	if cur, err := scanIncident(s.DB.QueryRowContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE fingerprint = ? AND status != 'resolved'`, x.Fingerprint)); err == nil {
-		_, _ = s.DB.ExecContext(ctx, `UPDATE incidents SET last_value = ? WHERE id = ?`, x.LastValue, cur.ID)
-		return cur, false, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return nil, false, err
-	}
-	x.Status, x.OpenedAt = IncidentOpen, Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO incidents(tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, last_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, err
 	}
-	x.ID, _ = res.LastInsertId()
-	return x, true, nil
+	defer tx.Rollback()
+	x.Status, x.OpenedAt = IncidentOpen, Now()
+	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(tenant_id,fingerprint) WHERE status!='resolved' DO NOTHING`,
+		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID)
+	if err != nil {
+		return nil, false, err
+	}
+	count, err := res.RowsAffected()
+	if err != nil {
+		return nil, false, err
+	}
+	if count == 1 {
+		x.ID, err = res.LastInsertId()
+	} else {
+		x, err = scanIncident(tx.QueryRowContext(ctx, `UPDATE incidents SET last_value=? WHERE tenant_id=? AND fingerprint=? AND status!='resolved' RETURNING `+incidentCols, x.LastValue, x.TenantID, x.Fingerprint))
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	return x, count == 1, nil
 }
 
 // OpenIncidentByFingerprint returns the unresolved incident for fp, if any.
-func (s *Store) OpenIncidentByFingerprint(ctx context.Context, fp string) (*Incident, error) {
-	return scanIncident(s.DB.QueryRowContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE fingerprint = ? AND status != 'resolved'`, fp))
+func (s *Store) OpenIncidentByFingerprint(ctx context.Context, tenantID int64, fp string) (*Incident, error) {
+	return scanIncident(s.DB.QueryRowContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id=? AND fingerprint = ? AND status != 'resolved'`, tenantID, fp))
 }
 
 func (s *Store) GetIncident(ctx context.Context, tenantID, id int64) (*Incident, error) {
@@ -301,8 +316,8 @@ func (s *Store) IncidentEvents(ctx context.Context, tenantID, incidentID int64) 
 }
 
 // ResolvedIncidents returns incidents resolved or opened within [from, to) for MTTx.
-func (s *Store) IncidentsBetween(ctx context.Context, tenantID, from, to int64) ([]Incident, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id = ? AND opened_at >= ? AND opened_at < ? ORDER BY opened_at`, tenantID, from, to)
+func (s *Store) MonitorIncidentsBetween(ctx context.Context, tenantID, monitorID, from, to int64) ([]Incident, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id = ? AND monitor_id = ? AND opened_at < ? AND (resolved_at=0 OR resolved_at>=?) ORDER BY opened_at,id`, tenantID, monitorID, to, from)
 	if err != nil {
 		return nil, err
 	}

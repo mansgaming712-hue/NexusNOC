@@ -28,7 +28,7 @@ minute) 90 days.
 | `nexusnoc_write_failures_total` | Flat. Each failed batch is kept and retried with backoff (1 s doubling to 30 s) |
 | `nexusnoc_write_pending` | 0. Samples held for retry; at most 10,000, oldest dropped first |
 | `nexusnoc_write_failing_seconds` | 0. Over 30 s and `/readyz` returns 503 |
-| `nexusnoc_write_dropped_total` | 0. Non-zero means samples were lost: the queue or retry buffer was full, or the database still refused writes at shutdown. They show as gaps |
+| `nexusnoc_write_dropped_total` | 0. Non-zero means samples were lost: the queue or retry buffer was full, the original monitor was deleted before persistence, or the database still refused writes at shutdown. They show as gaps |
 | `nexusnoc_notification_queue_depth` | Near 0 |
 | `nexusnoc_sse_dropped_total` | Low; a slow browser tab gets disconnected and reconnects |
 

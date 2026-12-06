@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -121,7 +122,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	if err := s.Store.CreateSession(r.Context(), &store.Session{IDHash: auth.HashToken(raw), UserID: u.ID, CSRF: csrf, MFAOK: mfaOK,
+	if err := s.Store.CreateSession(r.Context(), u, &store.Session{IDHash: auth.HashToken(raw), UserID: u.ID, CSRF: csrf, MFAOK: mfaOK,
 		CreatedAt: now, ExpiresAt: now + SessionIdle.Milliseconds(), LastSeen: now, IP: s.clientIP(r), UserAgent: ua}); err != nil {
 		return "", err
 	}
@@ -170,7 +171,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if u.LockedUntil > now {
 		auth.VerifyDummy(req.Password)
 		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "locked")
-		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed+" (or the account is temporarily locked after repeated failures)")
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
 	ok, err := auth.VerifyPassword(req.Password, u.PasswordHash)
@@ -184,12 +185,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
-	_ = s.Store.RecordLoginSuccess(ctx, u.ID)
 	csrf, err := s.startSession(w, r, u, !u.MFAEnabled)
+	if errors.Is(err, store.ErrNotFound) {
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
+		return
+	}
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
+	// Only failed attempts count against the address budget: operators sharing one office or VPN address must not
+	// lock each other out by signing in.
+	s.loginIP.refund("login:" + ip)
 	outcome := "ok"
 	if u.MFAEnabled {
 		outcome = "mfa_pending"
@@ -227,19 +234,20 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	v, _ := s.mfaTries.LoadOrStore(p.Session.IDHash, new(int))
-	tries := v.(*int)
-	*tries++
-	if *tries > MFATries {
-		_ = s.Store.DeleteSession(ctx, p.Session.IDHash)
-		s.mfaTries.Delete(p.Session.IDHash)
+	if err := s.Store.ReserveMFAAttempt(ctx, p.Session.IDHash, MFATries); err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			internal(w, s, err)
+			return
+		}
 		s.audit(r, "auth.mfa", "", "too_many_attempts")
 		fail(w, http.StatusUnauthorized, "unauthenticated", "too many attempts; sign in again")
 		return
 	}
 	if s.checkSecondFactor(ctx, p.User, req.Code) {
-		_ = s.Store.MarkSessionMFA(ctx, p.Session.IDHash)
-		s.mfaTries.Delete(p.Session.IDHash)
+		if err := s.Store.MarkSessionMFA(ctx, p.Session.IDHash); err != nil {
+			storeErr(w, s, err)
+			return
+		}
 		s.audit(r, "auth.mfa", "", "ok")
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
@@ -292,6 +300,10 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p := getP(r)
+	if p.Session != nil && !p.Session.MFAOK {
+		writeJSON(w, 200, map[string]any{"mfa_pending": true, "csrf": p.Session.CSRF, "demo": s.Cfg.Demo})
+		return
+	}
 	t, _ := s.Store.GetTenant(r.Context(), p.TenantID)
 	perms := []auth.Permission{}
 	for _, x := range auth.RolePermissions(p.User.Role) {
@@ -337,11 +349,10 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.Store.SetPassword(ctx, p.User.ID, hash); err != nil {
+	if err := s.Store.SetPassword(ctx, p.User, hash, p.Session.IDHash); err != nil {
 		internal(w, s, err)
 		return
 	}
-	_ = s.Store.DeleteUserSessions(ctx, p.User.ID, p.Session.IDHash) // sign out everywhere else
 	s.audit(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -362,7 +373,7 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	if err := s.Store.SetMFA(r.Context(), p.User.ID, enc, false); err != nil {
+	if err := s.Store.StageMFA(r.Context(), p.User, enc); err != nil {
 		internal(w, s, err)
 		return
 	}
@@ -395,15 +406,10 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 	for i, c := range codes {
 		hashes[i] = auth.HashToken(auth.NormalizeRecoveryCode(c))
 	}
-	if err := s.Store.ReplaceRecoveryCodes(ctx, p.User.ID, hashes); err != nil {
-		internal(w, s, err)
+	if err := s.Store.SetMFA(ctx, p.User, true, hashes, p.Session.IDHash); err != nil {
+		storeErr(w, s, err)
 		return
 	}
-	if err := s.Store.SetMFA(ctx, p.User.ID, p.User.MFASecretEnc, true); err != nil {
-		internal(w, s, err)
-		return
-	}
-	_ = s.Store.DeleteUserSessions(ctx, p.User.ID, p.Session.IDHash)
 	s.audit(r, "auth.mfa_enable", "", "ok")
 	writeJSON(w, 200, map[string]any{"recovery_codes": codes})
 }
@@ -429,8 +435,10 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
-	_ = s.Store.SetMFA(ctx, p.User.ID, "", false)
-	_ = s.Store.ReplaceRecoveryCodes(ctx, p.User.ID, nil)
+	if err := s.Store.SetMFA(ctx, p.User, false, nil, p.Session.IDHash); err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	s.audit(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

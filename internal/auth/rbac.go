@@ -5,6 +5,8 @@ package auth
 type Permission string
 
 const (
+	PermSNMPManage     Permission = "snmp:manage"
+	PermStatusPublish  Permission = "status:publish"  // session-only, tenant administration
 	PermRead           Permission = "read"            // dashboards, monitors, incidents, metrics
 	PermMonitorsWrite  Permission = "monitors:write"  // create/edit/delete checks and MTR targets
 	PermIncidentsWrite Permission = "incidents:write" // ack, assign, note, resolve
@@ -17,8 +19,8 @@ const (
 )
 
 var rolePerms = map[string][]Permission{
-	"super_admin":  {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermTenantsManage, PermSettingsManage},
-	"tenant_admin": {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead},
+	"super_admin":  {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermTenantsManage, PermSettingsManage, PermStatusPublish, PermSNMPManage},
+	"tenant_admin": {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermStatusPublish, PermSNMPManage},
 	"operator":     {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite},
 	"auditor":      {PermRead, PermAuditRead},
 	"viewer":       {PermRead},

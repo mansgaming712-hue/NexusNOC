@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useMemo, useState } from "react";
 import { ApiError, post } from "../lib/api";
 import { useGet, useNow } from "../lib/hooks";
@@ -41,7 +42,7 @@ export function IncidentsPage() {
             list.length === 0 ? (
               <Empty title={f === "active" ? "No active incidents" : "No incidents"}>Incidents open when an alert rule fires and resolve on their own when it recovers.</Empty>
             ) : (
-              <table className="t">
+              <Table label="Incidents">
                 <thead>
                   <tr>
                     <th>Severity</th>
@@ -72,7 +73,7 @@ export function IncidentsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )
           }
         </Async>
@@ -117,6 +118,7 @@ export function IncidentDetail({ id }: { id: number }) {
                 <span className="faint">
                   opened {dateTime(i.opened_at)} · {i.resolved_at ? `lasted ${duration(i.opened_at, i.resolved_at)}` : `open for ${duration(i.opened_at, now)}`}
                 </span>
+                {i.snmp_device_id && <a href={"#/snmp/"+i.snmp_device_id}>View SNMP device</a>}
                 {i.monitor_id && <a href={`#/monitors/${i.monitor_id}`}>View monitor</a>}
               </span>
             }
@@ -182,7 +184,7 @@ export function IncidentDetail({ id }: { id: number }) {
             </Card>
             <div className="stack">
               <Card title="Details">
-                <table className="t">
+                <Table label="Incident timeline">
                   <tbody>
                     <tr>
                       <td className="faint">Last value</td>
@@ -205,7 +207,7 @@ export function IncidentDetail({ id }: { id: number }) {
                       <td className="mono">{i.fingerprint}</td>
                     </tr>
                   </tbody>
-                </table>
+                </Table>
               </Card>
               {write && users.data && i.status !== "resolved" && (
                 <Card title="Assign">

@@ -1,5 +1,17 @@
 # Security
 
+## Default encryption key
+
+The generated `secret.key` grants owner access on Unix. On Windows, the file has a protected ACL granting access to the running service account and LocalSystem. Opening an existing generated key restricts its permissions and preserves its bytes. For externally managed encryption keys use `NEXUSNOC_SECRET_KEY_FILE`. The first startup publishes the default key atomically on the data volume.
+
+## 0.2 development controls
+
+Scrapes require the configured metrics bearer. Anonymous monitor status requires an opt-in, revocable opaque key. Only a tenant administrator or super administrator using a session can manage a publication. Store a shareable label and limit proxy access logs for the status route. The application masks link keys in its access log.
+
+Browser session management and pre-MFA tenant selection are restricted. Session issuance checks the password and MFA state in the database transaction. Credential changes revoke other sessions in the same transaction. Attempts at the MFA challenge are reserved in SQLite, including across restarts. Interactive probes and notification tests use the same bounded workers as scheduled work. The tenant notification budget is shared with alert delivery.
+
+Raw MTR rechecks the tenant's destination policy before each round. Scope changes cancel that tenant's active sessions. Queued writes retain the original tenant and durable monitor identity. The branch verification record describes the local regression tests. [Verification](phase-a-verification.md)
+
 This page describes the protections in NexusNOC 0.1 and how they are tested. What we defend against, and what we
 don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
 
@@ -13,6 +25,26 @@ don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as descr
   is setuid.
 - Base images are pinned by digest. The final image has no package manager step and no shell scripts at runtime.
 - The data directory is created with mode 0700 and files with umask 077.
+
+## Post-quantum cryptography
+
+NexusNOC protects key exchange against "record now, decrypt later" attacks with hybrid post-quantum TLS, and uses
+only symmetric or hash-based primitives with 256-bit security for data it stores.
+
+| Where | What is used |
+|---|---|
+| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting a certificate. Classical-only clients are refused |
+| Behind a reverse proxy | The proxy negotiates with browsers. NexusNOC logs a warning at startup and the System page says so; configure the proxy for X25519MLKEM768 |
+| Outbound: webhooks, Slack, Discord, Teams, Telegram, email (TLS and STARTTLS), RIPEstat, HTTP and TLS checks | X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 offered first; classical groups only when the peer has none of them |
+| HTTP and TLS checks | Report the negotiated `key_exchange` and `post_quantum` for every monitored endpoint |
+| Stored credentials and MFA seeds | AES-256-GCM, key derived with HKDF-SHA256 |
+| Passwords; session and API tokens | Argon2id; random 256-bit tokens stored only as SHA-256 hashes |
+| Webhook signatures | HMAC-SHA256 |
+
+Certificates are still signed with classical algorithms (RSA or ECDSA), because browsers and public CAs don't issue
+post-quantum certificates yet. An attacker would need a quantum computer during the handshake, not later, to exploit
+that. SNMPv3 uses the AES-128 and SHA-2 options that the protocol defines; SNMPv2c is unencrypted. The **System** page
+shows the cryptography in use on a running instance.
 
 ## Accounts and sessions
 

@@ -1,3 +1,4 @@
+import { Table } from "../components/Table";
 import { useState, type FormEvent } from "react";
 import { ApiError, del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
@@ -48,7 +49,7 @@ export function SitesPage() {
               list.length === 0 ? (
                 <Empty title="No sites yet">Sites are optional. Assign one to a monitor in its settings.</Empty>
               ) : (
-                <table className="t">
+                <Table label="Sites">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -82,7 +83,7 @@ export function SitesPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               )
             }
           </Async>
@@ -162,7 +163,7 @@ export function UsersPage() {
         <Card flush>
           <Async q={q}>
             {(list) => (
-              <table className="t">
+              <Table label="Tenant users">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -217,14 +218,14 @@ export function UsersPage() {
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             )}
           </Async>
         </Card>
         <Card title="Roles">
           <Async q={roles}>
             {(info) => (
-              <table className="t">
+              <Table label="Role permissions">
                 <tbody>
                   {info.roles.map((r) => (
                     <tr key={r.role}>
@@ -233,7 +234,7 @@ export function UsersPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )}
           </Async>
         </Card>
@@ -330,7 +331,7 @@ export function TokensPage() {
               list.length === 0 ? (
                 <Empty title="No tokens" />
               ) : (
-                <table className="t">
+                <Table label="API tokens">
                   <thead>
                     <tr>
                       <th>Name</th>
@@ -369,7 +370,7 @@ export function TokensPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               )
             }
           </Async>
@@ -448,7 +449,7 @@ export function AuditPage() {
             list.length === 0 ? (
               <Empty title="No entries" />
             ) : (
-              <table className="t">
+              <Table label="Audit entries">
                 <thead>
                   <tr>
                     <th>When</th>
@@ -473,7 +474,7 @@ export function AuditPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )
           }
         </Async>
@@ -495,7 +496,7 @@ export function TenantsPage() {
         <Card flush>
           <Async q={q}>
             {(list) => (
-              <table className="t">
+              <Table label="Tenants">
                 <thead>
                   <tr>
                     <th>Name</th>
@@ -512,7 +513,7 @@ export function TenantsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             )}
           </Async>
         </Card>
@@ -552,6 +553,7 @@ interface SystemInfo {
   uptime_s: number;
   demo: boolean;
   capabilities: Record<string, boolean>;
+  crypto: Record<string, string | boolean>;
   scheduler: Record<string, number>;
   notifications: Record<string, number>;
   live: Record<string, number>;
@@ -560,7 +562,7 @@ interface SystemInfo {
 
 function KV({ obj }: { obj: Record<string, number | boolean | string> }) {
   return (
-    <table className="t">
+    <Table label="Platform metrics">
       <tbody>
         {Object.entries(obj).map(([k, v]) => (
           <tr key={k}>
@@ -569,7 +571,7 @@ function KV({ obj }: { obj: Record<string, number | boolean | string> }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -602,6 +604,14 @@ export function SystemPage() {
                 </div>
               )}
             </Card>
+            <Card title="Cryptography">
+              <KV obj={sys.crypto} />
+              {!sys.crypto.inbound_post_quantum && (
+                <div className="note" style={{ marginTop: 8 }}>
+                  Set NEXUSNOC_TLS_CERT_FILE and NEXUSNOC_TLS_KEY_FILE to serve the dashboard over hybrid post-quantum HTTPS, or configure your reverse proxy for X25519MLKEM768.
+                </div>
+              )}
+            </Card>
             <Card title="Scheduler">
               <KV obj={sys.scheduler} />
             </Card>
@@ -624,7 +634,7 @@ export function SystemPage() {
 
 interface OpenAPIDoc {
   info: { version: string; description: string };
-  paths: Record<string, Record<string, { "x-required-permission"?: string; security?: unknown[] }>>;
+  paths: Record<string, Record<string, { "x-required-permission"?: string; security?: Record<string,string[]>[] }>>;
 }
 
 export function ApiPage() {
@@ -646,7 +656,7 @@ export function ApiPage() {
             <div className="note" style={{ margin: 12 }}>
               {doc.info.description}
             </div>
-            <table className="t">
+            <Table label="API endpoints">
               <thead>
                 <tr>
                   <th>Method</th>
@@ -660,12 +670,12 @@ export function ApiPage() {
                     <tr key={method + path}>
                       <td className="mono small">{method.toUpperCase()}</td>
                       <td className="mono small">{path}</td>
-                      <td className="small">{op.security && op.security.length === 0 ? <span className="faint">public</span> : (op["x-required-permission"] ?? "signed in")}</td>
+                      <td className="small">{op.security && op.security.length === 0 ? <span className="faint">public</span> : (op.security?.some(s => "metricsBearer" in s) ? "scrape token" : op["x-required-permission"] ?? "signed in")}</td>
                     </tr>
                   )),
                 )}
               </tbody>
-            </table>
+            </Table>
           </Card>
         )}
       </Async>
@@ -836,7 +846,7 @@ function SessionsCard() {
     >
       <Async q={q}>
         {(list) => (
-          <table className="t">
+          <Table label="Signed-in sessions">
             <thead>
               <tr>
                 <th>Device</th>
@@ -857,7 +867,7 @@ function SessionsCard() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </Async>
     </Card>

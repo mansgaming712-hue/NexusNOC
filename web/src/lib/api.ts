@@ -50,7 +50,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const d = (data ?? {}) as { error?: string; code?: string };
-    if (res.status === 401 && !path.startsWith("/api/v1/auth/login")) unauthorized.forEach((f) => f());
+    if (res.status === 401 && !["/api/v1/auth/login", "/api/v1/auth/me"].includes(path)) unauthorized.forEach((f) => f());
     throw new ApiError(res.status, d.code ?? "error", d.error ?? `Request failed (${res.status})`);
   }
   return data as T;
