@@ -13,7 +13,7 @@ kubectl -n nexusnoc create secret generic nexusnoc-secrets \
   --from-file=metrics-token=/secure/nexusnoc-metrics-token
 helm upgrade --install nexusnoc deploy/helm/nexusnoc -n nexusnoc \
   --set image.repository=registry.example.net/ops/nexusnoc \
-  --set-string image.tag=0.2.0-dev --set publicURL=https://noc.example.net \
+  --set-string image.tag=0.2.0 --set publicURL=https://noc.example.net \
   --wait
 kubectl -n nexusnoc get deployments,pods,pvc,services
 ```

@@ -18,7 +18,7 @@ NexusNOC shows a gap, never an estimate.
 It replaces [Who's On My WiFi](https://github.com/mansgaming712-hue/-who-on-my-wifi), which only listed devices on a home
 network. NexusNOC is a different, broader tool: it is built for people who run networks and need evidence.
 
-> **Development branch · 0.2.0-dev.** The published alpha is v0.1.0. This branch adds authenticated metrics, opt-in monitor status links, a responsive browser-tested UI and single-node deployment assets. The verification record distinguishes local runs from cluster and release gates. [Verification](docs/phase-a-verification.md)
+> **0.2.0 (alpha).** Adds read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
 
 The dashboard and API support mandatory hybrid post-quantum key exchange over HTTPS. [Set up hybrid TLS](docs/post-quantum-tls.md)
 

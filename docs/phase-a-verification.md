@@ -1,6 +1,6 @@
 # Phase A verification
 
-Development version **0.2.0-dev**, based on published v0.1.0 and main commit `122dd76`. This is a development checkpoint. The [draft pull request](https://github.com/mansgaming712-hue/NexusNOC/pull/10) holds the current hosted checks and review state. The active application still covers core probes, MTR, alerting, tenant administration and reports.
+Released as **0.2.0** (alpha) on 2026-12-06. This record started at development version 0.2.0-dev, based on published v0.1.0 and main commit `122dd76`. The hosted checks for the release are on [pull request #18](https://github.com/mansgaming712-hue/NexusNOC/pull/18). The active application still covers core probes, MTR, alerting, tenant administration and reports.
 
 ## Verified checkpoint on 2026-12-03
 
