@@ -107,7 +107,21 @@ measurements go to SQLite through a batched write queue. Details: [docs/architec
 
 ## Quick start
 
-You need Docker with Compose v2.
+Run the published image without cloning the repository. You need Docker.
+
+```bash
+docker run -d --name nexusnoc --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
+  -v nexusnoc-data:/data \
+  -e NEXUSNOC_PUBLIC_URL=http://localhost:8080 \
+  --read-only --tmpfs /tmp:size=16m,mode=1777 \
+  --cap-drop ALL --cap-add NET_RAW \
+  ghcr.io/mansgaming712-hue/nexusnoc:0.2.1
+```
+
+### Build from source with Compose
+
+This method needs Docker with Compose v2.
 
 ```bash
 git clone https://github.com/mansgaming712-hue/nexusnoc.git
@@ -115,12 +129,13 @@ cd nexusnoc
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>. The first visit asks you to create the super admin account. The service listens on
-127.0.0.1 only. Before exposing it, either give it a certificate for native hybrid post-quantum HTTPS
+With either method, open <http://localhost:8080>. The first visit asks you to create the super admin account. The
+service listens on 127.0.0.1 only. Before exposing it, either give it a certificate for native hybrid post-quantum HTTPS
 ([docs/post-quantum-tls.md](docs/post-quantum-tls.md)) or put it behind a TLS reverse proxy
 ([docs/installation.md](docs/installation.md)).
 
-**Try the demo** with a local lab of simulated hosts, clearly labelled as a demo throughout the UI:
+**Try the demo** from the cloned repository with Compose. It runs a local lab of simulated hosts, clearly labelled as
+a demo throughout the UI:
 
 ```bash
 docker compose --profile demo up -d --build
@@ -150,7 +165,7 @@ capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page sh
 | | Status |
 |---|---|
 | Linux amd64 (container or binary) | Tested in CI on Ubuntu; the container is the main target |
-| Linux arm64 (binary) | Cross-compiled by the release script; not tested on arm64 hardware yet |
+| Linux arm64 (binary and container image) | The binary is cross-compiled by the release script and the container image is published for arm64; neither has been run on arm64 hardware yet |
 | macOS | arm64 development binary, SQLite migration, restore and browser suite exercised on Apple M2. amd64 runtime verification remains open |
 | Windows amd64 (binary) | Cross-compiled only; raw-socket ICMP and MTR are untested there |
 | Browsers | Playwright on desktop and mobile-size Chromium. Firefox, Safari and physical mobile devices remain unverified |
