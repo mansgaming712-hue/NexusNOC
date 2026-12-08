@@ -1,6 +1,6 @@
 # Agent deployment
 
-**Status: planned, not implemented.** NexusNOC 0.1 has no remote probe agents. All checks run from the server itself.
+**Status: planned, not implemented.** NexusNOC 0.2.0 has no remote probe agents. All checks run from the server itself.
 
 To measure from several places today, run a separate NexusNOC instance at each place. They don't share data.
 
@@ -17,4 +17,4 @@ The design below is a plan for review, not a description of working software.
   their original timestamps. Gaps that a buffer can't cover stay gaps.
 - **Same binary:** `nexusnoc agent` instead of `nexusnoc serve`, with the same probe engine.
 
-Progress is tracked under §16 in [IMPLEMENTATION_MATRIX.md](../IMPLEMENTATION_MATRIX.md).
+Distributed probe agents are longer-term work on the [roadmap](../ROADMAP.md).

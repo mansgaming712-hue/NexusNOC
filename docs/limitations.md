@@ -1,35 +1,45 @@
 # Limitations
 
-The 0.2 development branch implements part of its product plan ([DIRECTIVE.md](DIRECTIVE.md)). This page lists what isn't there and
-what hasn't been tested, so nobody relies on something that doesn't exist. The status of every requirement is in
-[IMPLEMENTATION_MATRIX.md](../IMPLEMENTATION_MATRIX.md).
+This page lists what NexusNOC 0.2.0 doesn't do and what hasn't been tested, so nobody relies on something that doesn't
+exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 ## Not implemented
 
-| Area | Plan section | Notes |
-|---|---|---|
-| SNMP polling | §8 | Partial. The development branch collects interfaces and standard host resources. Hardware interoperability and vendor-specific MIBs remain open. [Configuration](snmp.md) |
-| Flow analytics (NetFlow, IPFIX, sFlow) | §9 | Planned |
-| BGP and routing intelligence | §10 | On-demand RIPEstat queries on the passive-routing branch. Continuous ingestion, anomaly alerting and multi-provider failover remain open. |
-| Streaming telemetry (gNMI) | §11 | Exploring |
-| Server and infrastructure agents | §13 | Not planned for 0.x yet |
-| Network discovery and asset inventory | §14 | Planned |
-| Topology maps | §15 | Planned |
-| Distributed probe agents | §16 | Design in [agent-deployment.md](agent-deployment.md) |
-| High availability | §17 | Single node; see [high-availability.md](high-availability.md) |
-| Automation and runbooks | §22 | Not started |
-| SSO (OIDC, SAML), SCIM | §23 | Local accounts with TOTP only |
-| Configurable retention in the UI | §26 | Environment variables only |
+| Area | Notes |
+|---|---|
+| Flow analytics (NetFlow, IPFIX, sFlow) | Planned |
+| Streaming telemetry (gNMI) | Exploring |
+| Server and infrastructure agents | Not planned for 0.x yet |
+| Distributed probe agents | Every check runs from the server. Design in [agent-deployment.md](agent-deployment.md) |
+| High availability | Single node; see [high-availability.md](high-availability.md) |
+| Automation and runbooks | Not started |
+| SSO (OIDC, SAML), SCIM | Local accounts with TOTP only |
+| Configurable retention in the UI | Environment variables only |
 
 ## Partly implemented
 
-- **ISP intelligence (§7):** availability, loss periods, incidents, route changes and ASN owners. No speed tests, no
-  per-ISP comparisons across customers, no automatic fault attribution.
-- **Analytics (§20):** an EWMA anomaly score per monitor. No seasonality, forecasting or correlation across monitors.
-- **Service monitoring (§12):** HTTP, TLS, DNS, NTP, TCP. No multi-step browser transactions, no database or mail
-  protocol checks beyond a TCP connect.
-- **NOC command centre (§18):** overview, live updates, incident board and a full-screen wallboard. No custom
-  dashboards or saved layouts.
+- **SNMP polling:** read-only SNMPv2c and SNMPv3 authPriv for explicitly enrolled devices, using standard MIBs
+  (SNMPv2-MIB, IF-MIB, IP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB). No automatic enrollment, no
+  proprietary vendor MIBs, and no hardware model is certified; vendor labels only identify the enterprise number.
+  Per-poll bounds (256 interfaces, 128 devices per tenant) apply. [SNMP](snmp.md)
+- **BGP and routing intelligence:** interactive prefix, ASN, update and RPKI lookups and hourly watches with alert
+  rules, all through one fixed provider (RIPEstat / RIPE RIS). No continuous stream ingestion (RIS Live, BMP or your
+  own BGP sessions), no other providers or failover, and conclusions are limited by public collector coverage.
+  [Routing](routing-providers.md)
+- **Topology maps:** a neighbor map from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled SNMP devices. Links are
+  one-sided advertisements; a neighbor is never enrolled automatically, and walks over 64 neighbor rows are discarded.
+  [Topology](topology.md)
+- **Network discovery and asset inventory:** a tenant inventory of configured monitors, MTR targets and SNMP devices,
+  and a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
+  packets, so new, silent or never-monitored hosts don't appear. [Discovery](topology.md#discover-observed-addresses)
+- **ISP intelligence:** availability, loss periods, incidents, route changes, ASN owners, and an evidence timeline that
+  can include SNMP interface samples and RIPEstat routing observations. No speed tests, no per-ISP comparisons across
+  customers, no automatic fault attribution. [ISP evidence](isp-evidence.md)
+- **Analytics:** an EWMA anomaly score per monitor. No seasonality, forecasting or correlation across monitors.
+- **Service monitoring:** HTTP, TLS, DNS, NTP, TCP. No multi-step browser transactions, no database or mail protocol
+  checks beyond a TCP connect.
+- **NOC command centre:** overview, live updates, incident board and a full-screen wallboard. No custom dashboards or
+  saved layouts.
 
 ## Validation boundaries
 
@@ -42,5 +52,8 @@ what hasn't been tested, so nobody relies on something that doesn't exist. The s
 ## By design
 
 - NexusNOC doesn't fill gaps, estimate missing values or show "100 % uptime" for periods it didn't measure.
-- It doesn't terminate TLS; use a reverse proxy.
+- Native HTTPS is strict: with a certificate and key set, the listener accepts only TLS 1.3 with X25519MLKEM768 and
+  refuses classical-only clients. There is no mode that offers classical key exchange on the native listener; use a
+  reverse proxy if you need to serve such clients. Without a certificate and key, NexusNOC serves plain HTTP.
+  [Hybrid post-quantum HTTPS](post-quantum-tls.md)
 - It doesn't scan ranges or change devices; it measures only the targets you add.

@@ -14,7 +14,7 @@ export NEXUSNOC_TLS_KEY_FILE=/etc/nexusnoc/tls/tls.key
 nexusnoc serve
 ```
 
-For a private CA, set `NEXUSNOC_TLS_CA_FILE` to the trusted CA bundle for the health client. Run `nexusnoc readinesscheck` with the same environment. It connects to the local listener, validates the certificate against the public hostname and verifies HTTP 200. Browsers and API clients also need to trust the issuer. Setting a certificate and key is enough: with no `NEXUSNOC_TLS_MODE`, NexusNOC selects `hybrid-required`. Without a certificate it keeps the HTTP listener used by existing installations, and warns at startup when that listener is on a non-loopback address or behind an HTTPS proxy.
+For a private CA, set `NEXUSNOC_TLS_CA_FILE` to the trusted CA bundle for the health client. Run `nexusnoc readinesscheck` with the same environment. It connects to the local listener, validates the certificate against the public hostname and verifies HTTP 200. Browsers and API clients also need to trust the issuer. Setting a certificate and key is enough: with no `NEXUSNOC_TLS_MODE`, NexusNOC selects `hybrid-required`. In that mode `NEXUSNOC_PUBLIC_URL` must be an `https` URL, and startup fails if it isn't or if only one of the two files is set. Without a certificate and key it keeps the plain HTTP listener used by existing installations, and warns at startup when that listener is on a non-loopback address or behind an HTTPS proxy. There is no native HTTPS mode with classical key exchange.
 
 ## Docker Compose
 
