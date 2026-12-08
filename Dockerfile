@@ -21,7 +21,7 @@ COPY web/embed.go ./web/embed.go
 COPY --from=web /src/web/dist ./web/dist
 ARG TARGETOS
 ARG TARGETARCH
-ARG VERSION=0.2.0
+ARG VERSION=0.2.1
 ARG COMMIT=unknown
 ARG DATE=unknown
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \

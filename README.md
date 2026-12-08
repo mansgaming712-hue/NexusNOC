@@ -15,7 +15,7 @@ MTR, turns what it sees into incidents and alerts, and writes SLA and ISP report
 binary with a React UI and an embedded SQLite database, and it starts with one command. When a value wasn't measured,
 NexusNOC shows a gap, never an estimate.
 
-> **0.2.0 (alpha).** Adds read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
+> **0.2.1 (alpha).** Adds a multi-platform container image (linux/amd64 and linux/arm64), published on release tags. 0.2.0 added read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
 
 Set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` and the binary serves the dashboard and API over HTTPS that
 requires hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768). Without a certificate it serves plain HTTP.

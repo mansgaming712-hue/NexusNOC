@@ -2,7 +2,7 @@
 
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-08
 
 ### Added
 
