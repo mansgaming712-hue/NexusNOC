@@ -65,9 +65,9 @@ Release archives contain one static binary per platform, plus `SHA256SUMS` and a
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-tar xzf nexusnoc_0.2.0_linux_amd64.tar.gz
-sudo setcap cap_net_raw+ep nexusnoc_0.2.0_linux_amd64/nexusnoc   # only for ICMP and MTR
-NEXUSNOC_DATA_DIR=/var/lib/nexusnoc ./nexusnoc_0.2.0_linux_amd64/nexusnoc serve
+tar xzf nexusnoc_0.2.1_linux_amd64.tar.gz
+sudo setcap cap_net_raw+ep nexusnoc_0.2.1_linux_amd64/nexusnoc   # only for ICMP and MTR
+NEXUSNOC_DATA_DIR=/var/lib/nexusnoc ./nexusnoc_0.2.1_linux_amd64/nexusnoc serve
 ```
 
 A minimal systemd unit:

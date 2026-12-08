@@ -1,5 +1,5 @@
 # NexusNOC developer tasks. `make help` lists them.
-VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo 0.2.0)
+VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo 0.2.1)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 PKG     := github.com/mansgaming712-hue/nexusnoc/internal/version
