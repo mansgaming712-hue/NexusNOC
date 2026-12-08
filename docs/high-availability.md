@@ -1,8 +1,8 @@
 # High availability
 
-**Status: not implemented in 0.1.**
+**Status: not implemented in 0.2.0.**
 
-NexusNOC 0.1 is a single process with an embedded SQLite database. It has no clustering, replication, leader election
+NexusNOC 0.2.0 is a single process with an embedded SQLite database. It has no clustering, replication, leader election
 or failover. If the node or its disk fails, monitoring stops until it is restarted or restored from backup.
 
 ## What you can do today
@@ -23,4 +23,4 @@ or failover. If the node or its disk fails, monitoring stops until it is restart
 - Incident deduplication across nodes, and a shared notification queue.
 - Distributed probe agents, so the probes survive the loss of the central node.
 
-These are tracked under §16 and §17 in [IMPLEMENTATION_MATRIX.md](../IMPLEMENTATION_MATRIX.md).
+High availability and distributed probe agents are longer-term work on the [roadmap](../ROADMAP.md).

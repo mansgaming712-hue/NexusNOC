@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: NexusNOC 0.2 development, one node, deployed as documented (container, behind a TLS reverse proxy). Method: STRIDE over the
+Scope: NexusNOC 0.2.0, one node, deployed as documented (container, with native hybrid HTTPS or behind a TLS reverse proxy). Method: STRIDE over the
 trust boundaries below. Each threat names its mitigation and the test or evidence for it. Residual risks are listed at
 the end and are honest about what isn't covered.
 
@@ -14,7 +14,7 @@ the end and are honest about what isn't covered.
 
 ## Trust boundaries
 
-1. Browser or script ↔ HTTP API (through the reverse proxy).
+1. Browser or script ↔ HTTP API (over native hybrid HTTPS, or through the reverse proxy).
 2. Tenant ↔ tenant inside one instance.
 3. NexusNOC ↔ monitored networks (probes and MTR).
 4. NexusNOC ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
@@ -39,14 +39,19 @@ the end and are honest about what isn't covered.
 | T13 | Elevation: viewer changes config | Permission per route in one table | `TestRBAC`, `TestOpenAPICoversRoutes` |
 | T14 | Elevation: container escape surface | Non-root uid, read-only root, only `NET_RAW`, no setuid files | Compose smoke test, image inspection |
 | T15 | Denial of service: API flood or alert storm | 1,200 API requests per minute per address; notifications rate-limited per tenant; slow live-event subscribers dropped | `TestAPIRateLimitPerClient`, `TestTenantRateLimit`, `TestSlowSubscriberDrops` |
-| T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in BENCHMARK_REPORT.md |
+| T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md) |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
 
 - **An admin of a tenant can make NexusNOC probe any address the policy allows**, including private ranges by default.
   That is the product's purpose. Restrict it with `NEXUSNOC_ALLOW_CIDRS` on shared instances.
-- **No TLS in the binary.** Without a reverse proxy, cookies and tokens cross the network in clear text.
+- **TLS depends on configuration.** With `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` set, the binary serves
+  HTTPS itself with TLS 1.3 and X25519MLKEM768 only. Without them it serves plain HTTP; without a reverse proxy in
+  front, cookies and tokens then cross the network in clear text. Behind a proxy, the browser's key exchange is with
+  the proxy, so post-quantum protection depends on the proxy's configuration. NexusNOC warns at startup about a plain
+  HTTP listener on a non-loopback address or behind an `https` public URL. Certificates still use classical
+  signatures. [Hybrid post-quantum HTTPS](post-quantum-tls.md)
 - Metrics are disabled until a dedicated scrape token is configured. Limit token access to the monitoring system.
 - **ASN lookups disclose public hop addresses** to Team Cymru when enabled (the default).
 - **The secret key in the data volume:** anyone with the volume can decrypt stored credentials. Supply the key from a
@@ -60,4 +65,4 @@ the end and are honest about what isn't covered.
 
 A public link holder may read only the chosen label, status, observation time, source and demo indicator. Revocation stops further reads. A recipient can keep a previously received response. Reverse proxies can receive the key in the API path, so their access log policy matters.
 
-Background sample writes and incident deduplication bind the tenant and monitored identity. Scope changes apply to both the scheduler and continuous MTR. Manual checks share worker capacity with scheduled probes, and manual notification delivery shares its tenant budget and dispatcher. The branch includes local regression fixtures for these boundaries. [Security controls](security.md)
+Background sample writes and incident deduplication bind the tenant and monitored identity. Scope changes apply to both the scheduler and continuous MTR. Manual checks share worker capacity with scheduled probes, and manual notification delivery shares its tenant budget and dispatcher. 0.2.0 includes local regression fixtures for these boundaries. [Security controls](security.md)

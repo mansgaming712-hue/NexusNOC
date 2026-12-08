@@ -4,21 +4,25 @@
 
 The generated `secret.key` grants owner access on Unix. On Windows, the file has a protected ACL granting access to the running service account and LocalSystem. Opening an existing generated key restricts its permissions and preserves its bytes. For externally managed encryption keys use `NEXUSNOC_SECRET_KEY_FILE`. The first startup publishes the default key atomically on the data volume.
 
-## 0.2 development controls
+## 0.2 controls
 
 Scrapes require the configured metrics bearer. Anonymous monitor status requires an opt-in, revocable opaque key. Only a tenant administrator or super administrator using a session can manage a publication. Store a shareable label and limit proxy access logs for the status route. The application masks link keys in its access log.
 
 Browser session management and pre-MFA tenant selection are restricted. Session issuance checks the password and MFA state in the database transaction. Credential changes revoke other sessions in the same transaction. Attempts at the MFA challenge are reserved in SQLite, including across restarts. Interactive probes and notification tests use the same bounded workers as scheduled work. The tenant notification budget is shared with alert delivery.
 
-Raw MTR rechecks the tenant's destination policy before each round. Scope changes cancel that tenant's active sessions. Queued writes retain the original tenant and durable monitor identity. The branch verification record describes the local regression tests. [Verification](phase-a-verification.md)
+Raw MTR rechecks the tenant's destination policy before each round. Scope changes cancel that tenant's active sessions. Queued writes retain the original tenant and durable monitor identity. The verification record describes the local regression tests. [Verification](phase-a-verification.md)
 
-This page describes the protections in NexusNOC 0.1 and how they are tested. What we defend against, and what we
+This page describes the protections in NexusNOC 0.2.0 and how they are tested. What we defend against, and what we
 don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
 
 ## Deployment
 
-- The Compose file publishes the port on `127.0.0.1` only. Expose NexusNOC through a TLS reverse proxy and set
-  `NEXUSNOC_PUBLIC_URL` to its `https` URL; cookies then get `Secure` and responses send HSTS.
+- The Compose file publishes the port on `127.0.0.1` only. Before exposing NexusNOC, choose one of two TLS setups and
+  set `NEXUSNOC_PUBLIC_URL` to the `https` URL users open; cookies then get `Secure` and responses send HSTS:
+  - **Native hybrid HTTPS:** set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE`. The binary then serves HTTPS
+    itself, TLS 1.3 with X25519MLKEM768 only ([post-quantum-tls.md](post-quantum-tls.md)).
+  - **Reverse proxy:** without a certificate and key NexusNOC serves plain HTTP; terminate TLS at a proxy and
+    configure it to offer X25519MLKEM768.
 - The container runs as uid 10001 with a read-only root filesystem and a small `/tmp` tmpfs. All Linux capabilities
   are dropped except `NET_RAW`, which ICMP and MTR need. The binary carries that one capability as a file capability.
   `no-new-privileges` is left off because it would stop that file capability from applying; nothing else in the image
@@ -33,7 +37,7 @@ only symmetric or hash-based primitives with 256-bit security for data it stores
 
 | Where | What is used |
 |---|---|
-| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting a certificate. Classical-only clients are refused |
+| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE`; without them the listener is plain HTTP. Classical-only clients are refused |
 | Behind a reverse proxy | The proxy negotiates with browsers. NexusNOC logs a warning at startup and the System page says so; configure the proxy for X25519MLKEM768 |
 | Outbound: webhooks, Slack, Discord, Teams, Telegram, email (TLS and STARTTLS), RIPEstat, HTTP and TLS checks | X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 offered first; classical groups only when the peer has none of them |
 | HTTP and TLS checks | Report the negotiated `key_exchange` and `post_quantum` for every monitored endpoint |
@@ -107,8 +111,8 @@ shows the cryptography in use on a running instance.
 - GitHub Actions are pinned to commit SHAs; Dependabot watches Go modules, npm, Actions and the Docker base images.
 - Releases come with `SHA256SUMS` and a CycloneDX SBOM.
 
-## Results of the 0.1 audit
+## Results of the 0.1.0 audit
 
-See [SECURITY_REPORT.md](../SECURITY_REPORT.md): gosec 0 open findings (18 reviewed suppressions with reasons),
+The maintainers' 0.1.0 self-audit (2026-11-29) found: gosec 0 open findings (18 reviewed suppressions with reasons),
 `npm audit` 0 vulnerabilities including development dependencies, secret scan clean. `govulncheck` couldn't reach its
-database from the build environment and runs in CI instead.
+database from the build environment and runs in CI instead. These results describe 0.1.0, not 0.2.0.

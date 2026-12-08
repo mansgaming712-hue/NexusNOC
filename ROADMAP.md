@@ -1,10 +1,9 @@
 # Roadmap
 
-This is a plan, not a promise. Order can change with feedback from people running NexusNOC. Each item links back to
-the product plan in [docs/DIRECTIVE.md](docs/DIRECTIVE.md); its status lives in
-[IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md).
+This is a plan, not a promise. Order can change with feedback from people running NexusNOC. What isn't built yet, and
+what is only partly built, is listed in [docs/limitations.md](docs/limitations.md).
 
-The current review branch includes scheduled routing validation, read-only neighbor collection, scoped address discovery, joint ISP evidence and strict hybrid HTTPS. The remaining hardware and release gates are listed in the [network intelligence verification matrix](IMPLEMENTATION_MATRIX.md).
+0.2.0 includes read-only SNMP, passive routing lookups with scheduled routing watches and RPKI validation, read-only LLDP/CDP neighbor collection, scoped address discovery from retained observations, joint ISP evidence and strict hybrid HTTPS. Hardware interoperability and some release gates remain open; see the [verification record](docs/phase-a-verification.md) and [limitations](docs/limitations.md).
 
 ## How the order was chosen
 

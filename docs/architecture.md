@@ -1,7 +1,7 @@
 # Architecture
 
 NexusNOC is a single process. This page describes its parts, how data moves, and the decisions behind them.
-Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md).
+Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 
 ![Architecture](../.github/assets/diagrams/architecture.png)
 
@@ -52,7 +52,7 @@ revealed. `TestTenantIsolation` covers this in both the store and the API.
 ## Why one process
 
 A single binary with SQLite starts with one command, needs no external database, and handled 1,000 checks every
-10 seconds on four cores with no missed ticks ([BENCHMARK_REPORT.md](../BENCHMARK_REPORT.md)). The cost is no high
+10 seconds on four cores with no missed ticks ([BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)). The cost is no high
 availability; see [high-availability.md](high-availability.md). Distributed agents and an external database are on the
 [roadmap](../ROADMAP.md).
 

@@ -1,6 +1,7 @@
 # Performance
 
-All figures come from [BENCHMARK_REPORT.md](../BENCHMARK_REPORT.md): one Linux sandbox, Intel Xeon 2.1 GHz, 4 cores.
+All figures come from the archived 0.1.0 Linux measurements in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md): one Linux
+sandbox, Intel Xeon 2.1 GHz, 4 cores.
 They show the order of magnitude on modest hardware, not a guarantee.
 
 ## Sizing guide

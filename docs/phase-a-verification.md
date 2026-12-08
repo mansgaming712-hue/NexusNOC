@@ -20,7 +20,7 @@ The follow-up local race run passed 105 top-level Go test functions. The unprivi
 | Grafana and Prometheus | Grafana OSS 13.2.3 imported the shipped dashboard. Prometheus 3.16.0 scraped NexusNOC with a dedicated bearer token on loopback. All eight panel expressions returned data through Grafana. |
 | Kubernetes packaging | Helm 4.3.2 passed strict lint and reproduced the committed default manifest byte-for-byte. Runtime testing requires a cluster and persistent-volume provisioner. The workflow installs the chart, verifies authentication and checks data after a pod restart. NetworkPolicy enforcement requires a supporting CNI. |
 | Dependencies | Go vulnerability analysis reported no vulnerable calls. npm audit reported zero advisories across the locked production and development dependencies. These observations apply at the time of the run. |
-| Core load | Three minutes with 160 extra loopback TCP monitors and the demo lab. The final poll observed 14,977 probes, ten failed probe measurements, zero missed ticks, zero dropped writes and zero failed writes. SQLite held 14,981 samples after draining the writer. [Full measurements](../BENCHMARK_REPORT.md) |
+| Core load | Three minutes with 160 extra loopback TCP monitors and the demo lab. The final poll observed 14,977 probes, ten failed probe measurements, zero missed ticks, zero dropped writes and zero failed writes. SQLite held 14,981 samples after draining the writer. [Full measurements](BENCHMARK_REPORT.md) |
 
 ## Reproduce the checks
 

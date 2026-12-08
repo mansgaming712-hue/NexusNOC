@@ -15,18 +15,17 @@ MTR, turns what it sees into incidents and alerts, and writes SLA and ISP report
 binary with a React UI and an embedded SQLite database, and it starts with one command. When a value wasn't measured,
 NexusNOC shows a gap, never an estimate.
 
-It replaces [Who's On My WiFi](https://github.com/mansgaming712-hue/-who-on-my-wifi), which only listed devices on a home
-network. NexusNOC is a different, broader tool: it is built for people who run networks and need evidence.
-
 > **0.2.0 (alpha).** Adds read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
 
-The dashboard and API support mandatory hybrid post-quantum key exchange over HTTPS. [Set up hybrid TLS](docs/post-quantum-tls.md)
+Set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` and the binary serves the dashboard and API over HTTPS that
+requires hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768). Without a certificate it serves plain HTTP.
+[Set up hybrid TLS](docs/post-quantum-tls.md)
 
 Explore configured targets and the LLDP neighbors reported by enrolled devices. [Network topology](docs/topology.md)
 
 Compare local measurements with public collector observations in a printable [ISP evidence timeline](docs/isp-evidence.md).
 
-[Release candidate notes and upgrade procedure](docs/network-intelligence-candidate.md)
+[Network intelligence notes and upgrade procedure](docs/network-intelligence-candidate.md)
 
 ## The running application
 
@@ -77,6 +76,25 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
 - Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
 
 </td></tr>
+<tr><td valign="top">
+
+**SNMP, inventory and topology (partial)**
+- Read-only SNMPv2c and SNMPv3 authPriv polling of explicitly enrolled devices: interfaces, traffic and utilization,
+  standard host resources and entity sensors, with SNMP alert rules. Standard MIBs only; no vendor-specific MIBs and
+  no hardware model certification. [SNMP](docs/snmp.md)
+- Tenant inventory and a neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled devices.
+- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
+  packets, so silent or never-monitored hosts don't appear. [Topology and discovery](docs/topology.md)
+
+</td><td valign="top">
+
+**Passive routing (partial)**
+- Interactive BGP lookups (prefix snapshots, ASN prefixes, one hour of updates) and RPKI validation through one
+  provider, RIPEstat / RIPE RIS.
+- Hourly routing watches with alert rules for origin, visibility, withdrawal, path and RPKI changes.
+- No BGP session or BMP feed of your own, and no other providers. [Routing](docs/routing-providers.md)
+
+</td></tr>
 </table>
 
 ## Architecture
@@ -98,7 +116,9 @@ docker compose up -d --build
 ```
 
 Open <http://localhost:8080>. The first visit asks you to create the super admin account. The service listens on
-127.0.0.1 only; put it behind a TLS reverse proxy before exposing it (see [docs/installation.md](docs/installation.md)).
+127.0.0.1 only. Before exposing it, either give it a certificate for native hybrid post-quantum HTTPS
+([docs/post-quantum-tls.md](docs/post-quantum-tls.md)) or put it behind a TLS reverse proxy
+([docs/installation.md](docs/installation.md)).
 
 **Try the demo** with a local lab of simulated hosts, clearly labelled as a demo throughout the UI:
 
@@ -137,7 +157,9 @@ capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page sh
 
 ## Security model
 
-- Listens on 127.0.0.1 in the shipped Compose file; TLS is expected from a reverse proxy.
+- Listens on 127.0.0.1 in the shipped Compose file. With a certificate and key set, it serves HTTPS itself and requires
+  TLS 1.3 with hybrid post-quantum key exchange (X25519MLKEM768); classical-only clients are refused. Without them it
+  serves plain HTTP, so use a reverse proxy for TLS (and configure the proxy for X25519MLKEM768).
 - Container runs as uid 10001 with a read-only root filesystem, all capabilities dropped except `NET_RAW`.
 - Probe targets pass a destination policy: cloud metadata addresses, multicast and reserved ranges are always refused;
   loopback and link-local are refused unless you allow them. Redirects and DNS answers are re-checked at connect time.
@@ -149,9 +171,11 @@ vulnerability privately as described in [SECURITY.md](SECURITY.md).
 
 ## Benchmark results
 
-Measured on one Linux sandbox (Intel Xeon 2.1 GHz, 4 cores, 16 GB RAM), against the demo's local lab on loopback, so network
-latency isn't part of the numbers. Your results will differ; the method is in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)
-and `scripts/load-test.sh` and `scripts/soak-test.sh` repeat it.
+These are the archived 0.1.0 measurements from 2026-11-29, taken on one Linux sandbox (Intel Xeon 2.1 GHz, 4 cores,
+16 GB RAM) against the demo's local lab on loopback, so network latency isn't part of the numbers. They don't cover
+SNMP, routing or native HTTPS. Later 0.2 development runs on an Apple M2 are in the
+[benchmark report](docs/BENCHMARK_REPORT.md). Your results will differ; `scripts/load-test.sh` and
+`scripts/soak-test.sh` repeat the method.
 
 | Test | Result |
 |---|---|
@@ -167,26 +191,29 @@ and `scripts/load-test.sh` and `scripts/soak-test.sh` repeat it.
 NexusNOC is narrower than a full network management system today. A rough guide from each project's public
 documentation, not a side-by-side test; check theirs for current details.
 
-| | NexusNOC 0.1 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
+| | NexusNOC 0.2 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
 |---|---|---|---|---|
 | Main focus | Reachability, latency, path and incident evidence | Service uptime and status pages | Latency and loss graphs | Full infrastructure and SNMP monitoring |
 | Continuous MTR with route-change events | Yes | No | No (latency per target) | Not built in |
-| SNMP, interfaces | **No (planned)** | No | No | Yes |
+| SNMP, interfaces | **Partial** (read-only, standard MIBs, enrolled devices only) | No | No | Yes |
 | Distributed probes | **No (planned)** | No | Yes (slaves) | Yes (proxies, pollers) |
 
 ## Current limitations
 
 The full list is in [docs/limitations.md](docs/limitations.md). The most important ones:
 
-- Not built yet: SNMP, flow analytics (NetFlow/sFlow/IPFIX), BGP, streaming telemetry, server agents, network discovery,
-  topology maps, distributed agents, high availability, automation runbooks, SSO (OIDC/SAML).
+- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents, distributed probe agents,
+  high availability, automation runbooks, SSO (OIDC/SAML).
+- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), passive BGP/RPKI (RIPEstat only, hourly
+  watches), topology (one-sided LLDP/CDP advertisements from enrolled devices) and discovery (retained observations
+  only, no active scanning).
 - One node with SQLite. There is no clustering; back up the data volume (see
   [docs/disaster-recovery.md](docs/disaster-recovery.md)).
 - Kubernetes uses one SQLite writer and a persistent volume. The chart, static manifests and cluster verification instructions are in [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Roadmap
 
-The development sequence is core hardening, read-only SNMP, passive BGP and RPKI, authorized inventory and topology, then incident correlation and ISP reports. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
+0.2.0 ships first versions of read-only SNMP, passive BGP and RPKI, authorized inventory and topology, and joint ISP evidence. Next come closing their open validation gates, incident correlation, and longer-term work such as distributed probe agents. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
 
 ## Contributing
 
@@ -203,5 +230,3 @@ described in [SECURITY.md](SECURITY.md).
 
 Apache License 2.0, see [LICENSE](LICENSE). Third-party licences are listed in
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-
-Read the [SNMP enrollment and measurement guide](docs/snmp.md) for the development branch.
