@@ -2,6 +2,12 @@
 
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- Multi-platform container image (`linux/amd64` and `linux/arm64`), published automatically to `ghcr.io/mansgaming712-hue/nexusnoc` on version tags (`:<version>`, plus `:latest` for releases without a prerelease suffix).
+
 ## [0.2.0] - 2026-12-06
 
 Upgrading from 0.1.0: back up the database and its key together, then start 0.2.0; migrations 4–9 apply at startup. The Prometheus endpoint now needs a token (see Platform below).
