@@ -234,7 +234,7 @@ func readGeneratedKey(path string) (string, error) {
 	if err := restrictKeyFile(path); err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(path)
+	b, err := readKeyFile(path)
 	if err != nil {
 		return "", err
 	}

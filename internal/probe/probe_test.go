@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -64,6 +65,11 @@ func TestNewRequiresPolicy(t *testing.T) {
 	}
 }
 
+// A loopback reply may arrive within one Windows clock tick.
+func validLoopbackRTT(d time.Duration) bool {
+	return d > 0 || (runtime.GOOS == "windows" && d == 0)
+}
+
 func TestTCPOpenAndRefused(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -80,7 +86,7 @@ func TestTCPOpenAndRefused(t *testing.T) {
 	}()
 	port := ln.Addr().(*net.TCPAddr).Port
 	p, _ := New(Spec{Kind: KindTCP, Target: "127.0.0.1", Port: port, Timeout: time.Second}, localPolicy(t))
-	if r := p.Probe(context.Background()); !r.OK || r.RTT <= 0 {
+	if r := p.Probe(context.Background()); !r.OK || !validLoopbackRTT(r.RTT) || r.Detail["address"] != ln.Addr().String() {
 		t.Fatalf("open port: %+v", r)
 	}
 	ln.Close()
@@ -345,7 +351,7 @@ func TestICMPLoopback(t *testing.T) {
 	conn.Close()
 	p, _ := New(Spec{Kind: KindICMP, Target: "127.0.0.1", Timeout: time.Second}, localPolicy(t))
 	r := p.Probe(context.Background())
-	if !r.OK || r.RTT <= 0 {
+	if !r.OK || !validLoopbackRTT(r.RTT) || r.Detail["address"] != "127.0.0.1" {
 		t.Fatalf("loopback ping failed: %+v", r)
 	}
 }

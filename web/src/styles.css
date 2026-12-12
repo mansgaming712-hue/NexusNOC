@@ -1410,8 +1410,13 @@ svg.chart {
   }
   .auth {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
   }
   .auth-side {
+    padding: 12px 16px;
+    border-right: 0;
+  }
+  .auth-side > :not(.auth-brand) {
     display: none;
   }
   .search-btn {
