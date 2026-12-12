@@ -210,9 +210,11 @@ func (a *Watches) Tick(ctx context.Context, now time.Time) error {
 	result, lookupErr := a.Routing.Lookup(ctx, q)
 	state := result.Status
 	due := now.Add(time.Hour)
+	if lookupErr != nil || result.cacheFallback {
+		due = now.Add(15 * time.Minute)
+	}
 	if lookupErr != nil {
 		state = "unavailable"
-		due = now.Add(15 * time.Minute)
 		if errors.Is(lookupErr, ErrLimited) {
 			state = "rate_limited"
 		}
