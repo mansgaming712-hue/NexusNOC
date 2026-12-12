@@ -199,8 +199,14 @@ func (s *Store) SetPassword(ctx context.Context, u *User, hash, keepSession stri
 	return tx.Commit()
 }
 
+// RecordLoginFailure counts a failed password or second-factor attempt. A lock that has already expired starts a
+// fresh count, so one wrong attempt after a lockout does not lock the account again.
 func (s *Store) RecordLoginFailure(ctx context.Context, id int64, lockUntil int64) (int, error) {
-	if _, err := s.DB.ExecContext(ctx, `UPDATE users SET failed_logins = failed_logins + 1, locked_until = MAX(locked_until, ?) WHERE id = ?`, lockUntil, id); err != nil {
+	now := Now()
+	if _, err := s.DB.ExecContext(ctx, `UPDATE users SET
+ failed_logins = CASE WHEN locked_until > 0 AND locked_until <= ? THEN 1 ELSE failed_logins + 1 END,
+ locked_until = MAX(CASE WHEN locked_until > 0 AND locked_until <= ? THEN 0 ELSE locked_until END, ?)
+ WHERE id = ?`, now, now, lockUntil, id); err != nil {
 		return 0, err
 	}
 	var n int
@@ -294,10 +300,20 @@ func (s *Store) CreateSession(ctx context.Context, u *User, x *Session) error {
 		x.IDHash, x.CSRF, b2i(x.MFAOK), x.CreatedAt, x.ExpiresAt, x.LastSeen, x.IP, x.UserAgent, u.ID, x.CreatedAt, u.PasswordHash, b2i(u.MFAEnabled), u.MFASecretEnc)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, x.CreatedAt, u.ID); err != nil {
-		return err
+	// A password alone does not clear failures when a second factor is still due: otherwise every correct password
+	// would hand an attacker a fresh set of second-factor guesses.
+	if x.MFAOK {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, x.CreatedAt, u.ID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+// ClearLoginFailures records a completed sign-in after the second factor.
+func (s *Store) ClearLoginFailures(ctx context.Context, id int64, at int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, at, id)
+	return err
 }
 
 func (s *Store) GetSession(ctx context.Context, idHash string) (*Session, error) {

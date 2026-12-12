@@ -247,6 +247,20 @@ func queryInt(r *http.Request, k string, def, lo, hi int64) int64 {
 
 // ---------- client IP and rate limiting ----------
 
+// rateKey groups IPv6 clients by their /64, the block one subscriber usually controls, so rotating addresses
+// inside it does not reset the rate limits. IPv4 addresses are used as they are.
+func rateKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return ip
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -372,7 +386,7 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 
 func (s *Server) rateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiRate.allow(s.clientIP(r)) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiRate.allow(rateKey(s.clientIP(r))) {
 			w.Header().Set("Retry-After", "60")
 			fail(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 			return

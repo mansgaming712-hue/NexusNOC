@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"sync"
 	"syscall"
@@ -50,6 +51,8 @@ type MTRRunner struct {
 	NewTracer func(v6 bool) (mtr.Tracer, error)
 	// SnapshotEvery is how often a snapshot is persisted for history.
 	SnapshotEvery time.Duration
+	// RetryAfter is the first wait before retrying a target that failed to start (default 30s, doubling to 5m).
+	RetryAfter time.Duration
 
 	mu    sync.Mutex
 	loops map[int64]*mtrLoop
@@ -151,33 +154,59 @@ func (l *mtrLoop) fail(msg string) {
 // PermissionHint explains why MTR cannot run.
 const PermissionHint = "MTR needs a raw ICMP socket: run with CAP_NET_RAW (the Docker image grants it) or as root"
 
+// run starts a target and keeps retrying, with backoff, when resolution or the tracer fails at startup: a DNS
+// outage at boot must not leave the target in "error" until someone edits it.
 func (r *MTRRunner) run(ctx context.Context, t store.MTRTarget, l *mtrLoop) {
 	defer r.wg.Done()
-	pol := r.Policy
-	if r.PolicyFor != nil {
-		pol = r.PolicyFor(t.TenantID)
+	wait := r.RetryAfter
+	if wait <= 0 {
+		wait = 30 * time.Second
 	}
-	ip, err := probe.Resolve(ctx, t.Target, t.IPv6, pol)
-	if err != nil {
-		l.fail(probe.CleanError(err))
-		return
-	}
-	select {
-	case r.slots <- struct{}{}:
-		defer func() { <-r.slots }()
-	case <-ctx.Done():
-		return
-	}
-	tr, err := r.NewTracer(t.IPv6)
-	if err != nil {
-		if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
-			l.fail(PermissionHint)
-		} else {
-			l.fail(probe.CleanError(err))
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, 5*time.Minute)
 		}
+		pol := r.Policy
+		if r.PolicyFor != nil {
+			pol = r.PolicyFor(t.TenantID)
+		}
+		ip, err := probe.Resolve(ctx, t.Target, t.IPv6, pol)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			l.fail(probe.CleanError(err))
+			continue
+		}
+		select {
+		case r.slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		tr, err := r.NewTracer(t.IPv6)
+		if err != nil {
+			<-r.slots
+			if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+				l.fail(PermissionHint)
+			} else {
+				l.fail(probe.CleanError(err))
+			}
+			continue
+		}
+		r.trace(ctx, t, l, ip, tr)
+		tr.Close()
+		<-r.slots
 		return
 	}
-	defer tr.Close()
+}
+
+// trace runs rounds against a resolved target until ctx ends or the target leaves the tenant's scope.
+func (r *MTRRunner) trace(ctx context.Context, t store.MTRTarget, l *mtrLoop, ip net.IP, tr mtr.Tracer) {
 	sess := mtr.NewSession(t.Target, ip.String())
 	l.mu.Lock()
 	l.session, l.status.State, l.status.Error = sess, "running", ""

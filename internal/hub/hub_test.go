@@ -42,3 +42,28 @@ func TestSlowSubscriberDrops(t *testing.T) {
 		t.Fatal("subscriber not removed")
 	}
 }
+
+func TestSubscribeLimitedCaps(t *testing.T) {
+	h := New()
+	_, c1, ok := h.SubscribeLimited(1, 3, 2)
+	if !ok {
+		t.Fatal("first subscription refused")
+	}
+	_, _, ok = h.SubscribeLimited(1, 3, 2)
+	if !ok {
+		t.Fatal("second subscription refused")
+	}
+	if _, _, ok := h.SubscribeLimited(1, 3, 2); ok {
+		t.Fatal("per-tenant cap not applied")
+	}
+	if _, _, ok := h.SubscribeLimited(2, 3, 2); !ok {
+		t.Fatal("other tenant refused below the total cap")
+	}
+	if _, _, ok := h.SubscribeLimited(3, 3, 2); ok {
+		t.Fatal("total cap not applied")
+	}
+	c1()
+	if _, _, ok := h.SubscribeLimited(1, 3, 2); !ok {
+		t.Fatal("slot not freed after cancel")
+	}
+}

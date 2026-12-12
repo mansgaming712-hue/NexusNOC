@@ -88,6 +88,12 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Live-update stream caps: instance-wide and per tenant.
+const (
+	MaxLiveStreams          = 2000
+	MaxLiveStreamsPerTenant = 250
+)
+
 // events streams live updates for the caller's tenant (Server-Sent Events).
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
@@ -96,11 +102,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := getP(r)
-	if s.Hub.Subscribers() > 2000 {
+	// One tenant cannot take every live slot on the instance; the caps are checked and taken atomically.
+	ch, cancel, ok := s.Hub.SubscribeLimited(p.TenantID, MaxLiveStreams, MaxLiveStreamsPerTenant)
+	if !ok {
 		fail(w, http.StatusServiceUnavailable, "busy", "too many live connections")
 		return
 	}
-	ch, cancel := s.Hub.Subscribe(p.TenantID)
 	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")

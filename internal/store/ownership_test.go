@@ -182,3 +182,29 @@ func TestSessionRequiresCurrentCredentials(t *testing.T) {
 		t.Fatal("current session should require MFA", err)
 	}
 }
+
+// After a lockout expires, one more wrong password starts a new count instead of locking the account again.
+func TestExpiredLockStartsNewFailureCount(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	tn, err := st.CreateTenant(ctx, "T", "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := User{TenantID: tn.ID, Email: "a@example.com", Name: "a", PasswordHash: "h", Role: "viewer"}
+	if err := st.CreateUser(ctx, &u); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := st.RecordLoginFailure(ctx, u.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetLock(ctx, u.ID, Now()-1000); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.RecordLoginFailure(ctx, u.ID, 0)
+	if err != nil || n != 1 {
+		t.Fatalf("count after expired lock = %d, %v; want 1", n, err)
+	}
+}

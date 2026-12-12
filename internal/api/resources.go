@@ -1198,6 +1198,12 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A token acts as its owner in the owner's tenant; one made while a super admin is switched to another tenant
+	// would be stored there and never authenticate.
+	if p.TenantID != p.User.TenantID {
+		bad(w, "switch back to your own tenant to create an API token")
+		return
+	}
 	prefix := strings.ToLower(auth.RandomToken(6))[:8]
 	raw := "nxn_" + prefix + "_" + auth.RandomToken(32)
 	t := &store.APIToken{TenantID: p.TenantID, UserID: p.User.ID, Name: name, Prefix: prefix, TokenHash: auth.HashToken(raw), Scopes: req.Scopes}

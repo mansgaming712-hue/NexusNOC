@@ -676,3 +676,58 @@ func TestTenantTargetScope(t *testing.T) {
 		t.Fatalf("after clearing the scope: %d %v", code, b)
 	}
 }
+
+// A known password must not give an attacker fresh second-factor guesses: failed codes count toward the account
+// lockout across sessions, and a correct password alone does not reset that count.
+func TestMFAGuessesCountTowardLockout(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/auth/mfa/setup", map[string]any{"password": testPassword})
+	must(t, code, 200, b)
+	sec := b["secret"].(string)
+	step := time.Now().Unix() / 30
+	prev, _ := auth.TOTPCode(sec, step-1)
+	code, b, _ = owner.do("POST", "/api/v1/auth/mfa/enable", map[string]string{"code": prev})
+	must(t, code, 200, b)
+
+	cur, _ := auth.TOTPCode(sec, step)
+	wrong := "000000"
+	if wrong == cur {
+		wrong = "111111"
+	}
+	guesses := 0
+	for guesses < LockAfter {
+		c, lb := e.login("owner@example.com", testPassword)
+		if lb["mfa_required"] != true {
+			t.Fatalf("login %d: %v", guesses, lb)
+		}
+		for i := 0; i < 2 && guesses < LockAfter; i++ {
+			if code, _, _ := c.do("POST", "/api/v1/auth/mfa", map[string]string{"code": wrong}); code == 200 {
+				t.Fatal("wrong code accepted")
+			}
+			guesses++
+		}
+	}
+	// The account is now locked: the password is refused, and so is the right code on an existing pending session.
+	if _, b := e.login("owner@example.com", testPassword); b["_status"] != float64(401) {
+		t.Fatalf("login after MFA lockout: %v", b)
+	}
+	u, err := e.st.UserByEmail(context.Background(), "owner@example.com")
+	if err != nil || u.LockedUntil <= store.Now() {
+		t.Fatalf("account not locked after %d wrong codes: %v %+v", LockAfter, err, u)
+	}
+}
+
+func TestRateKeyGroupsIPv6By64(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.7":            "192.0.2.7",
+		"2001:db8:1:2:aaaa::1": "2001:db8:1:2::/64",
+		"2001:db8:1:2:bbbb::9": "2001:db8:1:2::/64",
+		"::ffff:192.0.2.7":     "::ffff:192.0.2.7",
+		"not-an-ip":            "not-an-ip",
+	} {
+		if got := rateKey(in); got != want {
+			t.Errorf("rateKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -47,7 +47,7 @@ var setupLock = make(chan struct{}, 1)
 // setup creates the first organisation and super admin. It works only while
 // no user exists, so it cannot be used to take over an installed system.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	if !s.loginIP.allow("setup:" + s.clientIP(r)) {
+	if !s.loginIP.allow("setup:" + rateKey(s.clientIP(r))) {
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many attempts")
 		return
 	}
@@ -142,7 +142,7 @@ const loginFailed = "invalid email or password"
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
-	if !s.loginIP.allow("login:" + ip) {
+	if !s.loginIP.allow("login:" + rateKey(ip)) {
 		w.Header().Set("Retry-After", "300")
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts; try again in a few minutes")
 		return
@@ -195,8 +195,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only failed attempts count against the address budget: operators sharing one office or VPN address must not
-	// lock each other out by signing in.
-	s.loginIP.refund("login:" + ip)
+	// lock each other out by signing in. With MFA the refund waits for the second factor.
+	if !u.MFAEnabled {
+		s.loginIP.refund("login:" + rateKey(ip))
+	}
 	outcome := "ok"
 	if u.MFAEnabled {
 		outcome = "mfa_pending"
@@ -216,7 +218,8 @@ type codeReq struct {
 	Code string `json:"code"`
 }
 
-// MFATries is how many second-factor attempts one session may make.
+// MFATries is how many second-factor attempts one session may make. Failed attempts also count toward the account
+// lockout (LockAfter), together with failed passwords, so signing in again does not reset the budget.
 const MFATries = 5
 
 func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +237,12 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	now := store.Now()
+	if p.User.LockedUntil > now {
+		s.audit(r, "auth.mfa", "", "locked")
+		fail(w, http.StatusUnauthorized, "unauthenticated", "too many attempts; sign in again")
+		return
+	}
 	if err := s.Store.ReserveMFAAttempt(ctx, p.Session.IDHash, MFATries); err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			internal(w, s, err)
@@ -248,9 +257,15 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 			storeErr(w, s, err)
 			return
 		}
+		_ = s.Store.ClearLoginFailures(ctx, p.User.ID, now)
+		s.loginIP.refund("login:" + rateKey(s.clientIP(r)))
 		s.audit(r, "auth.mfa", "", "ok")
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
+	}
+	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
+		_ = s.Store.SetLock(ctx, p.User.ID, now+LockFor.Milliseconds())
+		s.audit(r, "auth.lockout", "", "locked")
 	}
 	s.audit(r, "auth.mfa", "", "failed")
 	fail(w, http.StatusUnauthorized, "invalid_code", "invalid code")

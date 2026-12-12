@@ -33,6 +33,34 @@ type Policy struct {
 	// Per-tenant scope set by a super admin (Restrict): when non-empty the
 	// address must also be inside it.
 	scope []netip.Prefix
+	// scopePublic lets public addresses through outside scope (ForNotify):
+	// a tenant's scope limits what it may reach on private networks, while
+	// chat and webhook services live on the public internet.
+	scopePublic bool
+}
+
+// ForNotify returns the policy for a tenant's outbound notifications. A tenant
+// scope still bounds private, loopback and link-local destinations, but public
+// addresses outside the scope are allowed, so a tenant limited to one subnet
+// can still post to a chat service. Without a scope p is returned unchanged.
+func (p *Policy) ForNotify() *Policy {
+	if p == nil || len(p.scope) == 0 {
+		return p
+	}
+	c := *p
+	c.scopePublic = true
+	return &c
+}
+
+var sharedAddr = netip.MustParsePrefix("100.64.0.0/10")
+
+// isPublic reports whether a is a globally routable unicast address, checking
+// any IPv4 address embedded in an IPv6 one too.
+func isPublic(a netip.Addr) bool {
+	if v4, ok := embeddedV4(a); ok && !isPublic(v4) {
+		return false
+	}
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !sharedAddr.Contains(a)
 }
 
 // Restrict returns a copy of p that additionally requires every address to be
@@ -189,7 +217,7 @@ func (p *Policy) Check(ip net.IP) error {
 		return fmt.Errorf("%w: %s is not in the allow list", ErrDenied, a)
 	case contains(p.defaultDeny, a) && !contains(p.allow, a):
 		return fmt.Errorf("%w: %s is loopback or link-local (enable it explicitly)", ErrDenied, a)
-	case len(p.scope) > 0 && !contains(p.scope, a):
+	case len(p.scope) > 0 && !contains(p.scope, a) && !(p.scopePublic && isPublic(a)):
 		return fmt.Errorf("%w: %s is outside this tenant's allowed targets", ErrDenied, a)
 	}
 	return nil

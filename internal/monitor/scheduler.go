@@ -361,10 +361,11 @@ func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at tim
 	default:
 		s.M.WriteDropped.Add(1)
 	}
+	// The ring is read by LiveOne under l.mu, so it is written under the same lock.
+	l.mu.Lock()
 	l.ring.Add(sample)
 	window := l.ring.Samples()
 	sum := stats.Summarize(window)
-	l.mu.Lock()
 	l.live.LastAt, l.live.LastOK, l.live.LastError, l.live.Detail, l.live.Summary = at, res.OK, res.Error, res.Detail, sum
 	l.live.LastRTTms = nil
 	if res.OK {

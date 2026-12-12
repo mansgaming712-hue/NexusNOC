@@ -13,6 +13,18 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 - Requires Go 1.26.12 and golang.org/x/net 0.64.0, so builds include the `net/http` fixes for GO-2026-7049, GO-2026-7051 and GO-2026-7052 that govulncheck flagged. The container build image moves to Go 1.26.12.
 - The landing page no longer lists read-only SNMP, passive BGP/RPKI and LLDP/CDP topology as not built.
+- A continuous MTR target whose first DNS lookup or tracer start fails now retries with backoff (30 seconds up to 5 minutes) instead of stopping until restart.
+- A data race between recording a sample and reading a monitor's live state is fixed.
+
+### Security
+
+- Wrong two-factor codes now count toward the account lockout, and with two-factor on, a sign-in gives its per-address attempt back only after a correct code. Before, a stolen password allowed unlimited code guesses across new sign-ins.
+- When a lockout ends, the failure count starts again, so one wrong password no longer locks the account for another 15 minutes.
+- Login and API rate limits count an IPv6 client by its /64, so rotating addresses inside one network no longer gets around them.
+- Open live-event streams are capped at 2,000 per server and 250 per tenant.
+- A super admin who has switched into another tenant can no longer create an API token there.
+- A tenant's target scope now also bounds its notifications on private, loopback and link-local addresses. Public chat and webhook services stay reachable.
+- Delivery errors no longer show a channel's URL or the exact network error, so the channel test can't reveal a webhook secret or map ports.
 
 ## [0.2.1] - 2026-12-08
 

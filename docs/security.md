@@ -55,8 +55,11 @@ shows the cryptography in use on a running instance.
 - **Passwords:** Argon2id (64 MiB, 3 passes, 2 lanes, 16-byte salt). 12 to 128 characters, not on a common-password
   list, not containing the email name.
 - **First run:** the setup endpoint creates the first super admin only while no user exists (`TestSetupOnlyOnce`).
-- **Lockout:** five wrong passwords lock the account for 15 minutes; login attempts are also limited to 10 per 5
-  minutes per client address. Errors don't say whether the email exists (`TestLoginLockoutAndGenericErrors`).
+- **Lockout:** five wrong passwords or two-factor codes lock the account for 15 minutes, and a new count starts
+  when a lock ends. Login attempts are also limited to 10 per 5 minutes per client address, counting an IPv6 client
+  by its /64. A password-only sign-in gives its attempt back; with two-factor on, the attempt comes back only after a
+  correct code. Errors don't say whether the email exists (`TestLoginLockoutAndGenericErrors`,
+  `TestMFAGuessesCountTowardLockout`, `TestExpiredLockStartsNewFailureCount`, `TestRateKeyGroupsIPv6By64`).
 - **Two-factor:** TOTP (RFC 6238, tested against the RFC vectors). A code is accepted once per time step, so it can't be
   replayed. Ten one-time recovery codes are issued when two-factor is turned on; only their hashes are stored.
 - **Sessions:** random tokens stored as SHA-256 hashes. 12 hours idle and 7 days absolute lifetime. Users can see and
@@ -71,9 +74,11 @@ shows the cryptography in use on a running instance.
 - Five roles with fixed permissions (see [api.md](api.md#permissions-by-role)). Every route declares its permission in
   one table, and `TestOpenAPICoversRoutes` checks the table and the documentation agree.
 - API tokens are scoped, can expire, are shown once and stored as hashes. Effective rights are the token's scopes
-  intersected with the owner's current role (`TestAPITokenScopes`).
+  intersected with the owner's current role (`TestAPITokenScopes`). A super admin who has switched into another
+  tenant can't create a token there.
 - Every tenant-owned query takes the tenant from the authenticated principal. Another tenant's objects answer 404
-  (`TestTenantIsolation`, in both the store and the API). Live events are partitioned by tenant in the hub.
+  (`TestTenantIsolation`, in both the store and the API). Live events are partitioned by tenant in the hub, with
+  at most 2,000 open live streams per server and 250 per tenant (`TestSubscribeLimitedCaps`).
 - Every change is written to the audit log with actor, address, action and target (`TestAuditTrail`).
 
 ## Input and output
@@ -84,7 +89,13 @@ shows the cryptography in use on a running instance.
   (`TestMonitorValidationAndSSRF`, `TestPolicyBlocksMetadataWebhook`, `TestMetadataNeverAllowed`). IPv6 forms that
   embed an IPv4 address (NAT64, 6to4, IPv4-compatible) are checked as that IPv4 address too (`TestEmbeddedIPv4`).
 - A super admin can limit each tenant to its own CIDRs on top of the server-wide policy; tenant admins can't change it
-  (`TestTenantTargetScope`, `TestRestrictScope`, `TestTenantScopeAtProbeTime`).
+  (`TestTenantTargetScope`, `TestRestrictScope`, `TestTenantScopeAtProbeTime`). The scope also bounds that tenant's
+  notifications on private, loopback and link-local addresses; public chat and webhook services stay reachable
+  (`TestForNotifyKeepsScopeOnPrivateRanges`, `TestQueueUsesTenantNotificationPolicy`).
+- Failed notification deliveries record the kind of failure (could not connect, could not resolve host, timed out)
+  and not the exact network error, so the channel test can't be used to map ports. A channel's URL never appears in
+  delivery errors, because for most chat services the URL is the credential
+  (`TestDeliveryErrorsHideDialDetail`, `TestFailedSendDoesNotPrintChannelURL`).
 - HTTP checks and webhooks don't follow redirects to refused addresses (`TestNoRedirects`).
 - CSV exports escape cells that a spreadsheet would run as formulas (`TestCSVFormulaSafety`).
 - The UI renders network data as text. The Content-Security-Policy allows only same-origin scripts, styles, fonts and
