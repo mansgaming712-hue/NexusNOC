@@ -31,7 +31,7 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
       -tags timetzdata -o /out/nexusnoc ./cmd/nexusnoc \
  && GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-s -w" -o /out/setcap ./tools/setcap
 
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS restricted
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS restricted
 # No package downloads here: CA certificates come with the base image, time zone
 # data is compiled into the binary, and a tiny helper grants CAP_NET_RAW (for
 # ICMP ping and MTR) to the binary and is then removed.
