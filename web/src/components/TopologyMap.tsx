@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate } from "../lib/router";
 import { dateTime, pct } from "../lib/format";
-import { t } from "../lib/i18n";
+import { getLang, t } from "../lib/i18n";
 import { buildTopology, type MapEdge, type MapNode, type TopoDevice } from "../lib/topology";
 import { Icon } from "./Icons";
 
@@ -23,7 +23,8 @@ function short(s: string, max = 22) {
 
 /** Interactive neighbor map: drag to pan, wheel or buttons to zoom, select a node for its links. */
 export function TopologyMap({ devices }: { devices: TopoDevice[] }) {
-  const map = useMemo(() => buildTopology(devices), [devices]);
+  const lang = getLang();
+  const map = useMemo(() => buildTopology(devices), [devices, lang]);
   const byKey = useMemo(() => new Map(map.nodes.map((n) => [n.key, n])), [map]);
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [sel, setSel] = useState<string | null>(null);
@@ -31,8 +32,9 @@ export function TopologyMap({ devices }: { devices: TopoDevice[] }) {
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
 
   const { minX, minY, maxX, maxY } = map.bounds;
-  const vb = { x: minX - PAD, y: minY - PAD, w: Math.max(480, maxX - minX + PAD * 2), h: Math.max(360, maxY - minY + PAD * 2) };
-  const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+  const vbw = Math.max(480, maxX - minX + PAD * 2), vbh = Math.max(360, maxY - minY + PAD * 2);
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const vb = { x: cx - vbw / 2, y: cy - vbh / 2, w: vbw, h: vbh };
 
   // Keep the user's pan and zoom across refreshes; reset only when the set of nodes changes.
   const shape = map.nodes.map((n) => n.key).join(",");
@@ -53,7 +55,16 @@ export function TopologyMap({ devices }: { devices: TopoDevice[] }) {
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
-  const unit = () => (svg.current ? vb.w / Math.max(1, svg.current.clientWidth) : 1);
+  // The SVG letterboxes the viewBox ("meet"), so one screen pixel covers the larger of the two ratios.
+  const unit = () => {
+    const el = svg.current;
+    return el ? Math.max(vb.w / Math.max(1, el.clientWidth), vb.h / Math.max(1, el.clientHeight)) : 1;
+  };
+  // Bring a node into view when it gets keyboard focus, so Tab never lands off-screen.
+  const reveal = (n: MapNode, target: Element) => {
+    if (!target.matches(":focus-visible")) return;
+    setView((v) => ({ ...v, x: -v.k * (n.x - cx), y: -v.k * (n.y - cy) }));
+  };
   const zoom = (f: number) => setView((v) => ({ ...v, k: Math.min(MAX_K, Math.max(MIN_K, v.k * f)) }));
   const selected = sel ? byKey.get(sel) : undefined;
   const links = selected ? map.edges.filter((e) => e.from === selected.key || e.to === selected.key) : [];
@@ -135,6 +146,7 @@ export function TopologyMap({ devices }: { devices: TopoDevice[] }) {
                     aria-label={`${n.label}, ${statusText(n)}`}
                     onClick={() => activate(n)}
                     onDoubleClick={() => device && navigate("/snmp/" + n.deviceId)}
+                    onFocus={(e) => reveal(n, e.currentTarget)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();

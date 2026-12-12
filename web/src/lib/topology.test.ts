@@ -55,4 +55,18 @@ describe("topology map", () => {
     for (const n of a.nodes) for (const o of a.nodes) if (n !== o) expect(Math.hypot(n.x - o.x, n.y - o.y), n.key + " vs " + o.key).toBeGreaterThan(30);
     expect(a.nodes.find((n) => n.key === "n:leaf-0")!.reporters).toEqual([1, 2]);
   });
+  it("keeps unnamed neighbors apart when their chassis IDs share a long prefix or are empty", () => {
+    const sw = device(1, "access-sw", {
+      neighbors: [
+        { local_port: 1, chassis_type: 7, chassis_id_hex: hex("phone-SEP0001"), port_type: 5, port_id_hex: hex("port1"), system_name: "" },
+        { local_port: 2, chassis_type: 7, chassis_id_hex: hex("phone-SEP0002"), port_type: 5, port_id_hex: hex("port1"), system_name: "" },
+        { local_port: 3, chassis_type: 7, chassis_id_hex: "", port_type: 5, port_id_hex: "", system_name: "" },
+        { local_port: 4, chassis_type: 7, chassis_id_hex: "", port_type: 5, port_id_hex: "", system_name: "" },
+      ],
+    });
+    const m = buildTopology([sw]);
+    expect(m.nodes.filter((n) => n.deviceId === undefined)).toHaveLength(4);
+    expect(m.edges).toHaveLength(4);
+    expect(m.nodes.find((n) => n.key === "lldp:1:3" || n.key === "n:lldp:1:3")!.label).toBe("Unnamed neighbor");
+  });
 });

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // Builds and lays out the topology map from what enrolled SNMP devices reported.
 // Every edge is one LLDP or CDP row from one device. Nothing is inferred: a
 // neighbor is joined to an enrolled device only when the reported name equals
@@ -106,17 +107,20 @@ export function buildTopology(devices: TopoDevice[]): TopoMap {
     const from = "d" + d.id;
     for (const n of d.neighbors ?? []) {
       const chassis = hexLabel(n.chassis_id_hex);
-      const to = neighborKey(n.system_name ?? "", "chassis:" + chassis);
+      // Key on the full identifier: the label is shortened and would merge distinct neighbors.
+      const fullId = n.chassis_id_hex.replace(/[^0-9a-f]/gi, "").toLowerCase();
+      const fallback = fullId ? "chassis:" + n.chassis_type + ":" + fullId : "lldp:" + d.id + ":" + n.local_port;
+      const to = neighborKey(n.system_name ?? "", fallback);
       if (to === from) continue;
-      touch(to, n.system_name || chassis || "Unnamed neighbor", n.system_name ? chassis : "", d.id);
+      touch(to, n.system_name || chassis || t("Unnamed neighbor"), n.system_name ? chassis : "", d.id);
       const remotePort = portLabel(n.port_type, n.port_id_hex);
       const key = [from, to, "LLDP", n.local_port, remotePort].join("|");
       edges.set(key, { key, from, to, protocol: "LLDP", reporter: d.id, localPort: "port " + n.local_port, remotePort, oper: "unknown", inPct: null, outPct: null });
     }
     for (const c of d.cdp_neighbors ?? []) {
-      const to = neighborKey(c.device_id, "cdp:" + c.device_id);
+      const to = neighborKey(c.device_id, c.device_id ? "cdp:" + c.device_id : "cdp:" + d.id + ":" + c.if_index);
       if (to === from) continue;
-      touch(to, c.device_id || "Unnamed neighbor", c.platform ?? "", d.id);
+      touch(to, c.device_id || t("Unnamed neighbor"), c.platform ?? "", d.id);
       const localPort = c.interface || "ifIndex " + c.if_index;
       const key = [from, to, "CDP", localPort, c.remote_port].join("|");
       edges.set(key, {
