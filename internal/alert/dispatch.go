@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
@@ -35,6 +37,9 @@ type Queue struct {
 	Box      *secret.Box
 	Sender   *notify.Sender
 	Attempts int
+	// PolicyFor picks the tenant's destination policy (nil = Sender.Policy),
+	// so a tenant's target scope bounds its notifications too.
+	PolicyFor func(tenantID int64) *policy.Policy
 
 	ctx     context.Context
 	tests   chan struct{}
@@ -134,10 +139,10 @@ func (q *Queue) deliver(ctx context.Context, j job) store.Delivery {
 	} else if cfg, err := q.config(ch); err != nil {
 		d.Status, d.Error = "failed", err.Error()
 	} else {
-		n, err := q.Sender.Retry(ctx, ch.Kind, cfg, j.msg, q.Attempts)
+		n, err := q.sender(j.tenantID).Retry(ctx, ch.Kind, cfg, j.msg, q.Attempts)
 		d.Attempts = n
 		if err != nil {
-			d.Status, d.Error = "failed", sanitize(err.Error(), cfg)
+			d.Status, d.Error = "failed", sanitize(describe(err), cfg)
 		} else {
 			d.Status = "sent"
 		}
@@ -149,6 +154,38 @@ func (q *Queue) deliver(ctx context.Context, j job) store.Delivery {
 	}
 	_ = q.Store.AddDelivery(context.Background(), d)
 	return d
+}
+
+// sender returns the Sender bound to the tenant's notification policy.
+func (q *Queue) sender(tenantID int64) *notify.Sender {
+	if q.PolicyFor == nil {
+		return q.Sender
+	}
+	s := *q.Sender
+	s.Policy = q.PolicyFor(tenantID).ForNotify()
+	return &s
+}
+
+// describe turns a delivery error into text a tenant may see. Network
+// failures are reported by kind only: the exact dial error (refused, reset,
+// unreachable) would let a tenant map ports on hosts it cannot otherwise probe.
+func describe(err error) string {
+	var dns *net.DNSError
+	var op *net.OpError
+	var ne net.Error
+	switch {
+	case errors.Is(err, policy.ErrDenied):
+		return "destination not allowed by policy"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return "timed out"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	case errors.As(err, &dns):
+		return "could not resolve host"
+	case errors.As(err, &op):
+		return "could not connect"
+	}
+	return err.Error()
 }
 
 func (q *Queue) config(ch *store.Channel) (notify.Config, error) {

@@ -107,6 +107,7 @@ test("record the README feature tour", async ({ browser, page, baseURL }, info) 
       await expect(cam.getByRole("heading", { name: "Interface analytics" })).toBeVisible();
       await shoot(3500);
       await cam.goto("/#/topology");
+      await cam.getByRole("button", { name: "List", exact: true }).click();
       await cam.locator("summary").filter({ hasText: "core-sw-01" }).click();
       await expect(cam.getByText("Fixture neighbor", { exact: true })).toBeVisible();
       await shoot(3500);

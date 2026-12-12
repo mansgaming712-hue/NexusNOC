@@ -74,6 +74,10 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     await page.screenshot({ path: info.outputPath("snmp-interface.png") });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
     await page.goto("/#/topology");
+    await expect(page.getByRole("button",{name:/^Fixture neighbor, /})).toBeVisible();
+    await page.getByRole("button",{name:/^Fixture neighbor, /}).click();
+    await expect(page.locator(".topo-side").getByRole("button",{name:"Loopback agent",exact:true}).first()).toBeVisible();
+    await page.getByRole("button", { name: "List", exact: true }).click();
     await page.locator("summary").filter({hasText:"Loopback agent"}).click();
     await expect(page.getByText("Fixture neighbor",{exact:true})).toBeVisible();
     await expect(page.getByText("Fixture CDP peer",{exact:true})).toBeVisible();

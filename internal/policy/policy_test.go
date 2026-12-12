@@ -173,3 +173,28 @@ func TestRegistry(t *testing.T) {
 		t.Error("bad scope accepted")
 	}
 }
+
+func TestForNotifyKeepsScopeOnPrivateRanges(t *testing.T) {
+	base, _ := New(Config{AllowLoopback: true})
+	if base.ForNotify() != base {
+		t.Fatal("without a scope ForNotify must return the policy unchanged")
+	}
+	scoped, err := base.Restrict([]string{"10.1.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := scoped.ForNotify()
+	for _, s := range []string{"10.1.2.3", "1.1.1.1", "2606:4700::1111"} {
+		if err := n.Check(net.ParseIP(s)); err != nil {
+			t.Errorf("%s should be allowed for notifications: %v", s, err)
+		}
+	}
+	for _, s := range []string{"10.2.0.1", "192.168.1.1", "172.16.0.1", "100.64.0.1", "127.0.0.1", "fd12::1", "64:ff9b::a00:1", "169.254.169.254"} {
+		if err := n.Check(net.ParseIP(s)); !errors.Is(err, ErrDenied) {
+			t.Errorf("%s should stay outside the tenant's notification reach, got %v", s, err)
+		}
+	}
+	if err := scoped.Check(net.ParseIP("1.1.1.1")); !errors.Is(err, ErrDenied) {
+		t.Error("ForNotify must not loosen the probe policy")
+	}
+}

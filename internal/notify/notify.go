@@ -131,7 +131,7 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return errors.New("invalid channel URL")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "NexusNOC-notify/1")
@@ -143,7 +143,7 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	}
 	resp, err := s.client().Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -151,6 +151,16 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 		return fmt.Errorf("http %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// withoutURL drops the request URL from a client error. The URL of a webhook,
+// Slack or Telegram channel is itself the credential, and url.Error prints it.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", strings.ToLower(ue.Op), ue.Err)
+	}
+	return err
 }
 
 // Sign computes the webhook signature: hex(HMAC-SHA256(secret, timestamp + "." + body)).

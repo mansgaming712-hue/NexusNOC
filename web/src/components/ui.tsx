@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { ApiError } from "../lib/api";
 import { Icon } from "./Icons";
+import { t } from "../lib/i18n";
 
 export function Card({ title, right, children, flush, className }: { title?: ReactNode; right?: ReactNode; children: ReactNode; flush?: boolean; className?: string }) {
   return (
@@ -36,14 +37,14 @@ export function Pill({ status, children }: { status: string; children?: ReactNod
   return (
     <span className={"pill " + status}>
       <span className={"dot " + status} aria-hidden="true" />
-      {children ?? STATUS_LABEL[status] ?? status}
+      {children ?? (STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status)}
     </span>
   );
 }
 
 export function DemoTag() {
   return (
-    <span className="tag-demo" title="Measured from the built-in demo lab, not a real network">
+    <span className="tag-demo" title={t("Measured from the built-in demo lab, not a real network")}>
       DEMO
     </span>
   );
@@ -62,11 +63,11 @@ export function Empty({ title, children, action }: { title: string; children?: R
 export function ErrorState({ error, retry }: { error: ApiError | Error; retry?: () => void }) {
   return (
     <div className="empty" role="alert">
-      <h3>Could not load this</h3>
+      <h3>{t("Could not load this")}</h3>
       <p>{error.message}</p>
       {retry && (
         <button className="btn" onClick={retry}>
-          <Icon name="refresh" /> Try again
+          <Icon name="refresh" /> {t("Try again")}
         </button>
       )}
     </div>
@@ -75,7 +76,7 @@ export function ErrorState({ error, retry }: { error: ApiError | Error; retry?: 
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="card-body stack" aria-busy="true" aria-label="Loading">
+    <div className="card-body stack" aria-busy="true" aria-label={t("Loading")}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skeleton" style={{ width: `${90 - i * 12}%` }} />
       ))}
@@ -108,7 +109,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
       <div className={"dialog" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="dialog-head">
           <h2>{title}</h2>
-          <button className="btn ghost sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">
+          <button className="btn ghost sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label={t("Close")}>
             <Icon name="close" />
           </button>
         </div>

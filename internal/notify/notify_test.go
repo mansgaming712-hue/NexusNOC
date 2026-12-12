@@ -129,3 +129,22 @@ func TestWebhookReachesPostQuantumOnlyServer(t *testing.T) {
 		t.Fatalf("negotiated %v", kx)
 	}
 }
+
+func TestFailedSendDoesNotPrintChannelURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := srv.URL
+	srv.Close() // nothing listens there now, so the POST fails to connect
+	// url.Error would print the normalized URL, which is not the same string
+	// as the configured one: the query below is the secret of a Slack-style hook.
+	hook := strings.Replace(addr, "http://", "HTTP://", 1) + "/services/T0/B0/SeCrEtToKeN?x=1"
+	err := sender(t).Send(context.Background(), KindSlack, Config{URL: hook}, Message{Title: "t"})
+	if err == nil {
+		t.Fatal("expected a connection error")
+	}
+	if strings.Contains(err.Error(), "SeCrEtToKeN") || strings.Contains(strings.ToLower(err.Error()), "/services/") {
+		t.Fatalf("error leaks the channel URL: %v", err)
+	}
+	if err := sender(t).Send(context.Background(), KindSlack, Config{URL: "http://[::1"}, Message{}); err == nil || strings.Contains(err.Error(), "::1") {
+		t.Fatalf("bad URL error should not echo it: %v", err)
+	}
+}

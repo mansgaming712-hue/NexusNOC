@@ -277,9 +277,9 @@ func serve() error {
 	policyFor = scopes.For
 
 	h := hub.New()
-	notifyPol := pol
-	sender := &notify.Sender{Policy: notifyPol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
+	sender := &notify.Sender{Policy: pol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
 	queue := alert.NewQueue(ctx, st, box, sender, 4)
+	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)

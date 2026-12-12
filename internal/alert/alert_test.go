@@ -3,6 +3,8 @@ package alert
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
@@ -188,5 +191,44 @@ func TestNotificationTestRespectsQueueCapacity(t *testing.T) {
 	}
 	if len(q.tests) != 0 {
 		t.Fatal("capacity leaked on admission failure")
+	}
+}
+
+func TestDeliveryErrorsHideDialDetail(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 8080}, Err: errors.New("connect: connection refused")}
+	cases := map[string]error{
+		"could not connect":                 fmt.Errorf("post: %w", refused),
+		"could not resolve host":            &net.DNSError{Err: "no such host", Name: "intranet.local"},
+		"timed out":                         context.DeadlineExceeded,
+		"destination not allowed by policy": fmt.Errorf("x: %w", policy.ErrDenied),
+		"http 404":                          errors.New("http 404"),
+	}
+	for want, err := range cases {
+		if got := describe(err); got != want {
+			t.Errorf("describe(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestQueueUsesTenantNotificationPolicy(t *testing.T) {
+	base, _ := policy.New(policy.Config{})
+	scoped, _ := base.Restrict([]string{"10.1.0.0/16"})
+	q := &Queue{Sender: &notify.Sender{Policy: base}, PolicyFor: func(id int64) *policy.Policy {
+		if id == 2 {
+			return scoped
+		}
+		return base
+	}}
+	if err := q.sender(2).Policy.Check(net.ParseIP("192.168.1.10")); !errors.Is(err, policy.ErrDenied) {
+		t.Fatalf("scoped tenant reached a private address outside its scope: %v", err)
+	}
+	if err := q.sender(2).Policy.Check(net.ParseIP("1.1.1.1")); err != nil {
+		t.Fatalf("scoped tenant should still reach public chat services: %v", err)
+	}
+	if err := q.sender(1).Policy.Check(net.ParseIP("192.168.1.10")); err != nil {
+		t.Fatalf("unscoped tenant keeps the server policy: %v", err)
+	}
+	if q.Sender.Policy != base {
+		t.Fatal("the shared sender must not be changed")
 	}
 }

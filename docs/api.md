@@ -52,7 +52,7 @@ Browser sessions are required for session management and publication controls. D
 |---|---|
 | Health | `GET /healthz`, `GET /readyz` (503 when the database is unreachable or sample writes have failed for over 30 s), `GET /metrics` (Prometheus) |
 | Setup and auth | `GET/POST /api/v1/setup`, `POST /auth/login`, `/auth/mfa`, `/auth/logout`, `GET /auth/me`, `POST /auth/password`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`, `GET/DELETE /auth/sessions` |
-| Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events), `GET /api/v1/system` |
+| Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events; 503 `busy` when the server or tenant already has its maximum of open streams), `GET /api/v1/system` |
 | Sites | `GET/POST /sites`, `DELETE /sites/{id}` |
 | Monitors | `GET/POST /monitors`, `POST /monitors/test`, `GET/PUT/DELETE /monitors/{id}`, `GET /monitors/{id}/samples`, `/rollups`, `/sla` |
 | Public status | `GET/PUT/DELETE /monitors/{id}/publication` with an administrator session. `PUT` takes `{"label":"Customer portal"}`. `GET /status/{key}` is anonymous. |

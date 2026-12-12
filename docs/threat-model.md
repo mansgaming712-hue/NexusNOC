@@ -24,7 +24,7 @@ the end and are honest about what isn't covered.
 
 | # | Threat (STRIDE) | Mitigation | Evidence |
 |---|---|---|---|
-| T1 | Spoofing: password guessing | Argon2id, lockout after 5 failures, 10 logins per 5 min per address, generic errors | `TestLoginLockoutAndGenericErrors`, `TestLoginRateLimitPerIP` |
+| T1 | Spoofing: password guessing | Argon2id, lockout after 5 failed passwords or two-factor codes, 10 logins per 5 min per address (IPv6 per /64), generic errors | `TestLoginLockoutAndGenericErrors`, `TestLoginRateLimitPerIP`, `TestMFAGuessesCountTowardLockout`, `TestRateKeyGroupsIPv6By64` |
 | T2 | Spoofing: stolen password | Optional TOTP with single-use steps and recovery codes; session list and revocation | `TestMFAFlow`, `TestTOTPRFC6238` |
 | T3 | Spoofing: takeover of a fresh install | Setup works only while no user exists | `TestSetupOnlyOnce` |
 | T4 | Tampering: cross-site request forgery | SameSite=Strict cookie, CSRF token header, Origin check | `TestCSRFAndOrigin` |
@@ -38,7 +38,7 @@ the end and are honest about what isn't covered.
 | T12 | Elevation: token used beyond its owner | Scopes intersected with the owner's current role | `TestAPITokenScopes` |
 | T13 | Elevation: viewer changes config | Permission per route in one table | `TestRBAC`, `TestOpenAPICoversRoutes` |
 | T14 | Elevation: container escape surface | Non-root uid, read-only root, only `NET_RAW`, no setuid files | Compose smoke test, image inspection |
-| T15 | Denial of service: API flood or alert storm | 1,200 API requests per minute per address; notifications rate-limited per tenant; slow live-event subscribers dropped | `TestAPIRateLimitPerClient`, `TestTenantRateLimit`, `TestSlowSubscriberDrops` |
+| T15 | Denial of service: API flood or alert storm | 1,200 API requests per minute per address (IPv6 per /64); notifications rate-limited per tenant; live streams capped per server and per tenant; slow live-event subscribers dropped | `TestAPIRateLimitPerClient`, `TestTenantRateLimit`, `TestSubscribeLimitedCaps`, `TestSlowSubscriberDrops` |
 | T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md) |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
