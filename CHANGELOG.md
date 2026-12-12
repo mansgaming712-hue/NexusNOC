@@ -11,6 +11,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Fixed
 
+- Requires Go 1.26.12 and golang.org/x/net 0.64.0, so builds include the `net/http` fixes for GO-2026-7049, GO-2026-7051 and GO-2026-7052 that govulncheck flagged. The container build image moves to Go 1.26.12.
 - The landing page no longer lists read-only SNMP, passive BGP/RPKI and LLDP/CDP topology as not built.
 
 ## [0.2.1] - 2026-12-08

@@ -100,7 +100,7 @@ The systemd unit above hasn't been tested by the maintainers yet; treat it as a 
 ## From source
 
 ```bash
-make build      # needs Go 1.26.11+ and Node.js 22
+make build      # needs Go 1.26.12+ and Node.js 22
 ./bin/nexusnoc serve
 ```
 
