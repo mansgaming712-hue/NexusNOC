@@ -28,7 +28,11 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
   [Routing](routing-providers.md)
 - **Topology maps:** a neighbor map from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled SNMP devices. Links are
   one-sided advertisements; a neighbor is never enrolled automatically, and walks over 64 neighbor rows are discarded.
-  [Topology](topology.md)
+  The map draws up to 32 reporting devices per page and joins a neighbor to an enrolled device only by exact system
+  name, so a device that advertises a different name appears twice. [Topology](topology.md)
+- **Interface language:** English and Bahasa Indonesia for the shell, command center, wallboard, topology, discovery,
+  sign-in and landing page. Monitors, MTR, incidents, alerting, reports, SNMP, routing and admin pages, API errors and
+  notifications are English only.
 - **Network discovery and asset inventory:** a tenant inventory of configured monitors, MTR targets and SNMP devices,
   and a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
   packets, so new, silent or never-monitored hosts don't appear. [Discovery](topology.md#discover-observed-addresses)

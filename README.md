@@ -72,6 +72,8 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
 - Multi-tenant, with role-based access (super admin, tenant admin, operator, auditor, viewer) and scoped API tokens.
 - Argon2id passwords, TOTP two-factor with recovery codes, session management, lockout, CSRF protection, audit log.
 - Live command centre and a full-screen NOC wallboard, updated over Server-Sent Events.
+- English and Bahasa Indonesia interface for the shell, command centre, wallboard, topology, discovery and sign-in
+  (other pages are English for now).
 - REST API with OpenAPI 3.1, bearer-authenticated Prometheus scrapes, Grafana dashboard, health and readiness checks.
 - Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
 
@@ -82,7 +84,8 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
 - Read-only SNMPv2c and SNMPv3 authPriv polling of explicitly enrolled devices: interfaces, traffic and utilization,
   standard host resources and entity sensors, with SNMP alert rules. Standard MIBs only; no vendor-specific MIBs and
   no hardware model certification. [SNMP](docs/snmp.md)
-- Tenant inventory and a neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled devices.
+- Tenant inventory and an interactive neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled
+  devices, with a list view for searching.
 - Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
   packets, so silent or never-monitored hosts don't appear. [Topology and discovery](docs/topology.md)
 

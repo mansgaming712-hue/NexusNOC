@@ -2,6 +2,17 @@
 
 All notable changes are recorded here. The format follows Keep a Changelog, and versions follow Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- Interactive topology map. Network topology now opens on a map of enrolled SNMP devices and the LLDP/CDP neighbors they report, with pan, zoom, fit, keyboard focus and a side panel for each device's links, ports and CDP utilization. Links on a down interface are marked. A neighbor joins an enrolled device only when the reported system name matches exactly; nothing is inferred. The previous neighbor list stays under **List**.
+- English and Bahasa Indonesia interface. A language switch in the top bar, the sign-in page and the landing page (and a command in the palette) changes the shell, command center, wallboard, topology, discovery, sign-in and landing page. The choice is kept in the browser and the browser language picks the default. Other pages are still English.
+
+### Fixed
+
+- The landing page no longer lists read-only SNMP, passive BGP/RPKI and LLDP/CDP topology as not built.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

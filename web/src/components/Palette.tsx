@@ -3,6 +3,7 @@ import { get } from "../lib/api";
 import { navigate } from "../lib/router";
 import type { Incident, MTRListItem, Monitor } from "../lib/types";
 import { Icon, type IconName } from "./Icons";
+import { t as tr } from "../lib/i18n";
 
 export interface Command {
   id: string;
@@ -38,11 +39,11 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       if (!alive) return;
       const out: Command[] = [];
       if (m.status === "fulfilled")
-        m.value.forEach((x) => out.push({ id: "m" + x.id, label: x.name, group: "Monitor", icon: "monitors", keywords: `${x.target} ${x.kind} ${x.tags}`, run: () => navigate(`/monitors/${x.id}`) }));
+        m.value.forEach((x) => out.push({ id: "m" + x.id, label: x.name, group: tr("Monitor"), icon: "monitors", keywords: `${x.target} ${x.kind} ${x.tags}`, run: () => navigate(`/monitors/${x.id}`) }));
       if (t.status === "fulfilled")
         t.value.forEach((x) => out.push({ id: "t" + x.target.id, label: x.target.name, group: "MTR", icon: "mtr", keywords: x.target.target, run: () => navigate(`/mtr/${x.target.id}`) }));
       if (i.status === "fulfilled")
-        i.value.forEach((x) => out.push({ id: "i" + x.id, label: x.title, group: "Incident", icon: "incidents", keywords: x.severity, run: () => navigate(`/incidents/${x.id}`) }));
+        i.value.forEach((x) => out.push({ id: "i" + x.id, label: x.title, group: tr("Incident"), icon: "incidents", keywords: x.severity, run: () => navigate(`/incidents/${x.id}`) }));
       setDyn(out);
     });
     return () => {
@@ -66,12 +67,12 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   };
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div className="dialog palette" role="dialog" aria-modal="true" aria-label={tr("Command palette")}>
         <input
           ref={input}
           value={q}
-          placeholder="Search monitors, paths, incidents, or type a command"
-          aria-label="Search"
+          placeholder={tr("Search monitors, paths, incidents, or type a command")}
+          aria-label={tr("Search")}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
@@ -89,7 +90,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           }}
         />
         <ul id="palette-list" role="listbox">
-          {items.length === 0 && <li className="faint">Nothing matches.</li>}
+          {items.length === 0 && <li className="faint">{tr("Nothing matches.")}</li>}
           {items.map((c, i) => (
             <li key={c.id} id={"pc-" + c.id} role="option" aria-selected={i === selected} onMouseEnter={() => setSel(i)} onClick={() => run(c)}>
               {c.icon && <Icon name={c.icon} />}
@@ -99,9 +100,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           ))}
         </ul>
         <div className="hint">
-          <span>↑↓ to move</span>
-          <span>Enter to open</span>
-          <span>Esc to close</span>
+          <span>{tr("↑↓ to move")}</span>
+          <span>{tr("Enter to open")}</span>
+          <span>{tr("Esc to close")}</span>
         </div>
       </div>
     </div>
