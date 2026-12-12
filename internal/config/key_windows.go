@@ -1,11 +1,25 @@
 package config
 
 import (
+	"errors"
 	"os"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// A concurrent starter may still hold the newly published file exclusively.
+// Retry only sharing violations, keeping all other errors intact.
+func readKeyFile(path string) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		data, err := os.ReadFile(path)
+		if attempt == 5 || !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			return data, err
+		}
+		time.Sleep((5 * time.Millisecond) << attempt)
+	}
+}
 
 // A protected DACL prevents inherited group permissions being added by the parent folder.
 func keySecurity() (*windows.SECURITY_DESCRIPTOR, error) {

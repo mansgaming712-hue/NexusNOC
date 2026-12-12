@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -167,8 +169,11 @@ func CleanError(err error) string {
 		return "dns: " + dnsErr.Err
 	}
 	msg := err.Error()
+	// Winsock reports WSAECONNREFUSED with localized text.
+	const wsaeconnrefused = syscall.Errno(10061)
 	switch {
-	case strings.Contains(msg, "connection refused"):
+	case runtime.GOOS == "windows" && errors.Is(err, wsaeconnrefused),
+		errors.Is(err, syscall.ECONNREFUSED), strings.Contains(msg, "connection refused"):
 		return "connection refused"
 	case strings.Contains(msg, "no route to host"):
 		return "no route to host"
