@@ -3,7 +3,7 @@
 This is a plan, not a promise. Order can change with feedback from people running NexusNOC. What isn't built yet, and
 what is only partly built, is listed in [docs/limitations.md](docs/limitations.md).
 
-0.2.0 includes read-only SNMP, passive routing lookups with scheduled routing watches and RPKI validation, read-only LLDP/CDP neighbor collection, scoped address discovery from retained observations, joint ISP evidence and strict hybrid HTTPS. Hardware interoperability and some release gates remain open; see the [verification record](docs/phase-a-verification.md) and [limitations](docs/limitations.md).
+0.3.0 adds probe agents, opt-in active discovery, an active/passive high-availability pair and syslog/SNMP trap intake. 0.2.0 included read-only SNMP, passive routing lookups with scheduled routing watches and RPKI validation, read-only LLDP/CDP neighbor collection, scoped address discovery from retained observations, joint ISP evidence and strict hybrid HTTPS. Hardware interoperability and some release gates remain open; see the [verification record](docs/phase-a-verification.md) and [limitations](docs/limitations.md).
 
 ## How the order was chosen
 
@@ -35,7 +35,7 @@ from the one server.
 | F · Quality | Browser, accessibility and security regressions, mixed-workload measurements, deployment and project documentation | Publish reproducible methods, tested environments and limits |
 | G · Release candidate | Reviewed changes, verified deployment and upgrade paths, release notes and artifacts | Publish a prerelease only after review and passing quality gates |
 
-Probe agents, active discovery and an active/passive high-availability pair arrived in 0.3. Flows, SSO and streaming telemetry remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
+Probe agents, active discovery, an active/passive high-availability pair and syslog/trap intake arrived in 0.3. Flows, SSO and streaming telemetry remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
 
 ## Not planned
 

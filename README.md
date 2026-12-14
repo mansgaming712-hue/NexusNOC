@@ -15,7 +15,7 @@ MTR, turns what it sees into incidents and alerts, and writes SLA and ISP report
 binary with a React UI and an embedded SQLite database, and it starts with one command. When a value wasn't measured,
 NexusNOC shows a gap, never an estimate.
 
-> **0.2.1 (alpha).** Adds a multi-platform container image (linux/amd64 and linux/arm64), published on release tags. 0.2.0 added read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
+> **0.3.0 (alpha).** Adds probe agents for checks from other networks, opt-in active discovery, active/passive high availability, and syslog and SNMP trap intake, plus an interactive topology map and an Indonesian interface. 0.2.x added a multi-platform container image, read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
 
 Set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` and the binary serves the dashboard and API over HTTPS that
 requires hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768). Without a certificate it serves plain HTTP.
@@ -199,12 +199,14 @@ SNMP, routing or native HTTPS. Later 0.2 development runs on an Apple M2 are in 
 NexusNOC is narrower than a full network management system today. A rough guide from each project's public
 documentation, not a side-by-side test; check theirs for current details.
 
-| | NexusNOC 0.2 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
+| | NexusNOC 0.3 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
 |---|---|---|---|---|
 | Main focus | Reachability, latency, path and incident evidence | Service uptime and status pages | Latency and loss graphs | Full infrastructure and SNMP monitoring |
 | Continuous MTR with route-change events | Yes | No | No (latency per target) | Not built in |
 | SNMP, interfaces | **Partial** (read-only, standard MIBs, enrolled devices only) | No | No | Yes |
 | Distributed probes | Yes (probe agents) | No | Yes (slaves) | Yes (proxies, pollers) |
+| Syslog and SNMP traps | **Partial** (UDP, v1/v2c, enrolled devices only) | No | No | Yes |
+| High availability | **Partial** (active/passive pair, snapshot copies) | No | No | Yes |
 
 ## Current limitations
 
@@ -221,7 +223,7 @@ The full list is in [docs/limitations.md](docs/limitations.md). The most importa
 
 ## Roadmap
 
-0.2.0 ships first versions of read-only SNMP, passive BGP and RPKI, authorized inventory and topology, and joint ISP evidence. Next come closing their open validation gates, incident correlation, and longer-term work such as distributed probe agents. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
+0.3.0 adds probe agents, active discovery, high availability and syslog/trap intake on top of 0.2's read-only SNMP, passive BGP and RPKI, topology and ISP evidence. Next come alert rules on syslog and traps, SNMPv3 traps, closing open validation gates and incident correlation. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
 
 ## Contributing
 

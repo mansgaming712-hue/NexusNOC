@@ -50,3 +50,11 @@ The Compose upgrade path above uses the same binary and migrations but wasn't ru
 ### To 0.2.0
 
 Migrations 4–9 apply at startup. Prepare Prometheus credentials before deploying. Migration 4 adds unpublished monitor status fields and an index. Migration 5 scopes active incidents to their tenants, preserves historical incident IDs and initializes high-water IDs for monitors, MTR targets and alert rules. Existing sessions start with zero recorded MFA attempts. Existing MTR configurations above the cap are retained, with a bounded subset scheduled. Back up the volume and encryption key before starting the upgrade. A cold v0.1 restore into schema 5 preserved login, site and channel decryption. [Verification](phase-a-verification.md)
+
+### To 0.3.0
+
+Migrations 10–12 apply at startup: probe agents and an `agent_id` column on monitors (empty, so every existing check
+keeps running from the server), discovery scans, and device events. Every new feature is off until configured: no
+agent exists, no range is scanned, high availability needs `NEXUSNOC_HA_ROLE`, and the syslog and trap listeners need
+`NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR`. Back up the volume and encryption key first, as always.
+

@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
 - Syslog and SNMP traps. Set `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` to receive UDP syslog and SNMPv1/v2c traps from enrolled SNMP devices, shown under **Monitor → Logs and traps** with type and severity filters. Packets are kept only from an address that one tenant has enrolled and still has in scope, and traps must carry the device's v2c community. Each source is limited to 100 packets a second, messages are size-capped and cleaned, and each tenant keeps at most 100,000 events within the raw retention period. SNMPv3 traps and alert rules on messages are not built yet. [Syslog and traps](docs/snmp.md#syslog-and-traps)
