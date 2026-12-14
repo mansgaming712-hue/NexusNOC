@@ -19,6 +19,9 @@ made it. Scopes: `read`, `monitors:write`, `incidents:write`, `alerts:write`.
 **Session cookies** (for the browser): `POST /api/v1/auth/login`, then `POST /api/v1/auth/mfa` if two-factor is on.
 Every write with a cookie also needs the `X-CSRF-Token` header from `/api/v1/auth/me` and a same-origin `Origin`.
 
+**Agent credentials** (`nna_…`) are only accepted on `/api/v1/agent/assignments` and `/api/v1/agent/results`, and
+only there. They come from enrolling a probe agent. [Probe agents](agent-deployment.md)
+
 Browser sessions are required for session management and publication controls. During an MFA challenge, `/auth/me` returns only the pending state, CSRF token and demo indicator.
 
 ## Permissions by role
@@ -60,6 +63,10 @@ Browser sessions are required for session management and publication controls. D
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
 | Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
+| Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
+| Device events | `GET /api/v1/device-events` with `kind` (`syslog` or `trap`), `device_id`, `max_severity` (0 to 7), `before_id` and `limit` (up to 500); newest first, plus which listeners are on |
+| High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NEXUSNOC_HA_ROLE` is set |
+| Probe agents | `GET /agents`, `POST /agents` and `DELETE /agents/{id}` with an administrator session; agent side `POST /agent/enroll`, `GET /agent/assignments`, `POST /agent/results`. Monitors take `agent_id` to run from an agent. |
 | Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |
 
 Paths after the first column are relative to `/api/v1`.

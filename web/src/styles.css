@@ -557,7 +557,8 @@ kbd {
 .dot.down {
   background: var(--down);
 }
-.dot.degraded {
+.dot.degraded,
+.dot.stale {
   background: var(--warn);
 }
 .dot.pending,
@@ -591,6 +592,7 @@ kbd {
   color: var(--down);
 }
 .pill.degraded,
+.pill.stale,
 .pill.warning,
 .pill.acknowledged {
   background: var(--warn-soft);

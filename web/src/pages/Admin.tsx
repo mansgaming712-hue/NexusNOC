@@ -4,7 +4,7 @@ import { ApiError, del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { dateTime, ago, DASH } from "../lib/format";
-import type { Site, Tenant, User } from "../lib/types";
+import type { Agent, Site, Tenant, User } from "../lib/types";
 import { Async, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
 import { Icon } from "../components/Icons";
 
@@ -398,6 +398,125 @@ export function TokensPage() {
               Create token
             </button>
           </form>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/* ---------- Probe agents ---------- */
+
+function agentState(a: Agent): { status: string; label: string } {
+  if (a.revoked) return { status: "paused", label: "Revoked" };
+  if (!a.enrolled_at) return a.enroll_expires < Date.now() ? { status: "paused", label: "Token expired" } : { status: "pending", label: "Waiting to enrol" };
+  return Date.now() - a.last_seen > 3 * 60_000 ? { status: "stale", label: "Not reporting" } : { status: "up", label: "Connected" };
+}
+
+export function AgentsPage() {
+  const q = useGet<Agent[]>("/api/v1/agents");
+  const sites = useGet<Site[]>("/api/v1/sites");
+  const [f, setF] = useState({ name: "", site_id: "" });
+  const [created, setCreated] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    try {
+      const r = await post<{ enroll_token: string }>("/api/v1/agents", { name: f.name, site_id: f.site_id ? Number(f.site_id) : null });
+      setCreated(r.enroll_token);
+      setF({ name: "", site_id: "" });
+      q.reload();
+    } catch (e2) {
+      setErr(errText(e2));
+    }
+  }
+  const origin = window.location.origin;
+  return (
+    <>
+      <PageHead title="Probe agents" sub="Run checks from other networks. An agent connects out to this server over HTTPS; nothing connects in to it." />
+      {created && (
+        <Card title="Start the agent with this enrolment token">
+          <div className="secret-box">{created}</div>
+          <p className="small muted">It works once and expires in 24 hours. On the remote machine run:</p>
+          <pre className="secret-box small">{`NEXUSNOC_AGENT_SERVER=${origin} NEXUSNOC_AGENT_TOKEN=${created} nexusnoc agent`}</pre>
+          <button className="btn sm" onClick={() => setCreated(null)}>
+            I have saved it
+          </button>
+        </Card>
+      )}
+      <div className="grid main-side" style={{ marginTop: created ? 16 : 0 }}>
+        <Card flush>
+          <Async q={q}>
+            {(list) =>
+              list.length === 0 ? (
+                <Empty title="No agents" />
+              ) : (
+                <Table label="Probe agents">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>State</th>
+                      <th>Last seen</th>
+                      <th>Version</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((a) => {
+                      const st = agentState(a);
+                      return (
+                        <tr key={a.id}>
+                          <td className="name">
+                            {a.name}
+                            <div className="sub">{sites.data?.find((x) => x.id === a.site_id)?.name ?? DASH}</div>
+                          </td>
+                          <td>
+                            <Pill status={st.status}>{st.label}</Pill>
+                          </td>
+                          <td className="nowrap faint">{a.last_seen ? ago(a.last_seen) : "never"}</td>
+                          <td className="mono small">{a.version || DASH}</td>
+                          <td>
+                            {!a.revoked && (
+                              <button
+                                className="btn sm danger"
+                                onClick={async () => {
+                                  if (!window.confirm(`Revoke "${a.name}"? It stops at once and its checks show as stale.`)) return;
+                                  await del(`/api/v1/agents/${a.id}`);
+                                  q.reload();
+                                }}
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )
+            }
+          </Async>
+        </Card>
+        <Card title="Add an agent">
+          <form className="form" onSubmit={add}>
+            {err && <div className="err">{err}</div>}
+            <Field label="Name">
+              <input required maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Surabaya branch" />
+            </Field>
+            <Field label="Site">
+              <select value={f.site_id} onChange={(e) => setF({ ...f, site_id: e.target.value })}>
+                <option value="">No site</option>
+                {sites.data?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <button className="btn primary">Create enrolment token</button>
+          </form>
+          <p className="small muted">Then choose the agent under "Run from" when you create a monitor.</p>
         </Card>
       </div>
     </>

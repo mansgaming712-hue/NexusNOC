@@ -19,6 +19,9 @@ the end and are honest about what isn't covered.
 3. NexusNOC ↔ monitored networks (probes and MTR).
 4. NexusNOC ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
 5. Container ↔ host.
+6. Primary ↔ standby (high availability; the snapshot is the whole database).
+7. Probe agent ↔ server (agents run on networks the server doesn't control).
+8. Network devices ↔ syslog and trap listeners (unauthenticated UDP).
 
 ## Threats and mitigations
 
@@ -40,6 +43,13 @@ the end and are honest about what isn't covered.
 | T14 | Elevation: container escape surface | Non-root uid, read-only root, only `NET_RAW`, no setuid files | Compose smoke test, image inspection |
 | T15 | Denial of service: API flood or alert storm | 1,200 API requests per minute per address (IPv6 per /64); notifications rate-limited per tenant; live streams capped per server and per tenant; slow live-event subscribers dropped | `TestAPIRateLimitPerClient`, `TestTenantRateLimit`, `TestSubscribeLimitedCaps`, `TestSlowSubscriberDrops` |
 | T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md) |
+| T18 | Spoofing: fake or replayed agent results | Per-agent bearer credential (hash stored, revocable); single-use 24-hour enrolment token; results only for the agent's own assigned checks in its tenant; timestamp bounds and strictly newer than the last stored result | `TestAgentAuthAndCredentialIssuance`, `TestAgentTenantIsolation`, `TestAgentEnrolAssignAndReport` |
+| T19 | Elevation: agent pointed at forbidden targets | Server validates agent checks against default rules and tenant scope; agent re-applies its own policy and the tenant scope at probe time | `TestAgentScopeValidation`, `TestAgentClientEndToEnd` |
+| T20 | Abuse: discovery used to sweep networks | Only positively authorized addresses, size, port and rate caps, per-tenant and server concurrency limits, hourly budget, session-only, audited | `TestScanOnlyProbesAuthorizedAddresses`, `TestActiveDiscoveryScan` |
+| T21 | Information disclosure: database copied through the HA snapshot | Endpoint exists only with a role set; shared 32+ character token, constant-time compare, per-address rate limit; HTTPS peer; private snapshot files | `TestHAEndpoints`, `TestPeerURLAndToken` |
+| T22 | Tampering: split brain after a partition | Standby needs a fresh snapshot to take over; the primary stops when its peer is active and refuses to start beside one | `TestStandbyHandlerAndFence`, `TestStandbyNeverTakesOverWithoutData` |
+| T23 | Spoofing: forged syslog or traps written into another tenant | Kept only from an address enrolled by exactly one tenant and inside its scope; traps need the device's v2c community (constant time); v3 and informs dropped | `TestHandleAttribution`, `TestDeviceEvents` |
+| T24 | Denial of service: syslog or trap flood, malformed packets | Off by default; unknown sources dropped before parsing; 100 packets/s per source; bounded queue; size, variable and per-tenant row caps; decoder panic guard and fuzzing | `TestRateLimit`, `TestRunStoresAndIsolates`, `FuzzParseTrap`, `FuzzParseSyslog` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -59,6 +69,12 @@ the end and are honest about what isn't covered.
 - **SQLite backups** taken by copying files while the server runs can be inconsistent; see
   [disaster-recovery.md](disaster-recovery.md).
 - **No independent penetration test** has been done. This model and the tests are the maintainers' own review.
+- **High availability can lose data and split briefly.** Up to one sync interval is lost on failover, and during a
+  partition both nodes can be active until they can talk again. [High availability](high-availability.md)
+- **A stolen agent credential** lets someone report false results for that agent's checks, and so trigger or hide their
+  alerts, until the agent is revoked. It gives no other API access.
+- **Syslog has no authentication.** Someone who can send UDP with an enrolled device's source address can add
+  messages for that device. Keep the listeners on a management network.
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

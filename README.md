@@ -15,7 +15,7 @@ MTR, turns what it sees into incidents and alerts, and writes SLA and ISP report
 binary with a React UI and an embedded SQLite database, and it starts with one command. When a value wasn't measured,
 NexusNOC shows a gap, never an estimate.
 
-> **0.2.1 (alpha).** Adds a multi-platform container image (linux/amd64 and linux/arm64), published on release tags. 0.2.0 added read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
+> **0.3.0 (alpha).** Adds probe agents for checks from other networks, opt-in active discovery, active/passive high availability, and syslog and SNMP trap intake, plus an interactive topology map and an Indonesian interface. 0.2.x added a multi-platform container image, read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
 
 Set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` and the binary serves the dashboard and API over HTTPS that
 requires hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768). Without a certificate it serves plain HTTP.
@@ -47,6 +47,8 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   computed only from received replies.
 - Continuous MTR (IPv4 and IPv6) with per-hop loss and latency, ECMP path detection, route-change events, and optional
   ASN/owner lookup for public hops.
+- Probe agents (`nexusnoc agent`) run checks from other networks over outbound HTTPS, buffering results while
+  offline. [Probe agents](docs/agent-deployment.md)
 
 </td><td valign="top">
 
@@ -76,6 +78,7 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   (other pages are English for now).
 - REST API with OpenAPI 3.1, bearer-authenticated Prometheus scrapes, Grafana dashboard, health and readiness checks.
 - Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
+- Optional active/passive high availability with automatic failover. [High availability](docs/high-availability.md)
 
 </td></tr>
 <tr><td valign="top">
@@ -86,8 +89,10 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   no hardware model certification. [SNMP](docs/snmp.md)
 - Tenant inventory and an interactive neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled
   devices, with a list view for searching.
-- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
-  packets, so silent or never-monitored hosts don't appear. [Topology and discovery](docs/topology.md)
+- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations, plus an opt-in active
+  scan (ping and TCP handshakes, up to 1,024 addresses) of ranges an administrator has authorized.
+  [Topology and discovery](docs/topology.md)
+- Syslog and SNMPv1/v2c traps from enrolled devices, in a filterable log view. [Syslog and traps](docs/snmp.md#syslog-and-traps)
 
 </td><td valign="top">
 
@@ -194,29 +199,31 @@ SNMP, routing or native HTTPS. Later 0.2 development runs on an Apple M2 are in 
 NexusNOC is narrower than a full network management system today. A rough guide from each project's public
 documentation, not a side-by-side test; check theirs for current details.
 
-| | NexusNOC 0.2 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
+| | NexusNOC 0.3 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
 |---|---|---|---|---|
 | Main focus | Reachability, latency, path and incident evidence | Service uptime and status pages | Latency and loss graphs | Full infrastructure and SNMP monitoring |
 | Continuous MTR with route-change events | Yes | No | No (latency per target) | Not built in |
 | SNMP, interfaces | **Partial** (read-only, standard MIBs, enrolled devices only) | No | No | Yes |
-| Distributed probes | **No (planned)** | No | Yes (slaves) | Yes (proxies, pollers) |
+| Distributed probes | Yes (probe agents) | No | Yes (slaves) | Yes (proxies, pollers) |
+| Syslog and SNMP traps | **Partial** (UDP, v1/v2c, enrolled devices only) | No | No | Yes |
+| High availability | **Partial** (active/passive pair, snapshot copies) | No | No | Yes |
 
 ## Current limitations
 
 The full list is in [docs/limitations.md](docs/limitations.md). The most important ones:
 
-- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents, distributed probe agents,
-  high availability, automation runbooks, SSO (OIDC/SAML).
-- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), passive BGP/RPKI (RIPEstat only, hourly
-  watches), topology (one-sided LLDP/CDP advertisements from enrolled devices) and discovery (retained observations
-  only, no active scanning).
-- One node with SQLite. There is no clustering; back up the data volume (see
-  [docs/disaster-recovery.md](docs/disaster-recovery.md)).
+- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents,
+  automation runbooks, SSO (OIDC/SAML).
+- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), syslog and traps (UDP, v1/v2c, no
+  alert rules on messages yet), passive BGP/RPKI (RIPEstat only, hourly watches), topology (one-sided LLDP/CDP
+  advertisements from enrolled devices) and discovery (no scheduled rescans or fingerprinting).
+- SQLite on each node. High availability is an active/passive pair that can lose up to one sync interval on failover;
+  there is no multi-node clustering. Back up the data volume (see [docs/disaster-recovery.md](docs/disaster-recovery.md)).
 - Kubernetes uses one SQLite writer and a persistent volume. The chart, static manifests and cluster verification instructions are in [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Roadmap
 
-0.2.0 ships first versions of read-only SNMP, passive BGP and RPKI, authorized inventory and topology, and joint ISP evidence. Next come closing their open validation gates, incident correlation, and longer-term work such as distributed probe agents. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
+0.3.0 adds probe agents, active discovery, high availability and syslog/trap intake on top of 0.2's read-only SNMP, passive BGP and RPKI, topology and ISP evidence. Next come alert rules on syslog and traps, SNMPv3 traps, closing open validation gates and incident correlation. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
 
 ## Contributing
 

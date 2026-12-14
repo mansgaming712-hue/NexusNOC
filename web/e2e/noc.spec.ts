@@ -21,9 +21,9 @@ test("navigate every tenant workspace at the available width", async ({page},inf
   await expect(page.getByRole("heading",{name:"Slow API",exact:true})).toBeVisible();
   const routes: [string,string][] = [
     ["overview","Command center"],["monitors","Monitors"],["mtr","Continuous MTR"],
-    ["topology","Network topology"],["routing","BGP intelligence"],["snmp","SNMP devices"],["incidents","Incidents"],["rules","Alert rules"],["channels","Notification channels"],
+    ["topology","Network topology"],["routing","BGP intelligence"],["snmp","SNMP devices"],["logs","Logs and traps"],["incidents","Incidents"],["rules","Alert rules"],["channels","Notification channels"],
     ["maintenance","Maintenance windows"],["reports","Reports"],["sites","Sites"],
-    ["users","Users"],["tokens","API tokens"],["audit","Audit log"],["system","System"],
+    ["users","Users"],["tokens","API tokens"],["agents","Probe agents"],["audit","Audit log"],["system","System"],
     ["api","API"],["account","Account"],
   ];
   for(const [route,heading] of routes) {

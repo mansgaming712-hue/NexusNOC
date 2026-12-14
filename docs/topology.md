@@ -18,4 +18,24 @@ Standard IP-MIB address-to-interface rows populate interface IP addresses for IP
 
 Operators can reconcile an authorized IPv4 or IPv6 CIDR with retained measurements. The discovery view groups the latest successful ICMP observation of a numeric monitor, the last measured SNMP management address, and IP-MIB interface addresses by exact IP. Each source provides the reporting object and timestamp. A failed latest ICMP check removes that source. Identical addresses on different monitored objects are possible, so source records stay distinct.
 
-The current address policy is checked for each result, including the reporting SNMP agent. The query sends no new packets to candidate addresses. New, silent and never-monitored hosts may be absent. The session-authenticated `POST /api/v1/inventory/discovery` accepts `cidr` and `offset`, requires monitor-write permission, and records an audit event. Results are paged in numeric address order with a maximum of 2,048 addresses and 16 sources per address.
+The current address policy is checked for each result, including the reporting SNMP agent. The query sends no new packets to candidate addresses. New, silent and never-monitored hosts may be absent; use an active scan to find them. The session-authenticated `POST /api/v1/inventory/discovery` accepts `cidr` and `offset`, requires monitor-write permission, and records an audit event. Results are paged in numeric address order with a maximum of 2,048 addresses and 16 sources per address.
+
+## Active scan
+
+**Scan an authorized range** sweeps a CIDR on request. It only touches addresses the destination policy positively
+authorizes: the server's `NEXUSNOC_ALLOW_CIDRS` or the tenant's target scope. With neither set, nothing can be scanned,
+so active discovery is off until an administrator authorizes ranges. Addresses outside them are counted as skipped and
+never contacted.
+
+Each address gets one ICMP echo and a TCP handshake on up to 8 ports (default 22, 80 and 443); nothing is sent after
+the handshake. A port that answers with a reset counts as a closed port on a live host. Scans are paced at 20 addresses
+a second with at most 1,024 addresses (an IPv4 /22 or IPv6 /118). One scan runs per tenant and two per server; each
+tenant may start six an hour. Starting and stopping a scan needs monitor-write permission and a browser session, and
+both are audited. The last 20 scans per tenant are kept. A scan interrupted by a restart is marked as interrupted and is
+not resumed.
+
+Results list each responding address with its ping time and open ports, whether a monitor already targets it, and a
+button to add a ping check. Scans run from the server only, not from probe agents.
+
+API: `POST /api/v1/inventory/scans` with `cidr` and optional `ports`, `GET /api/v1/inventory/scans`,
+`GET /api/v1/inventory/scans/{id}` (scan and hits), `DELETE /api/v1/inventory/scans/{id}` (stop).

@@ -1,0 +1,164 @@
+package ha
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+)
+
+var token = strings.Repeat("s", 40)
+
+func TestPeerURLAndToken(t *testing.T) {
+	for _, ok := range []string{"https://b.example", "https://10.0.0.2:8443/", "http://127.0.0.1:8080", "http://localhost:9"} {
+		if err := CheckPeerURL(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://b.example", "ftp://b", "https://u:p@b", "https://b/x", "https://b?x=1", "b.example", ""} {
+		if CheckPeerURL(bad) == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	if !TokenOK(token, token) || TokenOK(token+"x", token) || TokenOK("", "") || TokenOK(token, "") {
+		t.Fatal("token comparison")
+	}
+}
+
+// primary serves a real snapshot of a migrated store and a readiness switch.
+func primary(t *testing.T) (*httptest.Server, *atomic.Bool) {
+	t.Helper()
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "p.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := st.DB.Exec(`INSERT INTO tenants(name,slug,created_at) VALUES('Acme','acme',1)`); err != nil {
+		t.Fatal(err)
+	}
+	up := &atomic.Bool{}
+	up.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/readyz":
+			if !up.Load() {
+				w.WriteHeader(503)
+			}
+		case "/api/v1/ha/snapshot":
+			if !TokenOK(Bearer(r), token) {
+				w.WriteHeader(401)
+				return
+			}
+			p, err := Snapshot(r.Context(), st.DB, t.TempDir())
+			if err != nil {
+				w.WriteHeader(500)
+				return
+			}
+			http.ServeFile(w, r, p)
+		case "/api/v1/ha/status":
+			_, _ = w.Write([]byte(`{"role":"promoted","active":true}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, up
+}
+
+func TestStandbyPullsAndTakesOver(t *testing.T) {
+	srv, up := primary(t)
+	db := filepath.Join(t.TempDir(), "nexusnoc.db")
+	sb := &Standby{Peer: srv.URL, Token: token, DBPath: db, Sync: 20 * time.Millisecond, Check: 10 * time.Millisecond, FailAfter: 3}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sb.Run(ctx) }()
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case err := <-done:
+		t.Fatalf("took over while the primary was ready: %v", err)
+	default:
+	}
+	up.Store(false)
+	if err := <-done; err != nil {
+		t.Fatalf("expected takeover, got %v", err)
+	}
+	if err := Verify(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(context.Background(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var name string
+	if err := st.DB.QueryRow(`SELECT name FROM tenants`).Scan(&name); err != nil || name != "Acme" {
+		t.Fatalf("snapshot content %q %v", name, err)
+	}
+	if fi, _ := os.Stat(db); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("snapshot mode %v", fi.Mode())
+	}
+}
+
+func TestStandbyNeverTakesOverWithoutData(t *testing.T) {
+	srv, up := primary(t)
+	up.Store(false)
+	// Wrong token: no snapshot arrives, so it must not take over.
+	sb := &Standby{Peer: srv.URL, Token: strings.Repeat("x", 40), DBPath: filepath.Join(t.TempDir(), "n.db"), Sync: 10 * time.Millisecond, Check: 5 * time.Millisecond, FailAfter: 2}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := sb.Run(ctx); err == nil || sb.Synced() {
+		t.Fatalf("took over without a snapshot: %v", err)
+	}
+}
+
+func TestVerifyRejectsGarbage(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.db")
+	_ = os.WriteFile(p, []byte("not a database"), 0o600)
+	if Verify(context.Background(), p) == nil {
+		t.Fatal("garbage accepted")
+	}
+}
+
+func TestStandbyHandlerAndFence(t *testing.T) {
+	h := httptest.NewServer(StandbyHandler(token))
+	defer h.Close()
+	get := func(path, tok string) int {
+		req, _ := http.NewRequest("GET", h.URL+path, nil)
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if get("/healthz", "") != 200 || get("/readyz", "") != 503 || get("/api/v1/monitors", "") != 503 || get("/api/v1/ha/status", "wrong") != 401 || get("/api/v1/ha/status", token) != 200 {
+		t.Fatal("standby handler")
+	}
+	st, err := PeerStatus(context.Background(), Client(time.Second), h.URL, token)
+	if err != nil || st.Active || st.Role != RoleStandby {
+		t.Fatalf("passive status %+v %v", st, err)
+	}
+	// A primary whose peer reports active stops.
+	srv, _ := primary(t)
+	stopped := make(chan Status, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	Fence(ctx, Client(time.Second), srv.URL, token, 10*time.Millisecond, func(s Status) { stopped <- s })
+	select {
+	case s := <-stopped:
+		if !s.Active {
+			t.Fatal("fenced on inactive peer")
+		}
+	default:
+		t.Fatal("primary did not stop with an active peer")
+	}
+}

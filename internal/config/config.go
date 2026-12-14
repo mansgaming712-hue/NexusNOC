@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -38,8 +39,18 @@ type Config struct {
 	ASNLookup      bool
 	TrustedProxies []string
 	MetricsToken   string `json:"-"`
-	LogLevel       string
-	SMTPInsecure   bool
+	// High availability (see docs/high-availability.md).
+	HARole      string
+	HAPeer      string
+	HAToken     string `json:"-"`
+	HASync      time.Duration
+	HACheck     time.Duration
+	HAFailAfter int
+	// UDP listeners for syslog and SNMP traps; empty means off.
+	SyslogAddr   string
+	TrapAddr     string
+	LogLevel     string
+	SMTPInsecure bool
 }
 
 func env(k, def string) string {
@@ -149,6 +160,37 @@ func Load() (*Config, error) {
 	add(err)
 	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")
 	add(err)
+	c.HARole, c.HAPeer = strings.ToLower(env("NEXUSNOC_HA_ROLE", "")), env("NEXUSNOC_HA_PEER", "")
+	c.HAToken, err = secretFrom("NEXUSNOC_HA_TOKEN")
+	add(err)
+	syncS, err := envInt("NEXUSNOC_HA_SYNC_S", 30, 10, 3600)
+	add(err)
+	checkS, err := envInt("NEXUSNOC_HA_CHECK_S", 10, 2, 300)
+	add(err)
+	c.HASync, c.HACheck = time.Duration(syncS)*time.Second, time.Duration(checkS)*time.Second
+	c.HAFailAfter, err = envInt("NEXUSNOC_HA_FAILOVER_CHECKS", 3, 2, 60)
+	add(err)
+	c.SyslogAddr, c.TrapAddr = env("NEXUSNOC_SYSLOG_ADDR", ""), env("NEXUSNOC_TRAP_ADDR", "")
+	add(udpAddr("NEXUSNOC_SYSLOG_ADDR", c.SyslogAddr))
+	add(udpAddr("NEXUSNOC_TRAP_ADDR", c.TrapAddr))
+	if c.SyslogAddr != "" && c.SyslogAddr == c.TrapAddr {
+		add(errors.New("NEXUSNOC_SYSLOG_ADDR and NEXUSNOC_TRAP_ADDR must differ"))
+	}
+	switch c.HARole {
+	case "":
+	case "primary", "standby":
+		if c.HAPeer == "" {
+			add(errors.New("NEXUSNOC_HA_PEER is required with NEXUSNOC_HA_ROLE"))
+		}
+		if len(c.HAToken) < 32 {
+			add(errors.New("NEXUSNOC_HA_TOKEN must be at least 32 characters with NEXUSNOC_HA_ROLE"))
+		}
+		if c.SecretKey == "" {
+			add(errors.New("NEXUSNOC_HA_ROLE needs the same NEXUSNOC_SECRET_KEY (or NEXUSNOC_SECRET_KEY_FILE) on both nodes"))
+		}
+	default:
+		add(errors.New("NEXUSNOC_HA_ROLE must be primary or standby"))
+	}
 	c.Transport, err = WebTransport(c.PublicURL)
 	add(err)
 	secure := strings.HasPrefix(c.PublicURL, "https://")
@@ -243,4 +285,19 @@ func readGeneratedKey(path string) (string, error) {
 		return "", errors.New(path + " is too short")
 	}
 	return key, nil
+}
+
+// udpAddr checks a host:port listen address with a numeric port.
+func udpAddr(name, v string) error {
+	if v == "" {
+		return nil
+	}
+	_, port, err := net.SplitHostPort(v)
+	if err != nil {
+		return fmt.Errorf("%s must be host:port (for example :5514): %w", name, err)
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("%s needs a port between 1 and 65535", name)
+	}
+	return nil
 }

@@ -21,7 +21,8 @@ import { MTRDetail, MTRPage } from "./pages/MTR";
 import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
 import { ReportsPage } from "./pages/Reports";
-import { AccountPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
+import { DeviceLogsPage } from "./pages/DeviceLogs";
+import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
 
 interface NavItem {
   path: string;
@@ -39,6 +40,7 @@ const NAV: NavItem[] = [
   { path: "/topology", label: "Network topology", icon: "topology", group: "Monitor" },
   { path: "/routing", label: "BGP intelligence", icon: "mtr", group: "Monitor" },
   { path: "/snmp", label: "SNMP devices", icon: "sites", group: "Monitor" },
+  { path: "/logs", label: "Logs and traps", icon: "audit", group: "Monitor" },
   { path: "/mtr", label: "Continuous MTR", icon: "mtr", group: "Monitor" },
   { path: "/reports", label: "SLA & ISP reports", icon: "reports", group: "Monitor" },
   { path: "/sites", label: "Sites", icon: "sites", group: "Monitor" },
@@ -47,6 +49,7 @@ const NAV: NavItem[] = [
   { path: "/maintenance", label: "Maintenance windows", icon: "maintenance", group: "Alerting" },
   { path: "/users", label: "Users & roles", icon: "users", perm: "users:manage", group: "Administer" },
   { path: "/tokens", label: "API tokens", icon: "tokens", perm: "tokens:manage", group: "Administer" },
+  { path: "/agents", label: "Probe agents", icon: "sites", perm: "tokens:manage", group: "Administer" },
   { path: "/audit", label: "Audit log", icon: "audit", perm: "audit:read", group: "Administer" },
   { path: "/tenants", label: "Tenants", icon: "tenants", perm: "tenants:manage", group: "Administer" },
   { path: "/system", label: "Platform health", icon: "system", group: "Administer" },
@@ -196,6 +199,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/topology") return <TopologyPage />;
   if (p === "/routing") return <RoutingPage />;
   if (p === "/snmp") return <SNMPDevices />;
+  if (p === "/logs") return <DeviceLogsPage />;
   if ((m = match("/snmp/:id/interfaces/:index", p))) return <SNMPInterface key={p} id={Number(m.id)} index={Number(m.index)} />;
   if ((m = match("/snmp/:id", p))) return <SNMPDevice key={p} id={Number(m.id)} />;
   if (p === "/mtr") return <MTRPage path={path} />;
@@ -209,6 +213,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/sites") return <SitesPage />;
   if (p === "/users") return <UsersPage />;
   if (p === "/tokens") return <TokensPage />;
+  if (p === "/agents") return <AgentsPage />;
   if (p === "/audit") return <AuditPage />;
   if (p === "/tenants") return <TenantsPage />;
   if (p === "/system") return <SystemPage />;

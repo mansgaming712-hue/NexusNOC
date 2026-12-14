@@ -81,6 +81,51 @@ shows the cryptography in use on a running instance.
   at most 2,000 open live streams per server and 250 per tenant (`TestSubscribeLimitedCaps`).
 - Every change is written to the audit log with actor, address, action and target (`TestAuditTrail`).
 
+## Probe agents
+
+- Agents authenticate with their own bearer credential (`nna_…`), never a cookie, so the agent endpoints have no CSRF
+  exposure. Enrolment tokens are single-use, expire after 24 hours and are exchanged atomically; failed enrolments are
+  rate-limited per address. Only SHA-256 hashes of either secret are stored, and revoking an agent takes effect at once
+  (`TestAgentAuthAndCredentialIssuance`, `TestAgentEnrolmentIsSingleUseAndExpires`).
+- Only a browser session with `tokens:manage` can create or revoke an agent; API tokens can't mint agent credentials.
+- A result is accepted only for an enabled check of the agent's own tenant assigned to that agent, with a timestamp no
+  more than a minute ahead or 7 days back and newer than the last stored one. Error text and detail are size-capped
+  (`TestAgentEnrolAssignAndReport`, `TestAgentTenantIsolation`).
+- Checks assigned to an agent are validated against the default destination rules narrowed by the tenant scope; the
+  agent enforces its own local policy and the tenant scope again before probing (`TestAgentScopeValidation`).
+- The agent refuses plain `http://` servers except on loopback, never follows redirects and stores its credential and
+  buffer with owner-only permissions (`TestCheckServerURL`, `TestPrivateFileMode`).
+
+## High availability
+
+- The HA endpoints exist only with a role set, accept only the shared HA token (at least 32 characters, compared in
+  constant time) and are rate-limited per address. The peer URL must be HTTPS. Snapshots are verified before use and
+  written with owner-only permissions (`TestHAEndpoints`, `TestStandbyPullsAndTakesOver`, `TestVerifyRejectsGarbage`).
+- A standby never takes over without a snapshot, and a primary stops when its peer reports itself active
+  (`TestStandbyNeverTakesOverWithoutData`, `TestStandbyHandlerAndFence`).
+
+## Active discovery
+
+- A scan contacts only addresses the policy positively authorizes (`NEXUSNOC_ALLOW_CIDRS` or the tenant's target
+  scope), checked again for every packet at connect time; without either nothing can be scanned
+  (`TestScanOnlyProbesAuthorizedAddresses`, `TestDefaultProbeUsesPolicyAndFindsPorts`).
+- At most 1,024 addresses and 8 ports per scan, 20 addresses a second, one scan per tenant and two per server, six
+  starts an hour per tenant. Starting needs a browser session with `monitors:write`; API tokens can't scan. Scans and
+  their results are tenant-scoped (`TestActiveDiscoveryScan`, `TestScanConcurrencyCancelAndRetention`).
+
+## Syslog and SNMP traps
+
+- Both listeners are off by default. A packet is kept only when its source address is one tenant's enrolled SNMP
+  device inside that tenant's scope; addresses enrolled in two tenants are dropped (`TestHandleAttribution`,
+  `TestDeviceEvents`).
+- Traps must carry the device's stored v2c community, compared in constant time; SNMPv3 is never passed to the
+  decoder, and the decoder runs behind a panic guard with fuzz tests (`TestParseTrap`, `FuzzParseTrap`,
+  `FuzzParseSyslog`).
+- Per-source rate limit, bounded queue, size caps, control and bidirectional-text characters stripped, per-tenant
+  row cap. Communities never appear in API responses (`TestRateLimit`, `TestRunStoresAndIsolates`, `TestDeviceEvents`).
+- UDP source addresses can be forged by anyone on a path to the listener, so syslog content is only as trustworthy as
+  that network.
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

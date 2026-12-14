@@ -10,18 +10,23 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 | Flow analytics (NetFlow, IPFIX, sFlow) | Planned |
 | Streaming telemetry (gNMI) | Exploring |
 | Server and infrastructure agents | Not planned for 0.x yet |
-| Distributed probe agents | Every check runs from the server. Design in [agent-deployment.md](agent-deployment.md) |
-| High availability | Single node; see [high-availability.md](high-availability.md) |
 | Automation and runbooks | Not started |
 | SSO (OIDC, SAML), SCIM | Local accounts with TOTP only |
 | Configurable retention in the UI | Environment variables only |
 
 ## Partly implemented
 
+- **High availability:** an active/passive pair with snapshot copies and automatic failover. Up to one sync interval
+  of data is lost on failover, failback is manual, and only two nodes are supported. [High availability](high-availability.md)
+- **Probe agents:** checks can run from remote agents (`nexusnoc agent`) with offline buffering. An agent that goes
+  silent shows its checks as stale but doesn't open an incident yet. [Probe agents](agent-deployment.md)
 - **SNMP polling:** read-only SNMPv2c and SNMPv3 authPriv for explicitly enrolled devices, using standard MIBs
   (SNMPv2-MIB, IF-MIB, IP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB). No automatic enrollment, no
   proprietary vendor MIBs, and no hardware model is certified; vendor labels only identify the enterprise number.
   Per-poll bounds (256 interfaces, 128 devices per tenant) apply. [SNMP](snmp.md)
+- **Syslog and SNMP traps:** UDP syslog and v1/v2c traps from enrolled SNMP devices only, shown in a log view. No
+  SNMPv3 traps or informs, no TCP or TLS syslog, no alert rules or incidents from messages yet, and no relays (the
+  packet's source address must be the device). [Syslog and traps](snmp.md#syslog-and-traps)
 - **BGP and routing intelligence:** interactive prefix, ASN, update and RPKI lookups and hourly watches with alert
   rules, all through one fixed provider (RIPEstat / RIPE RIS). No continuous stream ingestion (RIS Live, BMP or your
   own BGP sessions), no other providers or failover, and conclusions are limited by public collector coverage.
@@ -34,8 +39,10 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
   sign-in and landing page. Monitors, MTR, incidents, alerting, reports, SNMP, routing and admin pages, API errors and
   notifications are English only.
 - **Network discovery and asset inventory:** a tenant inventory of configured monitors, MTR targets and SNMP devices,
-  and a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
-  packets, so new, silent or never-monitored hosts don't appear. [Discovery](topology.md#discover-observed-addresses)
+  a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations, and an opt-in active
+  scan (ping plus TCP handshakes, at most 1,024 addresses) of ranges an administrator has authorized. Hosts that answer
+  neither ping nor the chosen ports stay invisible, and there is no scheduled rescan or device fingerprinting yet.
+  [Discovery](topology.md#active-scan)
 - **ISP intelligence:** availability, loss periods, incidents, route changes, ASN owners, and an evidence timeline that
   can include SNMP interface samples and RIPEstat routing observations. No speed tests, no per-ISP comparisons across
   customers, no automatic fault attribution. [ISP evidence](isp-evidence.md)

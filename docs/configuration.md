@@ -83,3 +83,30 @@ NEXUSNOC_ASN_LOOKUP=false
 With Docker Compose, copy [`.env.example`](../.env.example) to `.env` next to `docker-compose.yml`; Compose passes it to
 the `nexusnoc` service (the demo service ignores it). Keep `.env` out of version control. The repository's `.gitignore`
 and `.dockerignore` already exclude it.
+
+## Probe agent
+
+`nexusnoc agent` reads these, plus the destination-policy variables above for its own policy.
+[Probe agents](agent-deployment.md)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_AGENT_SERVER` | (required) | Server URL. `https://` required; `http://` only for a loopback address |
+| `NEXUSNOC_AGENT_TOKEN` | | One-time enrolment token, needed only until the agent has a credential |
+| `NEXUSNOC_AGENT_STATE` | `./nexusnoc-agent` | Directory for the credential and result buffer (created with mode 0700) |
+
+## Syslog and SNMP traps
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_SYSLOG_ADDR` | off | UDP address for syslog, for example `:5514` |
+| `NEXUSNOC_TRAP_ADDR` | off | UDP address for SNMP traps, for example `:9162` |
+
+Both are off until set, and they must differ. Ports below 1024 need extra privileges, so the examples use unprivileged
+ports; forward 514 and 162 to them on the host or firewall if your devices can't change port. See
+[SNMP](snmp.md#syslog-and-traps) for what is accepted.
+
+## High availability
+
+See [high-availability.md](high-availability.md) for `NEXUSNOC_HA_ROLE`, `NEXUSNOC_HA_PEER`, `NEXUSNOC_HA_TOKEN`,
+`NEXUSNOC_HA_SYNC_S`, `NEXUSNOC_HA_CHECK_S` and `NEXUSNOC_HA_FAILOVER_CHECKS`.

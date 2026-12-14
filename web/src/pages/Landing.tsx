@@ -119,9 +119,10 @@ export function Landing({ demo }: { demo: boolean }) {
           <div>
             <h3>{t("Works today")}</h3>
             <ul>
-              <li>{t("Single-node server with SQLite, tested with the race detector.")}</li>
+              <li>{t("One Go server with SQLite, tested with the race detector, with an optional active/passive standby.")}</li>
               <li>{t("Multi-tenant isolation, roles and API tokens.")}</li>
               <li>{t("Read-only SNMP, passive BGP and RPKI lookups, and LLDP/CDP topology from enrolled devices.")}</li>
+              <li>{t("Probe agents on other networks, active scans of authorized ranges, and syslog and SNMP traps.")}</li>
               <li>{t("Prometheus metrics and an OpenAPI description.")}</li>
               <li>{t("A demo lab that produces real measurements on loopback.")}</li>
             </ul>
@@ -130,7 +131,7 @@ export function Landing({ demo }: { demo: boolean }) {
             <h3>{t("Not built yet")}</h3>
             <ul>
               <li>{t("Flow analytics, your own BGP sessions or BMP feeds, and streaming telemetry.")}</li>
-              <li>{t("Distributed agents and high availability.")}</li>
+              <li>{t("Multi-node clustering, SNMPv3 traps and alerting on syslog messages.")}</li>
               <li>{t("Vendor-specific MIBs and Kubernetes monitoring.")}</li>
               <li>{t("Validation on carrier-scale networks.")}</li>
             </ul>

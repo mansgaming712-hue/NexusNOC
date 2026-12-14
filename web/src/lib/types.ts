@@ -1,6 +1,6 @@
 // Shapes returned by the NexusNOC REST API (see /api/v1/openapi.json).
 
-export type Status = "up" | "down" | "degraded" | "pending" | "paused";
+export type Status = "up" | "down" | "degraded" | "pending" | "paused" | "stale";
 
 export interface Summary {
   sent: number;
@@ -30,12 +30,14 @@ export interface Live {
   detail?: Record<string, unknown>;
   summary: Summary;
   demo: boolean;
+  agent_id?: number;
 }
 
 export interface Monitor {
   id: number;
   tenant_id: number;
   site_id: number | null;
+  agent_id: number | null;
   name: string;
   kind: string;
   target: string;
@@ -257,4 +259,17 @@ export interface Overview {
   maintenance: Maintenance[];
   demo: boolean;
   generated_at: number;
+}
+
+export interface Agent {
+  id: number;
+  tenant_id: number;
+  site_id: number | null;
+  name: string;
+  enroll_expires: number;
+  created_at: number;
+  enrolled_at: number;
+  last_seen: number;
+  version: string;
+  revoked: boolean;
 }

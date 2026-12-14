@@ -235,7 +235,7 @@ func TestUnauthenticatedRefused(t *testing.T) {
 	e.setup()
 	c := e.client()
 	for _, rt := range e.api.table() {
-		if rt.Auth == "public" || rt.Auth == "metrics" {
+		if rt.Auth == "public" || rt.Auth == "metrics" || rt.Auth == "ha" { // own token checks: TestMetricsTokenProtects, TestHAEndpoints
 			continue
 		}
 		path := strings.ReplaceAll(rt.Path, "{id}", "1")
