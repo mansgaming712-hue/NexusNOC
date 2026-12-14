@@ -4,7 +4,7 @@ import { dateTime, pct } from "../lib/format";
 import { Async, Card, Empty, PageHead, Seg } from "../components/ui";
 import { TopologyMap } from "../components/TopologyMap";
 import { t } from "../lib/i18n";
-import { Discovery } from "./Discovery";
+import { ActiveScan, Discovery } from "./Discovery";
 import { useSession } from "../lib/session";
 import { Table } from "../components/Table";
 
@@ -57,7 +57,7 @@ export function TopologyPage() {
  {!devices.length ? <Empty title={t("No devices on this page")}><a href="#/snmp">{t("Open SNMP devices")}</a></Empty>
  : view==="map" ? <TopologyMap devices={devices}/> : devices.map(d=><NeighborMap key={d.id} device={d}/>)}
  <Pager page={map} set={setMap} full={devices.length===size}/></>}</Async></Card>
- {session.can("monitors:write") && <Discovery/>}
+ {session.can("monitors:write") && <><Discovery/><ActiveScan/></>}
  <Card title={t("Configured inventory")}><Async q={inventory}>{items=><>
  {items.length ? <Table label={t("Configured targets")}><thead><tr><th>{t("Source")}</th><th>{t("Name")}</th><th>{t("Destination")}</th></tr></thead><tbody>
  {items.map(i=><tr key={i.kind+i.id}><td>{i.kind.toUpperCase()}</td><td><a href={"#/"+paths[i.kind]+"/"+i.id}>{i.name}</a></td><td>{i.target}</td></tr>)}</tbody></Table> : <Empty title={t("No configured targets on this page")}/>}

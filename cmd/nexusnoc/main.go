@@ -303,7 +303,7 @@ func serve() error {
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 
-	done := make(chan struct{}, 4)
+	done := make(chan struct{}, 5)
 	go func() {
 		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
 		done <- struct{}{}
@@ -311,6 +311,7 @@ func serve() error {
 	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
 	go func() { sched.Run(ctx); done <- struct{}{} }()
 	go func() { runner.Run(ctx); done <- struct{}{} }()
+	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -334,7 +335,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 4 {
+	for range 5 {
 		<-done
 	}
 	queue.Wait()

@@ -96,6 +96,15 @@ shows the cryptography in use on a running instance.
 - The agent refuses plain `http://` servers except on loopback, never follows redirects and stores its credential and
   buffer with owner-only permissions (`TestCheckServerURL`, `TestPrivateFileMode`).
 
+## Active discovery
+
+- A scan contacts only addresses the policy positively authorizes (`NEXUSNOC_ALLOW_CIDRS` or the tenant's target
+  scope), checked again for every packet at connect time; without either nothing can be scanned
+  (`TestScanOnlyProbesAuthorizedAddresses`, `TestDefaultProbeUsesPolicyAndFindsPorts`).
+- At most 1,024 addresses and 8 ports per scan, 20 addresses a second, one scan per tenant and two per server, six
+  starts an hour per tenant. Starting needs a browser session with `monitors:write`; API tokens can't scan. Scans and
+  their results are tenant-scoped (`TestActiveDiscoveryScan`, `TestScanConcurrencyCancelAndRetention`).
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

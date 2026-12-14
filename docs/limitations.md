@@ -35,8 +35,10 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
   sign-in and landing page. Monitors, MTR, incidents, alerting, reports, SNMP, routing and admin pages, API errors and
   notifications are English only.
 - **Network discovery and asset inventory:** a tenant inventory of configured monitors, MTR targets and SNMP devices,
-  and a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
-  packets, so new, silent or never-monitored hosts don't appear. [Discovery](topology.md#discover-observed-addresses)
+  a discovery view that reconciles an authorized CIDR with retained ICMP and SNMP observations, and an opt-in active
+  scan (ping plus TCP handshakes, at most 1,024 addresses) of ranges an administrator has authorized. Hosts that answer
+  neither ping nor the chosen ports stay invisible, and there is no scheduled rescan or device fingerprinting yet.
+  [Discovery](topology.md#active-scan)
 - **ISP intelligence:** availability, loss periods, incidents, route changes, ASN owners, and an evidence timeline that
   can include SNMP interface samples and RIPEstat routing observations. No speed tests, no per-ISP comparisons across
   customers, no automatic fault attribution. [ISP evidence](isp-evidence.md)

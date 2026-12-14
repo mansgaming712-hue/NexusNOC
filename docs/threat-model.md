@@ -43,6 +43,7 @@ the end and are honest about what isn't covered.
 | T16 | Denial of service: too many checks | Bounded worker pool; missed ticks counted instead of queued; bounded write queue with a drop counter | Load test in [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md) |
 | T18 | Spoofing: fake or replayed agent results | Per-agent bearer credential (hash stored, revocable); single-use 24-hour enrolment token; results only for the agent's own assigned checks in its tenant; timestamp bounds and strictly newer than the last stored result | `TestAgentAuthAndCredentialIssuance`, `TestAgentTenantIsolation`, `TestAgentEnrolAssignAndReport` |
 | T19 | Elevation: agent pointed at forbidden targets | Server validates agent checks against default rules and tenant scope; agent re-applies its own policy and the tenant scope at probe time | `TestAgentScopeValidation`, `TestAgentClientEndToEnd` |
+| T20 | Abuse: discovery used to sweep networks | Only positively authorized addresses, size, port and rate caps, per-tenant and server concurrency limits, hourly budget, session-only, audited | `TestScanOnlyProbesAuthorizedAddresses`, `TestActiveDiscoveryScan` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks

@@ -27,6 +27,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -63,6 +64,8 @@ type Server struct {
 	// AgentBase is the destination policy agent-run checks are validated
 	// against before the tenant scope narrows it (nil = default rules).
 	AgentBase *policy.Policy
+	// Scans runs opt-in active discovery; New creates one when nil.
+	Scans *discovery.Runner
 
 	started   time.Time
 	trusted   []netip.Prefix
@@ -70,6 +73,7 @@ type Server struct {
 	apiRate   *limiter
 	snmpRate  *limiter
 	agentRate *limiter
+	scanRate  *limiter
 }
 
 // Session lifetimes.
@@ -111,6 +115,10 @@ func New(s *Server) *Server {
 	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
 	s.agentRate = newLimiter(120, time.Minute)
+	s.scanRate = newLimiter(6, time.Hour)
+	if s.Scans == nil && s.Store != nil {
+		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
+	}
 	return s
 }
 
@@ -575,6 +583,10 @@ func (s *Server) table() []route {
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
 		{"POST", "/api/v1/inventory/discovery", auth.PermMonitorsWrite, false, s.discover, "session"},
 		{"GET", "/api/v1/inventory", auth.PermRead, false, s.inventory, ""},
+		{"GET", "/api/v1/inventory/scans", auth.PermMonitorsWrite, false, s.listScans, "session"},
+		{"POST", "/api/v1/inventory/scans", auth.PermMonitorsWrite, false, s.startScan, "session"},
+		{"GET", "/api/v1/inventory/scans/{id}", auth.PermMonitorsWrite, false, s.getScan, "session"},
+		{"DELETE", "/api/v1/inventory/scans/{id}", auth.PermMonitorsWrite, false, s.cancelScan, "session"},
 		{"GET", "/api/v1/topology", auth.PermRead, false, s.topology, ""},
 		{"GET", "/api/v1/routing/watches", auth.PermRead, false, s.listWatches, ""},
 		{"POST", "/api/v1/routing/watches", auth.PermAlertsWrite, false, s.addWatch, "session"},
