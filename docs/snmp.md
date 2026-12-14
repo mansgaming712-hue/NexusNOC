@@ -49,3 +49,27 @@ Use GET `/{id}/interfaces/{index}/hourly` for the latest 24 hourly buckets or se
 The numeric sysObjectID is matched on the exact private enterprise number for Cisco, Hewlett-Packard, Huawei, Juniper, Net-SNMP, Aruba, MikroTik, Ubiquiti and Hewlett Packard Enterprise. This label identifies the registered enterprise. Chassis manufacturer and model come from ENTITY-MIB when the hardware supplies them. Every listed family currently uses the standard MIB collector. Proprietary vendor metrics and physical model certification remain open. [IANA enterprise registry](https://www.iana.org/assignments/enterprise-numbers/)
 
 Interface inventory includes IP-MIB address rows where accessible. The topology view uses LLDP-MIB and CISCO-CDP-MIB neighbor advertisements and joins CDP ifIndex to the same poll. [Inventory and topology](topology.md)
+
+## Syslog and traps
+
+NexusNOC can receive syslog (RFC 3164 and RFC 5424 over UDP) and SNMPv1/v2c traps from enrolled devices. Turn the
+listeners on with `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` ([configuration](configuration.md#syslog-and-snmp-traps)),
+point the devices at them, and read the messages under **Monitor → Logs and traps** or `GET /api/v1/device-events`.
+
+What is kept:
+
+- Only packets whose source address is an enrolled SNMP device that is still inside its tenant's target scope.
+  Everything else is dropped and counted. An address enrolled in more than one tenant is dropped too, because the
+  sender can't be told apart. Changes to enrolment or scope apply within 30 seconds.
+- Traps must carry the device's stored v2c community. SNMPv3 traps, informs and traps for devices enrolled with v3
+  are dropped; v3 trap support is not built yet.
+- Each source can send 100 packets a second (bursts of 200); the rest are dropped. Messages are cut to 2,048 bytes,
+  traps keep at most 32 variables of 256 characters, and control and invisible formatting characters are removed.
+- Events follow `NEXUSNOC_RETENTION_RAW_DAYS`, with at most 100,000 per tenant (oldest removed first). Removing a
+  device removes its events.
+
+The receive time is stored, not the time in the message, because device clocks are often wrong. Syslog has no
+authentication, so anyone who can send UDP from a device's address can add messages for it; keep the listeners on a
+management network. Messages don't open incidents or trigger alert rules yet. Drop and storage counters are in
+`/metrics` as `nexusnoc_device_events_*`.
+

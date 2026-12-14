@@ -95,6 +95,17 @@ and `.dockerignore` already exclude it.
 | `NEXUSNOC_AGENT_TOKEN` | | One-time enrolment token, needed only until the agent has a credential |
 | `NEXUSNOC_AGENT_STATE` | `./nexusnoc-agent` | Directory for the credential and result buffer (created with mode 0700) |
 
+## Syslog and SNMP traps
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_SYSLOG_ADDR` | off | UDP address for syslog, for example `:5514` |
+| `NEXUSNOC_TRAP_ADDR` | off | UDP address for SNMP traps, for example `:9162` |
+
+Both are off until set, and they must differ. Ports below 1024 need extra privileges, so the examples use unprivileged
+ports; forward 514 and 162 to them on the host or firewall if your devices can't change port. See
+[SNMP](snmp.md#syslog-and-traps) for what is accepted.
+
 ## High availability
 
 See [high-availability.md](high-availability.md) for `NEXUSNOC_HA_ROLE`, `NEXUSNOC_HA_PEER`, `NEXUSNOC_HA_TOKEN`,

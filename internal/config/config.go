@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -39,12 +40,15 @@ type Config struct {
 	TrustedProxies []string
 	MetricsToken   string `json:"-"`
 	// High availability (see docs/high-availability.md).
-	HARole       string
-	HAPeer       string
-	HAToken      string `json:"-"`
-	HASync       time.Duration
-	HACheck      time.Duration
-	HAFailAfter  int
+	HARole      string
+	HAPeer      string
+	HAToken     string `json:"-"`
+	HASync      time.Duration
+	HACheck     time.Duration
+	HAFailAfter int
+	// UDP listeners for syslog and SNMP traps; empty means off.
+	SyslogAddr   string
+	TrapAddr     string
 	LogLevel     string
 	SMTPInsecure bool
 }
@@ -166,6 +170,12 @@ func Load() (*Config, error) {
 	c.HASync, c.HACheck = time.Duration(syncS)*time.Second, time.Duration(checkS)*time.Second
 	c.HAFailAfter, err = envInt("NEXUSNOC_HA_FAILOVER_CHECKS", 3, 2, 60)
 	add(err)
+	c.SyslogAddr, c.TrapAddr = env("NEXUSNOC_SYSLOG_ADDR", ""), env("NEXUSNOC_TRAP_ADDR", "")
+	add(udpAddr("NEXUSNOC_SYSLOG_ADDR", c.SyslogAddr))
+	add(udpAddr("NEXUSNOC_TRAP_ADDR", c.TrapAddr))
+	if c.SyslogAddr != "" && c.SyslogAddr == c.TrapAddr {
+		add(errors.New("NEXUSNOC_SYSLOG_ADDR and NEXUSNOC_TRAP_ADDR must differ"))
+	}
 	switch c.HARole {
 	case "":
 	case "primary", "standby":
@@ -275,4 +285,19 @@ func readGeneratedKey(path string) (string, error) {
 		return "", errors.New(path + " is too short")
 	}
 	return key, nil
+}
+
+// udpAddr checks a host:port listen address with a numeric port.
+func udpAddr(name, v string) error {
+	if v == "" {
+		return nil
+	}
+	_, port, err := net.SplitHostPort(v)
+	if err != nil {
+		return fmt.Errorf("%s must be host:port (for example :5514): %w", name, err)
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("%s needs a port between 1 and 65535", name)
+	}
+	return nil
 }

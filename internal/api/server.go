@@ -27,6 +27,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
 	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
@@ -68,6 +69,8 @@ type Server struct {
 	HARole string
 	// Scans runs opt-in active discovery; New creates one when nil.
 	Scans *discovery.Runner
+	// DevLog receives syslog and SNMP traps; New creates one when nil.
+	DevLog *devlog.Receiver
 
 	started   time.Time
 	trusted   []netip.Prefix
@@ -122,6 +125,9 @@ func New(s *Server) *Server {
 	s.haRate = newLimiter(12, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
+	}
+	if s.DevLog == nil && s.Store != nil && s.SNMP != nil {
+		s.DevLog = &devlog.Receiver{DB: s.Store.DB, Sources: s.SNMP.Sources, Retention: s.Cfg.RawRetention, Log: s.Log}
 	}
 	return s
 }
@@ -599,6 +605,7 @@ func (s *Server) table() []route {
 		{"DELETE", "/api/v1/routing/watches/{id}", auth.PermAlertsWrite, false, s.removeWatch, "session"},
 		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
+		{"GET", "/api/v1/device-events", auth.PermRead, false, s.deviceEvents, ""},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},

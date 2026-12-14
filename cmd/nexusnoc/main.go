@@ -318,7 +318,11 @@ func serve() error {
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
 
-	done := make(chan struct{}, 5)
+	syslogConn, trapConn, err := listenDeviceEvents(cfg, log)
+	if err != nil {
+		return err
+	}
+	done := make(chan struct{}, 6)
 	go func() {
 		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
 		done <- struct{}{}
@@ -327,6 +331,7 @@ func serve() error {
 	go func() { sched.Run(ctx); done <- struct{}{} }()
 	go func() { runner.Run(ctx); done <- struct{}{} }()
 	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
+	go func() { srv.DevLog.Run(ctx, syslogConn, trapConn); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -350,7 +355,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 5 {
+	for range 6 {
 		<-done
 	}
 	queue.Wait()
@@ -444,4 +449,25 @@ func startHA(ctx context.Context, cfg *config.Config, webTLS *tls.Config, log *s
 	}
 	log.Warn("high availability: primary unreachable; taking over with the latest snapshot")
 	return ha.RolePromoted, nil
+}
+
+// listenDeviceEvents opens the optional UDP listeners for syslog and SNMP
+// traps. Either may be nil.
+func listenDeviceEvents(cfg *config.Config, log *slog.Logger) (syslog, trap net.PacketConn, err error) {
+	if cfg.SyslogAddr != "" {
+		if syslog, err = net.ListenPacket("udp", cfg.SyslogAddr); err != nil {
+			return nil, nil, fmt.Errorf("syslog listener: %w", err)
+		}
+		log.Info("syslog listener", "addr", syslog.LocalAddr().String())
+	}
+	if cfg.TrapAddr != "" {
+		if trap, err = net.ListenPacket("udp", cfg.TrapAddr); err != nil {
+			if syslog != nil {
+				_ = syslog.Close()
+			}
+			return nil, nil, fmt.Errorf("SNMP trap listener: %w", err)
+		}
+		log.Info("SNMP trap listener", "addr", trap.LocalAddr().String())
+	}
+	return syslog, trap, nil
 }

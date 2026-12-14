@@ -24,6 +24,9 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
   (SNMPv2-MIB, IF-MIB, IP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB). No automatic enrollment, no
   proprietary vendor MIBs, and no hardware model is certified; vendor labels only identify the enterprise number.
   Per-poll bounds (256 interfaces, 128 devices per tenant) apply. [SNMP](snmp.md)
+- **Syslog and SNMP traps:** UDP syslog and v1/v2c traps from enrolled SNMP devices only, shown in a log view. No
+  SNMPv3 traps or informs, no TCP or TLS syslog, no alert rules or incidents from messages yet, and no relays (the
+  packet's source address must be the device). [Syslog and traps](snmp.md#syslog-and-traps)
 - **BGP and routing intelligence:** interactive prefix, ASN, update and RPKI lookups and hourly watches with alert
   rules, all through one fixed provider (RIPEstat / RIPE RIS). No continuous stream ingestion (RIS Live, BMP or your
   own BGP sessions), no other providers or failover, and conclusions are limited by public collector coverage.

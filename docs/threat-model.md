@@ -21,6 +21,7 @@ the end and are honest about what isn't covered.
 5. Container ↔ host.
 6. Primary ↔ standby (high availability; the snapshot is the whole database).
 7. Probe agent ↔ server (agents run on networks the server doesn't control).
+8. Network devices ↔ syslog and trap listeners (unauthenticated UDP).
 
 ## Threats and mitigations
 
@@ -47,6 +48,8 @@ the end and are honest about what isn't covered.
 | T20 | Abuse: discovery used to sweep networks | Only positively authorized addresses, size, port and rate caps, per-tenant and server concurrency limits, hourly budget, session-only, audited | `TestScanOnlyProbesAuthorizedAddresses`, `TestActiveDiscoveryScan` |
 | T21 | Information disclosure: database copied through the HA snapshot | Endpoint exists only with a role set; shared 32+ character token, constant-time compare, per-address rate limit; HTTPS peer; private snapshot files | `TestHAEndpoints`, `TestPeerURLAndToken` |
 | T22 | Tampering: split brain after a partition | Standby needs a fresh snapshot to take over; the primary stops when its peer is active and refuses to start beside one | `TestStandbyHandlerAndFence`, `TestStandbyNeverTakesOverWithoutData` |
+| T23 | Spoofing: forged syslog or traps written into another tenant | Kept only from an address enrolled by exactly one tenant and inside its scope; traps need the device's v2c community (constant time); v3 and informs dropped | `TestHandleAttribution`, `TestDeviceEvents` |
+| T24 | Denial of service: syslog or trap flood, malformed packets | Off by default; unknown sources dropped before parsing; 100 packets/s per source; bounded queue; size, variable and per-tenant row caps; decoder panic guard and fuzzing | `TestRateLimit`, `TestRunStoresAndIsolates`, `FuzzParseTrap`, `FuzzParseSyslog` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -70,6 +73,8 @@ the end and are honest about what isn't covered.
   partition both nodes can be active until they can talk again. [High availability](high-availability.md)
 - **A stolen agent credential** lets someone report false results for that agent's checks, and so trigger or hide their
   alerts, until the agent is revoked. It gives no other API access.
+- **Syslog has no authentication.** Someone who can send UDP with an enrolled device's source address can add
+  messages for that device. Keep the listeners on a management network.
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

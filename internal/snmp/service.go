@@ -404,3 +404,47 @@ func (s *Service) Run(ctx context.Context) {
 		}
 	}
 }
+
+// Source is an enrolled device as a trap or syslog sender: who it belongs to
+// and the v2c community it must present on traps.
+type Source struct {
+	Tenant    int64
+	Device    int64
+	Name      string
+	Address   string
+	Version   string
+	Community string // v2c only; empty when the credential can't be read
+}
+
+// Sources lists every enrolled device that is still inside its tenant's
+// managed scope, with its unsealed v2c community.
+func (s *Service) Sources(ctx context.Context) ([]Source, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT tenant_id,id,name,address,port,version,sealed FROM snmp_devices ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Source
+	for rows.Next() {
+		var src Source
+		var c Config
+		var sealed string
+		if err := rows.Scan(&src.Tenant, &src.Device, &src.Name, &c.Address, &c.Port, &src.Version, &sealed); err != nil {
+			return nil, err
+		}
+		src.Address = c.Address
+		if !s.allowed(src.Tenant, src.Address) {
+			continue
+		}
+		if src.Version == "2c" && s.Box != nil {
+			if raw, err := s.Box.Open(sealed, aad(src.Tenant, src.Device, c)); err == nil {
+				var cred Credential
+				if json.Unmarshal([]byte(raw), &cred) == nil && cred.Version == "2c" {
+					src.Community = cred.Community
+				}
+			}
+		}
+		out = append(out, src)
+	}
+	return out, rows.Err()
+}

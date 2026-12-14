@@ -113,6 +113,19 @@ shows the cryptography in use on a running instance.
   starts an hour per tenant. Starting needs a browser session with `monitors:write`; API tokens can't scan. Scans and
   their results are tenant-scoped (`TestActiveDiscoveryScan`, `TestScanConcurrencyCancelAndRetention`).
 
+## Syslog and SNMP traps
+
+- Both listeners are off by default. A packet is kept only when its source address is one tenant's enrolled SNMP
+  device inside that tenant's scope; addresses enrolled in two tenants are dropped (`TestHandleAttribution`,
+  `TestDeviceEvents`).
+- Traps must carry the device's stored v2c community, compared in constant time; SNMPv3 is never passed to the
+  decoder, and the decoder runs behind a panic guard with fuzz tests (`TestParseTrap`, `FuzzParseTrap`,
+  `FuzzParseSyslog`).
+- Per-source rate limit, bounded queue, size caps, control and bidirectional-text characters stripped, per-tenant
+  row cap. Communities never appear in API responses (`TestRateLimit`, `TestRunStoresAndIsolates`, `TestDeviceEvents`).
+- UDP source addresses can be forged by anyone on a path to the listener, so syslog content is only as trustworthy as
+  that network.
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

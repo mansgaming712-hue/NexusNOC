@@ -47,6 +47,8 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   computed only from received replies.
 - Continuous MTR (IPv4 and IPv6) with per-hop loss and latency, ECMP path detection, route-change events, and optional
   ASN/owner lookup for public hops.
+- Probe agents (`nexusnoc agent`) run checks from other networks over outbound HTTPS, buffering results while
+  offline. [Probe agents](docs/agent-deployment.md)
 
 </td><td valign="top">
 
@@ -76,6 +78,7 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   (other pages are English for now).
 - REST API with OpenAPI 3.1, bearer-authenticated Prometheus scrapes, Grafana dashboard, health and readiness checks.
 - Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
+- Optional active/passive high availability with automatic failover. [High availability](docs/high-availability.md)
 
 </td></tr>
 <tr><td valign="top">
@@ -86,8 +89,10 @@ The wallboard recording shows the built-in loopback lab in a real Chromium windo
   no hardware model certification. [SNMP](docs/snmp.md)
 - Tenant inventory and an interactive neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled
   devices, with a list view for searching.
-- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations. It sends no new
-  packets, so silent or never-monitored hosts don't appear. [Topology and discovery](docs/topology.md)
+- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations, plus an opt-in active
+  scan (ping and TCP handshakes, up to 1,024 addresses) of ranges an administrator has authorized.
+  [Topology and discovery](docs/topology.md)
+- Syslog and SNMPv1/v2c traps from enrolled devices, in a filterable log view. [Syslog and traps](docs/snmp.md#syslog-and-traps)
 
 </td><td valign="top">
 
@@ -207,11 +212,11 @@ The full list is in [docs/limitations.md](docs/limitations.md). The most importa
 
 - Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents,
   automation runbooks, SSO (OIDC/SAML).
-- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), passive BGP/RPKI (RIPEstat only, hourly
-  watches), topology (one-sided LLDP/CDP advertisements from enrolled devices) and discovery (retained observations
-  only, no active scanning).
-- One node with SQLite. There is no clustering; back up the data volume (see
-  [docs/disaster-recovery.md](docs/disaster-recovery.md)).
+- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), syslog and traps (UDP, v1/v2c, no
+  alert rules on messages yet), passive BGP/RPKI (RIPEstat only, hourly watches), topology (one-sided LLDP/CDP
+  advertisements from enrolled devices) and discovery (no scheduled rescans or fingerprinting).
+- SQLite on each node. High availability is an active/passive pair that can lose up to one sync interval on failover;
+  there is no multi-node clustering. Back up the data volume (see [docs/disaster-recovery.md](docs/disaster-recovery.md)).
 - Kubernetes uses one SQLite writer and a persistent volume. The chart, static manifests and cluster verification instructions are in [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Roadmap

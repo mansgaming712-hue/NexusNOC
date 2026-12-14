@@ -21,6 +21,7 @@ import { MTRDetail, MTRPage } from "./pages/MTR";
 import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
 import { ReportsPage } from "./pages/Reports";
+import { DeviceLogsPage } from "./pages/DeviceLogs";
 import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
 
 interface NavItem {
@@ -39,6 +40,7 @@ const NAV: NavItem[] = [
   { path: "/topology", label: "Network topology", icon: "topology", group: "Monitor" },
   { path: "/routing", label: "BGP intelligence", icon: "mtr", group: "Monitor" },
   { path: "/snmp", label: "SNMP devices", icon: "sites", group: "Monitor" },
+  { path: "/logs", label: "Logs and traps", icon: "audit", group: "Monitor" },
   { path: "/mtr", label: "Continuous MTR", icon: "mtr", group: "Monitor" },
   { path: "/reports", label: "SLA & ISP reports", icon: "reports", group: "Monitor" },
   { path: "/sites", label: "Sites", icon: "sites", group: "Monitor" },
@@ -197,6 +199,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/topology") return <TopologyPage />;
   if (p === "/routing") return <RoutingPage />;
   if (p === "/snmp") return <SNMPDevices />;
+  if (p === "/logs") return <DeviceLogsPage />;
   if ((m = match("/snmp/:id/interfaces/:index", p))) return <SNMPInterface key={p} id={Number(m.id)} index={Number(m.index)} />;
   if ((m = match("/snmp/:id", p))) return <SNMPDevice key={p} id={Number(m.id)} />;
   if (p === "/mtr") return <MTRPage path={path} />;

@@ -145,3 +145,28 @@ func TestHAConfig(t *testing.T) {
 		t.Fatalf("valid HA config: %+v %v", c, err)
 	}
 }
+
+func TestDeviceEventListeners(t *testing.T) {
+	for _, env := range []map[string]string{
+		{"NEXUSNOC_SYSLOG_ADDR": "5514"},
+		{"NEXUSNOC_TRAP_ADDR": ":0"},
+		{"NEXUSNOC_TRAP_ADDR": ":70000"},
+		{"NEXUSNOC_SYSLOG_ADDR": ":5514", "NEXUSNOC_TRAP_ADDR": ":5514"},
+	} {
+		for k, v := range env {
+			t.Setenv(k, v)
+		}
+		if _, err := Load(); err == nil {
+			t.Errorf("%v accepted", env)
+		}
+		for k := range env {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv("NEXUSNOC_SYSLOG_ADDR", "127.0.0.1:5514")
+	t.Setenv("NEXUSNOC_TRAP_ADDR", ":9162")
+	c, err := Load()
+	if err != nil || c.SyslogAddr != "127.0.0.1:5514" || c.TrapAddr != ":9162" {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
