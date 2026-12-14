@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -113,4 +114,34 @@ func TestExistingKeyPreservedAndProtected(t *testing.T) {
 		t.Fatal("existing key was not preserved", err)
 	}
 	checkKeyAccess(t, path)
+}
+
+func TestHAConfig(t *testing.T) {
+	tok := strings.Repeat("t", 32)
+	key := strings.Repeat("k", 40)
+	for name, env := range map[string]map[string]string{
+		"bad role":   {"NEXUSNOC_HA_ROLE": "leader", "NEXUSNOC_HA_PEER": "https://b.example", "NEXUSNOC_HA_TOKEN": tok, "NEXUSNOC_SECRET_KEY": key},
+		"no peer":    {"NEXUSNOC_HA_ROLE": "primary", "NEXUSNOC_HA_TOKEN": tok, "NEXUSNOC_SECRET_KEY": key},
+		"short tok":  {"NEXUSNOC_HA_ROLE": "standby", "NEXUSNOC_HA_PEER": "https://b.example", "NEXUSNOC_HA_TOKEN": "short", "NEXUSNOC_SECRET_KEY": key},
+		"no key":     {"NEXUSNOC_HA_ROLE": "standby", "NEXUSNOC_HA_PEER": "https://b.example", "NEXUSNOC_HA_TOKEN": tok},
+		"bad checks": {"NEXUSNOC_HA_ROLE": "standby", "NEXUSNOC_HA_PEER": "https://b.example", "NEXUSNOC_HA_TOKEN": tok, "NEXUSNOC_SECRET_KEY": key, "NEXUSNOC_HA_FAILOVER_CHECKS": "1"},
+	} {
+		for k, v := range env {
+			t.Setenv(k, v)
+		}
+		if _, err := Load(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+		for k := range env {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv("NEXUSNOC_HA_ROLE", "standby")
+	t.Setenv("NEXUSNOC_HA_PEER", "https://b.example")
+	t.Setenv("NEXUSNOC_HA_TOKEN", tok)
+	t.Setenv("NEXUSNOC_SECRET_KEY", key)
+	c, err := Load()
+	if err != nil || c.HARole != "standby" || c.HASync.Seconds() != 30 || c.HAFailAfter != 3 {
+		t.Fatalf("valid HA config: %+v %v", c, err)
+	}
 }

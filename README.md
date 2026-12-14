@@ -206,7 +206,7 @@ documentation, not a side-by-side test; check theirs for current details.
 The full list is in [docs/limitations.md](docs/limitations.md). The most important ones:
 
 - Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents,
-  high availability, automation runbooks, SSO (OIDC/SAML).
+  automation runbooks, SSO (OIDC/SAML).
 - Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), passive BGP/RPKI (RIPEstat only, hourly
   watches), topology (one-sided LLDP/CDP advertisements from enrolled devices) and discovery (retained observations
   only, no active scanning).

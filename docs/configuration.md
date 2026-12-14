@@ -94,3 +94,8 @@ and `.dockerignore` already exclude it.
 | `NEXUSNOC_AGENT_SERVER` | (required) | Server URL. `https://` required; `http://` only for a loopback address |
 | `NEXUSNOC_AGENT_TOKEN` | | One-time enrolment token, needed only until the agent has a credential |
 | `NEXUSNOC_AGENT_STATE` | `./nexusnoc-agent` | Directory for the credential and result buffer (created with mode 0700) |
+
+## High availability
+
+See [high-availability.md](high-availability.md) for `NEXUSNOC_HA_ROLE`, `NEXUSNOC_HA_PEER`, `NEXUSNOC_HA_TOKEN`,
+`NEXUSNOC_HA_SYNC_S`, `NEXUSNOC_HA_CHECK_S` and `NEXUSNOC_HA_FAILOVER_CHECKS`.

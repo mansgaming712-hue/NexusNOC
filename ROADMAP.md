@@ -35,7 +35,7 @@ from the one server.
 | F · Quality | Browser, accessibility and security regressions, mixed-workload measurements, deployment and project documentation | Publish reproducible methods, tested environments and limits |
 | G · Release candidate | Reviewed changes, verified deployment and upgrade paths, release notes and artifacts | Publish a prerelease only after review and passing quality gates |
 
-Distributed probe agents, flows, SSO, streaming telemetry and high availability remain longer-term work. The distributed probe design is in [agent-deployment.md](docs/agent-deployment.md).
+Probe agents, active discovery and an active/passive high-availability pair arrived in 0.3. Flows, SSO and streaming telemetry remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
 
 ## Not planned
 

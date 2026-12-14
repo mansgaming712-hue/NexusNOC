@@ -10,13 +10,14 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 | Flow analytics (NetFlow, IPFIX, sFlow) | Planned |
 | Streaming telemetry (gNMI) | Exploring |
 | Server and infrastructure agents | Not planned for 0.x yet |
-| High availability | Single node; see [high-availability.md](high-availability.md) |
 | Automation and runbooks | Not started |
 | SSO (OIDC, SAML), SCIM | Local accounts with TOTP only |
 | Configurable retention in the UI | Environment variables only |
 
 ## Partly implemented
 
+- **High availability:** an active/passive pair with snapshot copies and automatic failover. Up to one sync interval
+  of data is lost on failover, failback is manual, and only two nodes are supported. [High availability](high-availability.md)
 - **Probe agents:** checks can run from remote agents (`nexusnoc agent`) with offline buffering. An agent that goes
   silent shows its checks as stale but doesn't open an incident yet. [Probe agents](agent-deployment.md)
 - **SNMP polling:** read-only SNMPv2c and SNMPv3 authPriv for explicitly enrolled devices, using standard MIBs

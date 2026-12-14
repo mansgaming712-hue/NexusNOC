@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
 	"github.com/mansgaming712-hue/nexusnoc/internal/demo"
 	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
@@ -220,6 +222,11 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	haRole, err := startHA(ctx, cfg, webTLS, log)
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
+
 	st, err := openStore(ctx, cfg)
 	if err != nil {
 		return err
@@ -297,7 +304,15 @@ func serve() error {
 	}
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
-		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
+		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
+	var fenced error
+	if haRole == ha.RolePrimary {
+		go ha.Fence(ctx, ha.Client(10*time.Second), cfg.HAPeer, cfg.HAToken, cfg.HACheck, func(p ha.Status) {
+			fenced = fmt.Errorf("high availability: the standby has taken over (%s); stopping so only one node is active. Copy its data before starting this node again", p.Role)
+			log.Error(fenced.Error())
+			stop()
+		})
+	}
 	srv.SNMP.Observe = engine.ObserveSNMP
 	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
@@ -339,6 +354,9 @@ func serve() error {
 		<-done
 	}
 	queue.Wait()
+	if fenced != nil {
+		return fenced
+	}
 	return nil
 }
 
@@ -376,4 +394,54 @@ func runAgent() error {
 	defer stop()
 	log.Info("agent starting", "version", version.Version, "server", os.Getenv("NEXUSNOC_AGENT_SERVER"))
 	return a.Run(ctx)
+}
+
+// startHA runs the high-availability role before the server starts. A primary
+// refuses to start while its peer is active. A standby stays passive, pulling
+// snapshots, until it decides to take over; it then returns "promoted" and the
+// caller starts the full server on the latest snapshot.
+func startHA(ctx context.Context, cfg *config.Config, webTLS *tls.Config, log *slog.Logger) (string, error) {
+	if cfg.HARole == "" {
+		return "", nil
+	}
+	if err := ha.CheckPeerURL(cfg.HAPeer); err != nil {
+		return "", err
+	}
+	client := ha.Client(10 * time.Second)
+	if cfg.HARole == ha.RolePrimary {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		p, err := ha.PeerStatus(cctx, client, cfg.HAPeer, cfg.HAToken)
+		cancel()
+		if err == nil && p.Active {
+			return "", errors.New("high availability: the peer is active (it took over); copy its data directory here, or start this node as the standby")
+		}
+		return ha.RolePrimary, nil
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return "", err
+	}
+	passive := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: ha.StandbyHandler(cfg.HAToken), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		var err error
+		if webTLS != nil {
+			err = passive.ListenAndServeTLS("", "")
+		} else {
+			err = passive.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("standby listener", "error", err)
+		}
+	}()
+	log.Warn("high availability: running as standby", "peer", cfg.HAPeer)
+	sb := &ha.Standby{Peer: cfg.HAPeer, Token: cfg.HAToken, DBPath: filepath.Join(cfg.DataDir, "nexusnoc.db"), Sync: cfg.HASync, Check: cfg.HACheck,
+		FailAfter: cfg.HAFailAfter, Client: ha.Client(30 * time.Minute), Log: log}
+	err := sb.Run(ctx)
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_ = passive.Shutdown(sctx)
+	cancel()
+	if err != nil {
+		return "", nil // shutting down
+	}
+	log.Warn("high availability: primary unreachable; taking over with the latest snapshot")
+	return ha.RolePromoted, nil
 }

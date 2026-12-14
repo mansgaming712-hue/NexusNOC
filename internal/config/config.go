@@ -38,8 +38,15 @@ type Config struct {
 	ASNLookup      bool
 	TrustedProxies []string
 	MetricsToken   string `json:"-"`
-	LogLevel       string
-	SMTPInsecure   bool
+	// High availability (see docs/high-availability.md).
+	HARole       string
+	HAPeer       string
+	HAToken      string `json:"-"`
+	HASync       time.Duration
+	HACheck      time.Duration
+	HAFailAfter  int
+	LogLevel     string
+	SMTPInsecure bool
 }
 
 func env(k, def string) string {
@@ -149,6 +156,31 @@ func Load() (*Config, error) {
 	add(err)
 	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")
 	add(err)
+	c.HARole, c.HAPeer = strings.ToLower(env("NEXUSNOC_HA_ROLE", "")), env("NEXUSNOC_HA_PEER", "")
+	c.HAToken, err = secretFrom("NEXUSNOC_HA_TOKEN")
+	add(err)
+	syncS, err := envInt("NEXUSNOC_HA_SYNC_S", 30, 10, 3600)
+	add(err)
+	checkS, err := envInt("NEXUSNOC_HA_CHECK_S", 10, 2, 300)
+	add(err)
+	c.HASync, c.HACheck = time.Duration(syncS)*time.Second, time.Duration(checkS)*time.Second
+	c.HAFailAfter, err = envInt("NEXUSNOC_HA_FAILOVER_CHECKS", 3, 2, 60)
+	add(err)
+	switch c.HARole {
+	case "":
+	case "primary", "standby":
+		if c.HAPeer == "" {
+			add(errors.New("NEXUSNOC_HA_PEER is required with NEXUSNOC_HA_ROLE"))
+		}
+		if len(c.HAToken) < 32 {
+			add(errors.New("NEXUSNOC_HA_TOKEN must be at least 32 characters with NEXUSNOC_HA_ROLE"))
+		}
+		if c.SecretKey == "" {
+			add(errors.New("NEXUSNOC_HA_ROLE needs the same NEXUSNOC_SECRET_KEY (or NEXUSNOC_SECRET_KEY_FILE) on both nodes"))
+		}
+	default:
+		add(errors.New("NEXUSNOC_HA_ROLE must be primary or standby"))
+	}
 	c.Transport, err = WebTransport(c.PublicURL)
 	add(err)
 	secure := strings.HasPrefix(c.PublicURL, "https://")

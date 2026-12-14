@@ -64,6 +64,8 @@ type Server struct {
 	// AgentBase is the destination policy agent-run checks are validated
 	// against before the tenant scope narrows it (nil = default rules).
 	AgentBase *policy.Policy
+	// HARole is "primary" or "promoted" when high availability is on.
+	HARole string
 	// Scans runs opt-in active discovery; New creates one when nil.
 	Scans *discovery.Runner
 
@@ -74,6 +76,7 @@ type Server struct {
 	snmpRate  *limiter
 	agentRate *limiter
 	scanRate  *limiter
+	haRate    *limiter
 }
 
 // Session lifetimes.
@@ -116,6 +119,7 @@ func New(s *Server) *Server {
 	s.apiRate = newLimiter(1200, time.Minute)
 	s.agentRate = newLimiter(120, time.Minute)
 	s.scanRate = newLimiter(6, time.Hour)
+	s.haRate = newLimiter(12, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
 	}
@@ -581,6 +585,8 @@ func (s *Server) table() []route {
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/ha/status", "", false, s.haStatus, "ha"},
+		{"GET", "/api/v1/ha/snapshot", "", false, s.haSnapshot, "ha"},
 		{"POST", "/api/v1/inventory/discovery", auth.PermMonitorsWrite, false, s.discover, "session"},
 		{"GET", "/api/v1/inventory", auth.PermRead, false, s.inventory, ""},
 		{"GET", "/api/v1/inventory/scans", auth.PermMonitorsWrite, false, s.listScans, "session"},
@@ -687,7 +693,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 		h := rt.H
 		if rt.Auth == "agent" {
 			h = s.agentGuard(rt.H)
-		} else if rt.Auth != "public" && rt.Auth != "metrics" {
+		} else if rt.Auth != "public" && rt.Auth != "metrics" && rt.Auth != "ha" {
 			if rt.Auth == "session" {
 				h = func(w http.ResponseWriter, r *http.Request) {
 					if getP(r).Session == nil {

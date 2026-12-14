@@ -19,7 +19,8 @@ the end and are honest about what isn't covered.
 3. NexusNOC ↔ monitored networks (probes and MTR).
 4. NexusNOC ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
 5. Container ↔ host.
-6. Probe agent ↔ server (agents run on networks the server doesn't control).
+6. Primary ↔ standby (high availability; the snapshot is the whole database).
+7. Probe agent ↔ server (agents run on networks the server doesn't control).
 
 ## Threats and mitigations
 
@@ -44,6 +45,8 @@ the end and are honest about what isn't covered.
 | T18 | Spoofing: fake or replayed agent results | Per-agent bearer credential (hash stored, revocable); single-use 24-hour enrolment token; results only for the agent's own assigned checks in its tenant; timestamp bounds and strictly newer than the last stored result | `TestAgentAuthAndCredentialIssuance`, `TestAgentTenantIsolation`, `TestAgentEnrolAssignAndReport` |
 | T19 | Elevation: agent pointed at forbidden targets | Server validates agent checks against default rules and tenant scope; agent re-applies its own policy and the tenant scope at probe time | `TestAgentScopeValidation`, `TestAgentClientEndToEnd` |
 | T20 | Abuse: discovery used to sweep networks | Only positively authorized addresses, size, port and rate caps, per-tenant and server concurrency limits, hourly budget, session-only, audited | `TestScanOnlyProbesAuthorizedAddresses`, `TestActiveDiscoveryScan` |
+| T21 | Information disclosure: database copied through the HA snapshot | Endpoint exists only with a role set; shared 32+ character token, constant-time compare, per-address rate limit; HTTPS peer; private snapshot files | `TestHAEndpoints`, `TestPeerURLAndToken` |
+| T22 | Tampering: split brain after a partition | Standby needs a fresh snapshot to take over; the primary stops when its peer is active and refuses to start beside one | `TestStandbyHandlerAndFence`, `TestStandbyNeverTakesOverWithoutData` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -63,6 +66,8 @@ the end and are honest about what isn't covered.
 - **SQLite backups** taken by copying files while the server runs can be inconsistent; see
   [disaster-recovery.md](disaster-recovery.md).
 - **No independent penetration test** has been done. This model and the tests are the maintainers' own review.
+- **High availability can lose data and split briefly.** Up to one sync interval is lost on failover, and during a
+  partition both nodes can be active until they can talk again. [High availability](high-availability.md)
 - **A stolen agent credential** lets someone report false results for that agent's checks, and so trigger or hide their
   alerts, until the agent is revoked. It gives no other API access.
 - **No SSO**, so password policy and MFA enforcement depend on each user.

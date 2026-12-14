@@ -96,6 +96,14 @@ shows the cryptography in use on a running instance.
 - The agent refuses plain `http://` servers except on loopback, never follows redirects and stores its credential and
   buffer with owner-only permissions (`TestCheckServerURL`, `TestPrivateFileMode`).
 
+## High availability
+
+- The HA endpoints exist only with a role set, accept only the shared HA token (at least 32 characters, compared in
+  constant time) and are rate-limited per address. The peer URL must be HTTPS. Snapshots are verified before use and
+  written with owner-only permissions (`TestHAEndpoints`, `TestStandbyPullsAndTakesOver`, `TestVerifyRejectsGarbage`).
+- A standby never takes over without a snapshot, and a primary stops when its peer reports itself active
+  (`TestStandbyNeverTakesOverWithoutData`, `TestStandbyHandlerAndFence`).
+
 ## Active discovery
 
 - A scan contacts only addresses the policy positively authorizes (`NEXUSNOC_ALLOW_CIDRS` or the tenant's target

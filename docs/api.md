@@ -64,6 +64,7 @@ Browser sessions are required for session management and publication controls. D
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
 | Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
+| High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NEXUSNOC_HA_ROLE` is set |
 | Probe agents | `GET /agents`, `POST /agents` and `DELETE /agents/{id}` with an administrator session; agent side `POST /agent/enroll`, `GET /agent/assignments`, `POST /agent/results`. Monitors take `agent_id` to run from an agent. |
 | Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |
 
