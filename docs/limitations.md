@@ -10,7 +10,6 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 | Flow analytics (NetFlow, IPFIX, sFlow) | Planned |
 | Streaming telemetry (gNMI) | Exploring |
 | Server and infrastructure agents | Not planned for 0.x yet |
-| Distributed probe agents | Every check runs from the server. Design in [agent-deployment.md](agent-deployment.md) |
 | High availability | Single node; see [high-availability.md](high-availability.md) |
 | Automation and runbooks | Not started |
 | SSO (OIDC, SAML), SCIM | Local accounts with TOTP only |
@@ -18,6 +17,8 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 ## Partly implemented
 
+- **Probe agents:** checks can run from remote agents (`nexusnoc agent`) with offline buffering. An agent that goes
+  silent shows its checks as stale but doesn't open an incident yet. [Probe agents](agent-deployment.md)
 - **SNMP polling:** read-only SNMPv2c and SNMPv3 authPriv for explicitly enrolled devices, using standard MIBs
   (SNMPv2-MIB, IF-MIB, IP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB). No automatic enrollment, no
   proprietary vendor MIBs, and no hardware model is certified; vendor labels only identify the enterprise number.

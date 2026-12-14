@@ -81,6 +81,21 @@ shows the cryptography in use on a running instance.
   at most 2,000 open live streams per server and 250 per tenant (`TestSubscribeLimitedCaps`).
 - Every change is written to the audit log with actor, address, action and target (`TestAuditTrail`).
 
+## Probe agents
+
+- Agents authenticate with their own bearer credential (`nna_…`), never a cookie, so the agent endpoints have no CSRF
+  exposure. Enrolment tokens are single-use, expire after 24 hours and are exchanged atomically; failed enrolments are
+  rate-limited per address. Only SHA-256 hashes of either secret are stored, and revoking an agent takes effect at once
+  (`TestAgentAuthAndCredentialIssuance`, `TestAgentEnrolmentIsSingleUseAndExpires`).
+- Only a browser session with `tokens:manage` can create or revoke an agent; API tokens can't mint agent credentials.
+- A result is accepted only for an enabled check of the agent's own tenant assigned to that agent, with a timestamp no
+  more than a minute ahead or 7 days back and newer than the last stored one. Error text and detail are size-capped
+  (`TestAgentEnrolAssignAndReport`, `TestAgentTenantIsolation`).
+- Checks assigned to an agent are validated against the default destination rules narrowed by the tenant scope; the
+  agent enforces its own local policy and the tenant scope again before probing (`TestAgentScopeValidation`).
+- The agent refuses plain `http://` servers except on loopback, never follows redirects and stores its credential and
+  buffer with owner-only permissions (`TestCheckServerURL`, `TestPrivateFileMode`).
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

@@ -5,6 +5,7 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,6 +86,7 @@ type Live struct {
 	Detail    map[string]any `json:"detail,omitempty"`
 	Summary   stats.Summary  `json:"summary"` // over the in-memory window
 	Demo      bool           `json:"demo"`
+	AgentID   *int64         `json:"agent_id,omitempty"` // run by this probe agent
 }
 
 type loop struct {
@@ -93,6 +95,35 @@ type loop struct {
 	ring   *stats.Ring
 	mu     sync.Mutex
 	live   Live
+	// Remote loops belong to checks a probe agent runs: the server keeps
+	// their live state and alerts but never probes the target itself.
+	remote  bool
+	agentID int64
+	mon     store.Monitor
+	iv      time.Duration
+	created time.Time
+	lastTS  int64      // newest accepted remote sample (Unix ms); older ones are refused
+	rmu     sync.Mutex // serializes remote results so they reach Record in order
+}
+
+// StaleAfter is how many intervals an agent-run check may go without a
+// result before its live status reads "stale". Missing results are never
+// filled in: a gap stays a gap.
+const StaleAfter = 3
+
+// snapshot returns the live state; the caller holds l.mu.
+func (l *loop) snapshot(now time.Time) Live {
+	v := l.live
+	if l.remote {
+		last := l.created
+		if !v.LastAt.IsZero() {
+			last = v.LastAt
+		}
+		if now.Sub(last) > time.Duration(StaleAfter)*l.iv+30*time.Second {
+			v.Status = "stale"
+		}
+	}
+	return v
 }
 
 // Scheduler owns the monitor loops.
@@ -188,7 +219,7 @@ func (s *Scheduler) retention(ctx context.Context) {
 }
 
 func signature(m store.Monitor) string {
-	b, _ := json.Marshal([]any{m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, m.Options, m.Demo, m.Tags})
+	b, _ := json.Marshal([]any{m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, m.Options, m.Demo, m.Tags, m.AgentID})
 	return string(b)
 }
 
@@ -218,6 +249,10 @@ func (s *Scheduler) Reconcile(ctx context.Context) {
 		if _, ok := s.loops[id]; ok {
 			continue
 		}
+		if m.AgentID != nil {
+			s.loops[id] = s.remoteLoop(ctx, m)
+			continue
+		}
 		p, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, s.policy(m.TenantID))
 		lctx, cancel := context.WithCancel(ctx)
 		l := &loop{cancel: cancel, sig: signature(m), ring: stats.NewRing(WindowSize),
@@ -231,6 +266,63 @@ func (s *Scheduler) Reconcile(ctx context.Context) {
 		s.wg.Add(1)
 		go s.run(lctx, m, p, l)
 	}
+}
+
+// remoteLoop builds the passive loop of an agent-run check. It resumes after
+// the newest stored sample so a resent batch is not stored twice.
+func (s *Scheduler) remoteLoop(ctx context.Context, m store.Monitor) *loop {
+	_, cancel := context.WithCancel(ctx)
+	l := &loop{cancel: cancel, sig: signature(m), ring: stats.NewRing(WindowSize), remote: true, agentID: *m.AgentID, mon: m, iv: interval(m), created: time.Now(),
+		live: Live{MonitorID: m.ID, TenantID: m.TenantID, Name: m.Name, Kind: m.Kind, Target: m.Target, Status: "pending", Demo: m.Demo, AgentID: m.AgentID}}
+	if s.Store != nil {
+		var ts sql.NullInt64
+		if err := s.Store.DB.QueryRowContext(ctx, `SELECT max(ts) FROM samples WHERE monitor_id = ?`, m.ID).Scan(&ts); err == nil && ts.Valid {
+			l.lastTS = ts.Int64
+		}
+	}
+	return l
+}
+
+// Remote errors returned by RecordRemote.
+var (
+	ErrNotAssigned = errors.New("check is not assigned to this agent")
+	ErrStale       = errors.New("result is not newer than the last one stored")
+)
+
+// MaxRemoteAge bounds how old a buffered agent result may be.
+const MaxRemoteAge = 7 * 24 * time.Hour
+
+// RecordRemote stores one result reported by a probe agent. The check must
+// be enabled, belong to the tenant and be assigned to that agent; results
+// must arrive in time order and are refused when older than the newest one
+// already stored, so a resent batch never creates duplicates.
+func (s *Scheduler) RecordRemote(ctx context.Context, tenantID, agentID, monitorID int64, at time.Time, res probe.Result) error {
+	s.mu.Lock()
+	l, ok := s.loops[monitorID]
+	s.mu.Unlock()
+	if !ok || !l.remote || l.agentID != agentID || l.mon.TenantID != tenantID {
+		return ErrNotAssigned
+	}
+	now := time.Now()
+	if at.After(now.Add(time.Minute)) || at.Before(now.Add(-MaxRemoteAge)) {
+		return fmt.Errorf("timestamp out of range")
+	}
+	ms := at.UnixMilli()
+	l.rmu.Lock()
+	defer l.rmu.Unlock()
+	l.mu.Lock()
+	if ms <= l.lastTS {
+		l.mu.Unlock()
+		return ErrStale
+	}
+	l.lastTS = ms
+	l.mu.Unlock()
+	s.M.Probes.Add(1)
+	if !res.OK {
+		s.M.ProbeFails.Add(1)
+	}
+	s.Record(ctx, l.mon, l, at, res)
+	return nil
 }
 
 func (s *Scheduler) policy(tenantID int64) *policy.Policy {
@@ -517,7 +609,7 @@ func (s *Scheduler) LiveFor(tenantID int64) []Live {
 	for _, l := range s.loops {
 		l.mu.Lock()
 		if l.live.TenantID == tenantID {
-			out = append(out, l.live)
+			out = append(out, l.snapshot(time.Now()))
 		}
 		l.mu.Unlock()
 	}
@@ -538,7 +630,7 @@ func (s *Scheduler) LiveOne(tenantID, id int64) (Live, []stats.Sample, bool) {
 	if l.live.TenantID != tenantID {
 		return Live{}, nil, false
 	}
-	return l.live, l.ring.Samples(), true
+	return l.snapshot(time.Now()), l.ring.Samples(), true
 }
 
 // ErrTestBusy signals that another attempt must wait for capacity.

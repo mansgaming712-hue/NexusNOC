@@ -57,6 +57,7 @@ type Monitor struct {
 	ID        int64             `json:"id"`
 	TenantID  int64             `json:"tenant_id"`
 	SiteID    *int64            `json:"site_id"`
+	AgentID   *int64            `json:"agent_id"` // nil: the server runs the check
 	Name      string            `json:"name"`
 	Kind      string            `json:"kind"`
 	Target    string            `json:"target"`
@@ -70,14 +71,14 @@ type Monitor struct {
 	CreatedAt int64             `json:"created_at"`
 }
 
-const monitorCols = `id, tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at`
+const monitorCols = `id, tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at, agent_id`
 
 func scanMonitor(sc interface{ Scan(...any) error }) (*Monitor, error) {
 	var m Monitor
-	var site sql.NullInt64
+	var site, agent sql.NullInt64
 	var opts string
 	var en, demo int
-	err := sc.Scan(&m.ID, &m.TenantID, &site, &m.Name, &m.Kind, &m.Target, &m.Port, &m.IntervalS, &m.TimeoutMS, &opts, &m.Tags, &en, &demo, &m.CreatedAt)
+	err := sc.Scan(&m.ID, &m.TenantID, &site, &m.Name, &m.Kind, &m.Target, &m.Port, &m.IntervalS, &m.TimeoutMS, &opts, &m.Tags, &en, &demo, &m.CreatedAt, &agent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -86,6 +87,9 @@ func scanMonitor(sc interface{ Scan(...any) error }) (*Monitor, error) {
 	}
 	if site.Valid {
 		m.SiteID = &site.Int64
+	}
+	if agent.Valid {
+		m.AgentID = &agent.Int64
 	}
 	m.Enabled, m.Demo = en == 1, demo == 1
 	m.Options = map[string]string{}
@@ -96,8 +100,8 @@ func scanMonitor(sc interface{ Scan(...any) error }) (*Monitor, error) {
 func (s *Store) CreateMonitor(ctx context.Context, m *Monitor) error {
 	m.CreatedAt = Now()
 	opts, _ := json.Marshal(m.Options)
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO monitors(id, tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='monitors'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.TenantID, m.SiteID, m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, string(opts), m.Tags, b2i(m.Enabled), b2i(m.Demo), m.CreatedAt)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO monitors(id, tenant_id, site_id, name, kind, target, port, interval_s, timeout_ms, options, tags, enabled, demo, created_at, agent_id) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='monitors'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.TenantID, m.SiteID, m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, string(opts), m.Tags, b2i(m.Enabled), b2i(m.Demo), m.CreatedAt, m.AgentID)
 	if err != nil {
 		return err
 	}
@@ -107,8 +111,8 @@ func (s *Store) CreateMonitor(ctx context.Context, m *Monitor) error {
 
 func (s *Store) UpdateMonitor(ctx context.Context, m *Monitor) error {
 	opts, _ := json.Marshal(m.Options)
-	return affected(s.DB.ExecContext(ctx, `UPDATE monitors SET site_id = ?, name = ?, kind = ?, target = ?, port = ?, interval_s = ?, timeout_ms = ?, options = ?, tags = ?, enabled = ? WHERE id = ? AND tenant_id = ?`,
-		m.SiteID, m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, string(opts), m.Tags, b2i(m.Enabled), m.ID, m.TenantID))
+	return affected(s.DB.ExecContext(ctx, `UPDATE monitors SET site_id = ?, name = ?, kind = ?, target = ?, port = ?, interval_s = ?, timeout_ms = ?, options = ?, tags = ?, enabled = ?, agent_id = ? WHERE id = ? AND tenant_id = ?`,
+		m.SiteID, m.Name, m.Kind, m.Target, m.Port, m.IntervalS, m.TimeoutMS, string(opts), m.Tags, b2i(m.Enabled), m.AgentID, m.ID, m.TenantID))
 }
 
 func (s *Store) GetMonitor(ctx context.Context, tenantID, id int64) (*Monitor, error) {

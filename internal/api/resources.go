@@ -78,6 +78,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 
 type monitorReq struct {
 	SiteID    *int64            `json:"site_id"`
+	AgentID   *int64            `json:"agent_id"`
 	Name      string            `json:"name"`
 	Kind      string            `json:"kind"`
 	Target    string            `json:"target"`
@@ -124,7 +125,21 @@ func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tena
 			return false
 		}
 	}
-	if err := monitor.Validate(m, s.policy(tenantID)); err != nil {
+	pol := s.policy(tenantID)
+	m.AgentID = nil
+	if req.AgentID != nil {
+		if !s.Store.AgentUsable(ctx, tenantID, *req.AgentID) {
+			bad(w, "agent not found or revoked")
+			return false
+		}
+		ap, _, err := s.agentPolicy(ctx, tenantID)
+		if err != nil {
+			internal(w, s, err)
+			return false
+		}
+		pol, m.AgentID = ap, req.AgentID
+	}
+	if err := monitor.Validate(m, pol); err != nil {
 		bad(w, err.Error())
 		return false
 	}
@@ -261,6 +276,10 @@ func (s *Server) testMonitorSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Name == "" {
 		req.Name = "test"
+	}
+	if req.AgentID != nil {
+		bad(w, "a test runs from this server; checks assigned to an agent are run by that agent")
+		return
 	}
 	m := &store.Monitor{}
 	if !s.monitorFromReq(r.Context(), w, p.TenantID, req, m) {

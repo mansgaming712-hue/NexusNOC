@@ -6,6 +6,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Added
 
+- Probe agents. `nexusnoc agent` runs a tenant's checks from another network and reports over outbound HTTPS. Admins create an agent under **Administer → Probe agents** and get a one-time enrolment token (24 hours) that the agent exchanges for a revocable credential; only hashes are stored. Pick the agent under **Run from** when creating a monitor. The agent applies its own destination policy narrowed by the tenant scope, buffers results on disk while the server is unreachable and sends them in order with their original timestamps. Resent results are not stored twice, and a check with no recent result shows as **Stale** instead of having its gap filled. [Probe agents](docs/agent-deployment.md)
 - Interactive topology map. Network topology now opens on a map of enrolled SNMP devices and the LLDP/CDP neighbors they report, with pan, zoom, fit, keyboard focus and a side panel for each device's links, ports and CDP utilization. Links on a down interface are marked. A neighbor joins an enrolled device only when the reported system name matches exactly; nothing is inferred. The previous neighbor list stays under **List**.
 - English and Bahasa Indonesia interface. A language switch in the top bar, the sign-in page and the landing page (and a command in the palette) changes the shell, command center, wallboard, topology, discovery, sign-in and landing page. The choice is kept in the browser and the browser language picks the default. Other pages are still English.
 

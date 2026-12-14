@@ -23,6 +23,7 @@ const STATUS_LABEL: Record<string, string> = {
   degraded: "Degraded",
   pending: "Pending",
   paused: "Paused",
+  stale: "Stale",
   open: "Open",
   acknowledged: "Acknowledged",
   resolved: "Resolved",

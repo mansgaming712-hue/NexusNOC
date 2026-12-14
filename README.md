@@ -199,13 +199,13 @@ documentation, not a side-by-side test; check theirs for current details.
 | Main focus | Reachability, latency, path and incident evidence | Service uptime and status pages | Latency and loss graphs | Full infrastructure and SNMP monitoring |
 | Continuous MTR with route-change events | Yes | No | No (latency per target) | Not built in |
 | SNMP, interfaces | **Partial** (read-only, standard MIBs, enrolled devices only) | No | No | Yes |
-| Distributed probes | **No (planned)** | No | Yes (slaves) | Yes (proxies, pollers) |
+| Distributed probes | Yes (probe agents) | No | Yes (slaves) | Yes (proxies, pollers) |
 
 ## Current limitations
 
 The full list is in [docs/limitations.md](docs/limitations.md). The most important ones:
 
-- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents, distributed probe agents,
+- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents,
   high availability, automation runbooks, SSO (OIDC/SAML).
 - Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), passive BGP/RPKI (RIPEstat only, hourly
   watches), topology (one-sided LLDP/CDP advertisements from enrolled devices) and discovery (retained observations

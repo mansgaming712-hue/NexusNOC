@@ -60,12 +60,16 @@ type Server struct {
 	Scopes *policy.Registry
 	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
 	RawSocket bool
+	// AgentBase is the destination policy agent-run checks are validated
+	// against before the tenant scope narrows it (nil = default rules).
+	AgentBase *policy.Policy
 
-	started  time.Time
-	trusted  []netip.Prefix
-	loginIP  *limiter
-	apiRate  *limiter
-	snmpRate *limiter
+	started   time.Time
+	trusted   []netip.Prefix
+	loginIP   *limiter
+	apiRate   *limiter
+	snmpRate  *limiter
+	agentRate *limiter
 }
 
 // Session lifetimes.
@@ -106,6 +110,7 @@ func New(s *Server) *Server {
 	s.loginIP = newLimiter(10, 5*time.Minute)
 	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
+	s.agentRate = newLimiter(120, time.Minute)
 	return s
 }
 
@@ -652,6 +657,12 @@ func (s *Server) table() []route {
 		{"PUT", "/api/v1/tenants/{id}/targets", auth.PermTenantsManage, false, s.setTenantTargets, ""},
 		{"GET", "/api/v1/reports/sla", auth.PermRead, false, s.slaReport, ""},
 		{"GET", "/api/v1/reports/isp", auth.PermRead, false, s.ispReport, ""},
+		{"GET", "/api/v1/agents", auth.PermRead, false, s.listAgents, ""},
+		{"POST", "/api/v1/agents", auth.PermTokensManage, false, s.createAgent, "session"},
+		{"DELETE", "/api/v1/agents/{id}", auth.PermTokensManage, false, s.revokeAgent, "session"},
+		{"POST", "/api/v1/agent/enroll", "", false, s.agentEnroll, "public"},
+		{"GET", "/api/v1/agent/assignments", "", false, s.agentAssignments, "agent"},
+		{"POST", "/api/v1/agent/results", "", false, s.agentResults, "agent"},
 	}
 }
 
@@ -662,7 +673,9 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes(mux *http.ServeMux) {
 	for _, rt := range s.table() {
 		h := rt.H
-		if rt.Auth != "public" && rt.Auth != "metrics" {
+		if rt.Auth == "agent" {
+			h = s.agentGuard(rt.H)
+		} else if rt.Auth != "public" && rt.Auth != "metrics" {
 			if rt.Auth == "session" {
 				h = func(w http.ResponseWriter, r *http.Request) {
 					if getP(r).Session == nil {

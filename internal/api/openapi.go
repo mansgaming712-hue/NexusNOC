@@ -36,6 +36,8 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			op["security"] = []any{}
 		} else if rt.Auth == "session" {
 			op["security"] = []any{map[string]any{"session": []any{}}}
+		} else if rt.Auth == "agent" {
+			op["security"] = []any{map[string]any{"agentBearer": []any{}}}
 		} else if rt.Auth == "metrics" {
 			op["security"] = []any{map[string]any{"metricsBearer": []any{}}}
 		} else if rt.Perm != "" {
@@ -71,6 +73,7 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
 				"metricsBearer": map[string]any{"type": "http", "scheme": "bearer", "description": "Dedicated Prometheus scrape credential"},
+				"agentBearer":   map[string]any{"type": "http", "scheme": "bearer", "description": "Probe agent credential (nna_…) obtained by enrolment"},
 				"session":       map[string]any{"type": "apiKey", "in": "cookie", "name": CookieName},
 				"token":         map[string]any{"type": "http", "scheme": "bearer"},
 			},

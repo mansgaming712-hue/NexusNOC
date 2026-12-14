@@ -83,3 +83,14 @@ NEXUSNOC_ASN_LOOKUP=false
 With Docker Compose, copy [`.env.example`](../.env.example) to `.env` next to `docker-compose.yml`; Compose passes it to
 the `nexusnoc` service (the demo service ignores it). Keep `.env` out of version control. The repository's `.gitignore`
 and `.dockerignore` already exclude it.
+
+## Probe agent
+
+`nexusnoc agent` reads these, plus the destination-policy variables above for its own policy.
+[Probe agents](agent-deployment.md)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_AGENT_SERVER` | (required) | Server URL. `https://` required; `http://` only for a loopback address |
+| `NEXUSNOC_AGENT_TOKEN` | | One-time enrolment token, needed only until the agent has a credential |
+| `NEXUSNOC_AGENT_STATE` | `./nexusnoc-agent` | Directory for the credential and result buffer (created with mode 0700) |

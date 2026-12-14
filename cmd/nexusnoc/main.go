@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/agent"
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/api"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
@@ -48,6 +49,8 @@ func main() {
 		err = healthcheck("/healthz")
 	case "readinesscheck":
 		err = healthcheck("/readyz")
+	case "agent":
+		err = runAgent()
 	case "migrate":
 		err = migrate()
 	case "reset-password":
@@ -69,6 +72,7 @@ func usage() {
 
 Commands:
   serve            run the server (default)
+  agent            run a remote probe agent (see docs/agent-deployment.md)
   migrate          apply database migrations and exit
   reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NEXUSNOC_NEW_PASSWORD)
   healthcheck      exit 0 if the local server answers /healthz (for container health checks)
@@ -335,4 +339,40 @@ func serve() error {
 	}
 	queue.Wait()
 	return nil
+}
+
+// runAgent runs a remote probe agent. Configuration:
+//
+//	NEXUSNOC_AGENT_SERVER  server URL (https://; http only for loopback)
+//	NEXUSNOC_AGENT_TOKEN   one-time enrolment token, needed on first start only
+//	NEXUSNOC_AGENT_STATE   state directory (credential and result buffer)
+//
+// The agent's own destination policy uses the same NEXUSNOC_ALLOW_CIDRS,
+// NEXUSNOC_DENY_CIDRS, NEXUSNOC_ALLOW_LOOPBACK and NEXUSNOC_ALLOW_LINK_LOCAL
+// variables as the server.
+func runAgent() error {
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: cfg.AllowLoopback, AllowLinkLocal: cfg.AllowLinkLocal})
+	if err != nil {
+		return err
+	}
+	state := os.Getenv("NEXUSNOC_AGENT_STATE")
+	if state == "" {
+		state = "nexusnoc-agent"
+	}
+	a, err := agent.New(agent.Config{
+		Server: os.Getenv("NEXUSNOC_AGENT_SERVER"), StateDir: state, EnrollToken: os.Getenv("NEXUSNOC_AGENT_TOKEN"),
+		Policy: pol, Version: version.Version, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("agent starting", "version", version.Version, "server", os.Getenv("NEXUSNOC_AGENT_SERVER"))
+	return a.Run(ctx)
 }
