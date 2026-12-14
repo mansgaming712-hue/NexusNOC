@@ -47,7 +47,7 @@ export function ActiveScan(){
   catch(err){setError((err as Error).message)}
  }
  return <Card title={t("Scan an authorized range")}><form onSubmit={start} className="form two">
-  <Field label={t("Authorized CIDR")} help={t("Sends one ping and a TCP handshake per port to each address in the tenant's authorized ranges, 20 addresses a second, at most 1,024 addresses.")}><input name="cidr" required maxLength={50} placeholder={t("IPv4 or IPv6 network")}/></Field>
+  <Field label={t("Range to scan")} help={t("Sends one ping and a TCP handshake per port to each address in the tenant's authorized ranges, 20 addresses a second, at most 1,024 addresses.")}><input name="cidr" required maxLength={50} placeholder={t("IPv4 or IPv6 network")}/></Field>
   <Field label={t("TCP ports")} help={t("Up to 8, separated by commas. Default 22, 80, 443.")}><input name="ports" maxLength={60} placeholder="22, 80, 443"/></Field>
   <button className="btn" disabled={busy||running}>{t("Start scan")}</button></form>
  {error && <p role="alert">{error}</p>}

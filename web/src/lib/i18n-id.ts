@@ -207,6 +207,7 @@ export const ID: Record<string, string> = {
 
   // Discovery
   "Scan an authorized range": "Pindai rentang yang diizinkan",
+  "Range to scan": "Rentang yang dipindai",
   "Sends one ping and a TCP handshake per port to each address in the tenant's authorized ranges, 20 addresses a second, at most 1,024 addresses.": "Mengirim satu ping dan satu jabat tangan TCP per port ke tiap alamat di rentang yang diizinkan untuk tenant, 20 alamat per detik, paling banyak 1.024 alamat.",
   "TCP ports": "Port TCP",
   "Up to 8, separated by commas. Default 22, 80, 443.": "Paling banyak 8, dipisah koma. Bawaan 22, 80, 443.",
