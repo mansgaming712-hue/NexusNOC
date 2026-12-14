@@ -449,9 +449,9 @@ func (r *Receiver) prune(ctx context.Context) {
 type Filter struct {
 	Kind        string
 	Device      int64
-	MaxSeverity int // 0..7, or -1 for any
+	MaxSeverity int64 // 0..7, or -1 for any
 	Before      int64
-	Limit       int
+	Limit       int64
 }
 
 // List returns a tenant's newest events first.

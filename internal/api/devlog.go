@@ -11,9 +11,9 @@ import (
 func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 	f := devlog.Filter{
 		Device:      queryInt(r, "device_id", 0, 0, 1<<62),
-		MaxSeverity: int(queryInt(r, "max_severity", -1, -1, 7)),
+		MaxSeverity: queryInt(r, "max_severity", -1, -1, 7),
 		Before:      queryInt(r, "before_id", 0, 0, 1<<62),
-		Limit:       int(queryInt(r, "limit", 100, 1, 500)),
+		Limit:       queryInt(r, "limit", 100, 1, 500),
 	}
 	switch k := r.URL.Query().Get("kind"); k {
 	case "", devlog.KindSyslog, devlog.KindTrap:
