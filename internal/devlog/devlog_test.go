@@ -232,6 +232,17 @@ func TestHandleAttribution(t *testing.T) {
 	}
 }
 
+// A Reload before the receiver's first use (as the API does when Run has not
+// started yet) must survive the lazy initialization done by Handle and Run.
+func TestReloadBeforeFirstUse(t *testing.T) {
+	f := setup(t)
+	r := f.receiver()
+	r.Reload(context.Background())
+	if !r.Handle(KindSyslog, netip.MustParseAddr("10.0.0.2"), []byte("<13>hi")) {
+		t.Fatalf("enrolled source refused after Reload (unknown=%d)", r.M.Unknown.Load())
+	}
+}
+
 func TestRateLimit(t *testing.T) {
 	f := setup(t)
 	now := time.Unix(1000, 0)

@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Fixed
+
+- Syslog and trap intake could drop packets from an enrolled device right after startup when the device directory was loaded before the receiver's first use; the load is no longer discarded. This also removes an intermittent `TestDeviceEvents` failure.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
