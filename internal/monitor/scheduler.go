@@ -149,6 +149,14 @@ type Scheduler struct {
 	mu     sync.Mutex
 	loops  map[int64]*loop
 	wg     sync.WaitGroup
+	// closed is set once Run has stopped its loops: no sample is queued
+	// after that, so the writer's final flush sees every accepted one.
+	closeMu sync.RWMutex
+	closed  bool
+	// late holds, per monitor, the oldest sample written after the rollup
+	// window had passed it, so the next rollup run covers that bucket too.
+	lateMu sync.Mutex
+	late   map[int64]int64
 }
 
 // New creates a scheduler with at most workers concurrent probe attempts.
@@ -189,6 +197,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 			}
 			s.mu.Unlock()
 			s.wg.Wait()
+			s.closeMu.Lock()
+			s.closed = true
+			s.closeMu.Unlock()
 			stopWriter()
 			<-writerDone
 			return
@@ -197,14 +208,63 @@ func (s *Scheduler) Run(ctx context.Context) {
 		case <-s.wake:
 			s.Reconcile(ctx)
 		case <-rollup.C:
-			now := time.Now().UnixMilli()
-			if n, err := s.Store.BuildRollups(ctx, now-30*60*1000, now); err == nil {
-				s.M.RollupRows.Add(int64(n))
-			} else if s.Log != nil {
-				s.Log.Warn("rollup failed", "err", err)
-			}
+			s.rollup(ctx)
 		case <-retention.C:
 			s.retention(ctx)
+		}
+	}
+}
+
+// RollupWindow is how far back each rollup run rebuilds every monitor's
+// buckets. Samples written later than that (an agent's buffered backlog, or
+// rows held back by a database outage) are tracked in late instead.
+const RollupWindow = 30 * time.Minute
+
+func (s *Scheduler) rollup(ctx context.Context) {
+	now := time.Now().UnixMilli()
+	if n, err := s.Store.BuildRollups(ctx, now-RollupWindow.Milliseconds(), now); err == nil {
+		s.M.RollupRows.Add(int64(n))
+	} else if s.Log != nil {
+		s.Log.Warn("rollup failed", "err", err)
+	}
+	s.lateMu.Lock()
+	late := s.late
+	s.late = nil
+	s.lateMu.Unlock()
+	for id, from := range late {
+		n, err := s.Store.BuildMonitorRollups(ctx, id, from, now)
+		if err != nil {
+			s.markLate(id, from) // try again next run
+			if s.Log != nil {
+				s.Log.Warn("late rollup failed", "monitor_id", id, "err", err)
+			}
+			continue
+		}
+		s.M.RollupRows.Add(int64(n))
+	}
+}
+
+// markLate notes that monitor id has samples from ts on that the regular
+// rollup window no longer covers.
+func (s *Scheduler) markLate(id, ts int64) {
+	s.lateMu.Lock()
+	if s.late == nil {
+		s.late = map[int64]int64{}
+	}
+	if cur, ok := s.late[id]; !ok || ts < cur {
+		s.late[id] = ts
+	}
+	s.lateMu.Unlock()
+}
+
+// noteWritten marks the buckets of rows stored too late for the regular
+// rollup window. It runs after the rows are committed, so the rollup that
+// picks the mark up always sees them.
+func (s *Scheduler) noteWritten(rows []store.SampleRow) {
+	cut := time.Now().Add(-RollupWindow + 5*time.Minute).UnixMilli()
+	for _, r := range rows {
+		if r.TS < cut {
+			s.markLate(r.MonitorID, r.TS)
 		}
 	}
 }
@@ -287,6 +347,10 @@ func (s *Scheduler) remoteLoop(ctx context.Context, m store.Monitor) *loop {
 var (
 	ErrNotAssigned = errors.New("check is not assigned to this agent")
 	ErrStale       = errors.New("result is not newer than the last one stored")
+	ErrTooFrequent = errors.New("result is less than half the check's interval after the previous one")
+	// ErrBusy means the result was not stored and may be sent again later:
+	// the write queue is full or the scheduler is shutting down.
+	ErrBusy = errors.New("server busy, retry later")
 )
 
 // MaxRemoteAge bounds how old a buffered agent result may be.
@@ -295,7 +359,12 @@ const MaxRemoteAge = 7 * 24 * time.Hour
 // RecordRemote stores one result reported by a probe agent. The check must
 // be enabled, belong to the tenant and be assigned to that agent; results
 // must arrive in time order and are refused when older than the newest one
-// already stored, so a resent batch never creates duplicates.
+// already stored, so a resent batch never creates duplicates, or when they
+// follow it by less than half the check's interval, so an agent cannot store
+// more results than its schedule produces. ErrBusy means nothing was stored
+// and the result should be sent again. Results older than a few intervals
+// (a buffered backlog) update history but are not fed to alerting, so a
+// replay does not open or close incidents as if it were happening now.
 func (s *Scheduler) RecordRemote(ctx context.Context, tenantID, agentID, monitorID int64, at time.Time, res probe.Result) error {
 	s.mu.Lock()
 	l, ok := s.loops[monitorID]
@@ -311,17 +380,25 @@ func (s *Scheduler) RecordRemote(ctx context.Context, tenantID, agentID, monitor
 	l.rmu.Lock()
 	defer l.rmu.Unlock()
 	l.mu.Lock()
-	if ms <= l.lastTS {
-		l.mu.Unlock()
+	last := l.lastTS
+	l.mu.Unlock()
+	if ms <= last {
 		return ErrStale
 	}
+	if last > 0 && ms-last < l.iv.Milliseconds()/2 {
+		return ErrTooFrequent
+	}
+	if !s.enqueue(sampleRow(l.mon, at, res)) {
+		return ErrBusy
+	}
+	l.mu.Lock()
 	l.lastTS = ms
 	l.mu.Unlock()
 	s.M.Probes.Add(1)
 	if !res.OK {
 		s.M.ProbeFails.Add(1)
 	}
-	s.Record(ctx, l.mon, l, at, res)
+	s.observe(ctx, l.mon, l, at, res, now.Sub(at) <= time.Duration(StaleAfter)*l.iv+30*time.Second)
 	return nil
 }
 
@@ -436,22 +513,47 @@ func (s *Scheduler) attempt(ctx context.Context, m store.Monitor, p probe.Prober
 
 // Record stores one result and updates live state, alerts and the hub.
 func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at time.Time, res probe.Result) {
+	if !s.enqueue(sampleRow(m, at, res)) {
+		s.M.WriteDropped.Add(1)
+	}
+	s.observe(ctx, m, l, at, res, true)
+}
+
+// enqueue hands a row to the writer without blocking. It reports false when
+// the queue is full or the scheduler has stopped.
+func (s *Scheduler) enqueue(row store.SampleRow) bool {
+	s.closeMu.RLock()
+	defer s.closeMu.RUnlock()
+	if s.closed {
+		return false
+	}
+	select {
+	case s.writes <- row:
+		return true
+	default:
+		return false
+	}
+}
+
+func sampleRow(m store.Monitor, at time.Time, res probe.Result) store.SampleRow {
 	row := store.SampleRow{TenantID: m.TenantID, MonitorID: m.ID, TS: at.UnixMilli(), OK: res.OK, Error: res.Error}
-	sample := stats.Sample{At: at, Lost: !res.OK}
 	if res.OK {
 		us := res.RTT.Microseconds()
 		row.RTTus = &us
-		sample.RTT = res.RTT
 	}
 	if len(res.Detail) > 0 {
 		if b, err := json.Marshal(res.Detail); err == nil && len(b) < 4096 {
 			row.Detail = string(b)
 		}
 	}
-	select {
-	case s.writes <- row:
-	default:
-		s.M.WriteDropped.Add(1)
+	return row
+}
+
+// observe updates live state and the hub, and feeds alerting when asked.
+func (s *Scheduler) observe(ctx context.Context, m store.Monitor, l *loop, at time.Time, res probe.Result, alerting bool) {
+	sample := stats.Sample{At: at, Lost: !res.OK}
+	if res.OK {
+		sample.RTT = res.RTT
 	}
 	// The ring is read by LiveOne under l.mu, so it is written under the same lock.
 	l.mu.Lock()
@@ -467,7 +569,7 @@ func (s *Scheduler) Record(ctx context.Context, m store.Monitor, l *loop, at tim
 	l.live.Status = status(window)
 	live := l.live
 	l.mu.Unlock()
-	if s.Alerts != nil {
+	if alerting && s.Alerts != nil {
 		s.Alerts.Observe(ctx, alert.Observation{Monitor: m, Window: window, Detail: res.Detail})
 	}
 	if s.Hub != nil {
@@ -544,6 +646,7 @@ func (s *Scheduler) writer(ctx context.Context) {
 			}
 			s.M.WritesOK.Add(written)
 			s.M.WriteDropped.Add(int64(n) - written)
+			s.noteWritten(pending[:n])
 			pending = append(pending[:0], pending[n:]...)
 			if backoff > 0 && s.Log != nil {
 				s.Log.Info("sample writes recovered")

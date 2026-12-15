@@ -124,6 +124,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.streamsDone:
+			return
 		case b := <-ch:
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
 				return
