@@ -258,11 +258,15 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if err := s.Store.DeleteMonitor(r.Context(), getP(r).TenantID, id); err != nil {
+	tenantID := getP(r).TenantID
+	if err := s.Store.DeleteMonitor(r.Context(), tenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}
 	s.Sched.Wake()
+	if s.Alerts != nil {
+		s.Alerts.MonitorGone(context.WithoutCancel(r.Context()), tenantID, id)
+	}
 	s.audit(r, "monitor.delete", "monitor:"+idStr(id), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -786,6 +790,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	wasEnabled := cur.Enabled
 	if !s.ruleFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
 	}
@@ -794,6 +799,9 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Alerts.InvalidateRules(p.TenantID)
+	if wasEnabled && !cur.Enabled {
+		s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *cur, "rule disabled")
+	}
 	s.audit(r, "rule.update", "rule:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }
@@ -805,11 +813,17 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	rule, err := s.Store.GetRule(r.Context(), p.TenantID, id)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	if err := s.Store.DeleteRule(r.Context(), p.TenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}
 	s.Alerts.InvalidateRules(p.TenantID)
+	s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *rule, "rule deleted")
 	s.audit(r, "rule.delete", "rule:"+idStr(id), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

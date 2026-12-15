@@ -232,3 +232,74 @@ func TestQueueUsesTenantNotificationPolicy(t *testing.T) {
 		t.Fatal("the shared sender must not be changed")
 	}
 }
+
+func TestIncidentsOfGoneMonitorRuleAndWatchResolve(t *testing.T) {
+	ctx := context.Background()
+	st, e, c, m := setup(t)
+	r := store.Rule{TenantID: m.TenantID, Name: "down", Metric: MetricDown, Op: ">=", Threshold: 1, Window: 1, ForCount: 1, Severity: "critical", ChannelIDs: []int64{1}, Enabled: true}
+	_ = st.CreateRule(ctx, &r)
+	other := store.Monitor{TenantID: m.TenantID, Name: "db", Kind: "tcp", Target: "192.0.2.3", Port: 5432, IntervalS: 1, TimeoutMS: 1000, Enabled: true, Options: map[string]string{}}
+	_ = st.CreateMonitor(ctx, &other)
+	e.Observe(ctx, Observation{Monitor: m, Window: win(true)})
+	e.Observe(ctx, Observation{Monitor: other, Window: win(true)})
+	if inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10); len(inc) != 2 || len(c.msgs) != 2 {
+		t.Fatalf("incidents=%d msgs=%d", len(inc), len(c.msgs))
+	}
+	resolvedWith := func(fp, reason string) {
+		t.Helper()
+		var id int64
+		var status string
+		if err := st.DB.QueryRow(`SELECT id, status FROM incidents WHERE fingerprint = ? ORDER BY id DESC LIMIT 1`, fp).Scan(&id, &status); err != nil || status != store.IncidentResolved {
+			t.Fatalf("%s: status %q err %v", fp, status, err)
+		}
+		ev, _ := st.IncidentEvents(ctx, m.TenantID, id)
+		if last := ev[len(ev)-1]; last.Kind != "resolved" || last.Message != "Resolved: "+reason {
+			t.Fatalf("%s: last event %+v", fp, last)
+		}
+	}
+
+	// Deleting a monitor nulls the incident's monitor_id; it must still resolve.
+	if err := st.DeleteMonitor(ctx, m.TenantID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.MonitorGone(ctx, m.TenantID, m.ID)
+	resolvedWith(Fingerprint(r.ID, m.ID), "monitor deleted")
+	if inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10); len(inc) != 1 || *inc[0].MonitorID != other.ID {
+		t.Fatalf("another monitor's incident was touched: %+v", inc)
+	}
+	if len(c.msgs) != 3 || c.msgs[2].Event != "incident.resolved" {
+		t.Fatal("no resolution notification")
+	}
+
+	// Disabling the rule resolves its remaining incidents.
+	r.Enabled = false
+	_ = st.UpdateRule(ctx, &r)
+	e.InvalidateRules(m.TenantID)
+	e.RuleGone(ctx, m.TenantID, r, "rule disabled")
+	resolvedWith(Fingerprint(r.ID, other.ID), "rule disabled")
+	if inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10); len(inc) != 0 || len(c.msgs) != 4 {
+		t.Fatalf("incidents=%d msgs=%d", len(inc), len(c.msgs))
+	}
+
+	// Routing incidents carry no watch id: removing the watch resolves them, and only them.
+	r.Metric, r.Enabled = "bgp_rpki_invalid", true
+	_ = st.UpdateRule(ctx, &r)
+	rid := r.ID
+	for _, w := range []int64{7, 77} {
+		if _, _, err := st.OpenIncident(ctx, &store.Incident{TenantID: m.TenantID, RuleID: &rid, Fingerprint: watchPrefix(m.TenantID, w) + itoa(r.ID), Title: "bgp", Severity: "warning"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.ForgetWatch(m.TenantID, 7)
+	resolvedWith(watchPrefix(m.TenantID, 7)+itoa(r.ID), "routing watch removed")
+	if inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10); len(inc) != 1 || inc[0].Fingerprint != watchPrefix(m.TenantID, 77)+itoa(r.ID) {
+		t.Fatalf("wrong watch resolved: %+v", inc)
+	}
+
+	// Deleting the rule resolves the rest even though rule_id is now NULL.
+	if err := st.DeleteRule(ctx, m.TenantID, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.RuleGone(ctx, m.TenantID, r, "rule deleted")
+	resolvedWith(watchPrefix(m.TenantID, 77)+itoa(r.ID), "rule deleted")
+}
