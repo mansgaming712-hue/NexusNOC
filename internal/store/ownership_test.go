@@ -153,11 +153,18 @@ func TestSessionRequiresCurrentCredentials(t *testing.T) {
 	if err := issue("other"); err != nil {
 		t.Fatal(err)
 	}
+	tok := &APIToken{TenantID: org.ID, UserID: u.ID, Name: "ci", Prefix: "abcd1234", TokenHash: "token-hash", Scopes: []string{"read"}}
+	if err := st.CreateToken(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetPassword(ctx, &u, "rotated", "first"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.GetSession(ctx, "other"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("old session retained", err)
+	}
+	if got, err := st.TokenByHash(ctx, "token-hash"); err != nil || !got.Revoked {
+		t.Fatal("API token survived a password change", err)
 	}
 	if err := issue("stale"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("previous password state admitted", err)

@@ -466,8 +466,38 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 		if pu != nil && strings.EqualFold(pu.Host, u.Host) && pu.Scheme == u.Scheme {
 			return true
 		}
+		// With a public URL configured, a page served under any other DNS name (a rebinding attack's own name) is
+		// not this server, even when its Origin matches the Host it sent.
+		if !s.hostAllowed(r) {
+			return false
+		}
 	}
 	return strings.EqualFold(u.Host, r.Host)
+}
+
+// hostAllowed reports whether the request's Host is the configured public host, localhost or an IP literal. DNS
+// rebinding needs a name the attacker controls, so these cannot be rebound to this server.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	if s.Cfg.PublicURL != "" {
+		if pu, err := url.Parse(s.Cfg.PublicURL); err == nil && pu.Hostname() != "" && strings.EqualFold(pu.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }
 
 func unsafeMethod(m string) bool {
@@ -522,11 +552,7 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 	return &principal{User: u, TenantID: tenant, Session: sess}, ""
 }
 
-// guard wraps a handler with authentication, MFA, CSRF and permission checks.
-func (s *Server) guard(perm auth.Permission, h http.HandlerFunc) http.HandlerFunc {
-	return s.guardOpt(perm, false, h)
-}
-
+// guardOpt wraps a handler with authentication, MFA, CSRF and permission checks.
 func (s *Server) guardOpt(perm auth.Permission, allowPendingMFA bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, why := s.authenticate(r)

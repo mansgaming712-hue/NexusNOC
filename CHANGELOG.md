@@ -4,6 +4,17 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Security
+
+- First-run setup is refused unless it is opened through the `NEXUSNOC_PUBLIC_URL` host, localhost or an IP address, so a DNS rebinding page can't create the first super admin. With `NEXUSNOC_PUBLIC_URL` set, cookie-authenticated writes from any other DNS name are refused as cross-origin too.
+- A tenant admin can no longer list or revoke API tokens owned by a higher role, such as a super admin's in the same tenant.
+- Below super admin, an admin can no longer disable or change the role of a user with the same role, so one tenant admin can't lock out another.
+- Creating a user with an email that already has an account (in any tenant) now returns the same validation error as other invalid input, instead of "already exists", so other tenants' addresses can't be enumerated.
+- `/api/v1/system` shows the instance-wide scheduler, notification and live-stream counters only to users with `settings:manage`.
+- Changing a password now also revokes all of the user's API tokens, not just their other sessions.
+- Password re-checks while signed in (changing the password, turning MFA off) are rate limited per user and wrong ones count toward the account lockout. At most four Argon2id hashes run at once, which bounds memory under a burst of sign-ins.
+- An unused internal handler wrapper was removed.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

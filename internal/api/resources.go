@@ -1117,6 +1117,12 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u := &store.User{TenantID: p.TenantID, Email: req.Email, Name: name, Role: req.Role, PasswordHash: hash}
 	if err := s.Store.CreateUser(r.Context(), u); err != nil {
+		// Emails are unique across all tenants; saying "already exists" would tell a tenant admin which addresses
+		// have accounts in other tenants.
+		if strings.Contains(err.Error(), "UNIQUE constraint") {
+			bad(w, "this email cannot be used")
+			return
+		}
 		storeErr(w, s, err)
 		return
 	}
@@ -1147,8 +1153,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "forbidden", "you cannot change your own role or disable yourself")
 		return
 	}
-	if auth.RoleRank(u.Role) > auth.RoleRank(p.User.Role) {
-		fail(w, http.StatusForbidden, "forbidden", "you cannot change a user above your own role")
+	// Below super admin, peers are off limits too: one tenant admin must not disable or demote another.
+	if rank, own := auth.RoleRank(u.Role), auth.RoleRank(p.User.Role); rank > own || (rank == own && p.User.Role != store.RoleSuperAdmin) {
+		fail(w, http.StatusForbidden, "forbidden", "you cannot change a user at or above your own role")
 		return
 	}
 	role := u.Role
@@ -1183,13 +1190,31 @@ func (s *Server) roles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"roles": out, "token_scopes": auth.TokenScopes})
 }
 
+// listTokens hides tokens whose owner ranks above the caller, such as a super admin's in their home tenant.
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListTokens(r.Context(), getP(r).TenantID)
+	p := getP(r)
+	list, err := s.Store.ListTokens(r.Context(), p.TenantID)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, emptyIfNil(list))
+	users, err := s.Store.ListUsers(r.Context(), p.TenantID)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	rank := map[int64]int{}
+	for _, u := range users {
+		rank[u.ID] = auth.RoleRank(u.Role)
+	}
+	own := auth.RoleRank(p.User.Role)
+	out := []store.APIToken{}
+	for _, t := range list {
+		if rank[t.UserID] <= own {
+			out = append(out, t)
+		}
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
@@ -1243,7 +1268,17 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if err := s.Store.RevokeToken(r.Context(), getP(r).TenantID, id); err != nil {
+	p := getP(r)
+	t, err := s.Store.TenantToken(r.Context(), p.TenantID, id)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	if owner, err := s.Store.TenantUser(r.Context(), t.TenantID, t.UserID); err == nil && auth.RoleRank(owner.Role) > auth.RoleRank(p.User.Role) {
+		fail(w, http.StatusForbidden, "forbidden", "you cannot revoke a token of a user above your own role")
+		return
+	}
+	if err := s.Store.RevokeToken(r.Context(), p.TenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}

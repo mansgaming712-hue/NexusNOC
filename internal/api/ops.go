@@ -154,16 +154,17 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"demo":         s.Cfg.Demo,
 		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
 		"crypto":       cryptoSummary(s.Cfg.Transport.Mode, s.Cfg.PublicURL),
-		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
+		"retention":    map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
+	}
+	// Scheduler, notification, live-stream and storage counters cover every tenant, so only platform admins see them.
+	if getP(r).can(auth.PermSettingsManage) {
+		out["scheduler"] = map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
 			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load(),
-			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())},
-		"notifications": map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()},
-		"live":          map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()},
-		"retention":     map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
-	}
-	if getP(r).can(auth.PermSettingsManage) {
+			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())}
+		out["notifications"] = map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()}
+		out["live"] = map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()}
 		if st, err := s.Store.StorageStats(r.Context()); err == nil {
 			out["storage"] = st
 		}

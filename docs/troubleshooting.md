@@ -29,6 +29,8 @@ The target resolves to an address the destination policy refuses: loopback or li
 
 - **"cross-origin request refused":** the browser's address doesn't match `NEXUSNOC_PUBLIC_URL`. Set it to exactly the
   URL users open, scheme and port included.
+- **"open setup through the NEXUSNOC_PUBLIC_URL host, localhost or the server's IP address":** first-run setup was
+  opened through another DNS name. Set `NEXUSNOC_PUBLIC_URL` to that URL, or open setup by localhost or IP address.
 - **Signed out right after signing in over plain http:** `NEXUSNOC_PUBLIC_URL` starts with `https`, so cookies are
   `Secure` and the browser won't send them over http. Use https, or set `NEXUSNOC_COOKIE_SECURE=false` for a local test.
 - **Account locked:** wait 15 minutes, or reset the password with `nexusnoc reset-password` (see
