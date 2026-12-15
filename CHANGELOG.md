@@ -14,6 +14,25 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Changing a password now also revokes all of the user's API tokens, not just their other sessions.
 - Password re-checks while signed in (changing the password, turning MFA off) are rate limited per user and wrong ones count toward the account lockout. At most four Argon2id hashes run at once, which bounds memory under a burst of sign-ins.
 - An unused internal handler wrapper was removed.
+- IPv6 addresses in the NAT64 local-use prefix `64:ff9b:1::/48` are now checked against their embedded IPv4 address, so cloud metadata can't be reached through them.
+- Notification delivery errors no longer echo service banners or raw server replies; tenants see only the HTTP status, SMTP reply code, TLS failure or a generic message.
+- Traps with a wrong community, junk packets or a syslog flood from a device's address no longer use up that device's trap rate limit.
+- Enrolling an address that already belongs to another tenant no longer silences that tenant's syslog and traps. Traps go by community, syslog goes to the oldest enrolment, and the overlap is counted in `nexusnoc_device_events_tenant_conflicts_total`.
+- A probe agent can no longer upload results far faster than its check's interval. Results less than half an interval apart are rejected, and each tenant's agents may upload at most 60,000 results a minute (HTTP 429 with Retry-After).
+
+### Fixed
+
+- `NEXUSNOC_ALLOW_CIDRS` no longer blocks Slack, Discord, Teams, Telegram and public webhook or email notifications; private targets are still bounded by the allow list and tenant scope.
+- Notifications still queued at shutdown are delivered for up to 5 seconds; any left are recorded as dropped ("shutdown") instead of disappearing.
+- Syslog and traps could be refused right after startup when the device list loaded before the receiver started.
+- When a tenant is over the 100,000-event cap, the oldest events are removed from the noisiest devices first, so one flooding device no longer wipes the others' history.
+- Agent results dropped because the server's write queue was full were reported as accepted, so the agent deleted them. The server now answers 503 with Retry-After and the agent keeps and resends them.
+- Agent results uploaded more than 30 minutes late are now rolled up into the 5-minute aggregates, and replayed backlogs no longer open or close incidents or send notifications as if they were happening now.
+- Shutting down no longer waits the full 15-second timeout when a dashboard is open, and agent results accepted during shutdown are no longer lost.
+- Incidents are now resolved, with a timeline event and a resolution notification, when their monitor, rule, SNMP device or routing watch is deleted, when the rule is disabled, or when an SNMP metric stops being reported. Before, they stayed active forever.
+- A standby no longer waits up to 30 minutes on a hung snapshot download before taking over from a failed primary.
+- Probe agents append an acknowledgement to their buffer file instead of rewriting the whole file after every send.
+- When the discovery scan slots are full, a tenant that was refused gets the next free slot ahead of a tenant that just finished a scan.
 
 ## [0.3.0] - 2026-12-14
 
