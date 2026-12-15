@@ -198,3 +198,48 @@ func TestForNotifyKeepsScopeOnPrivateRanges(t *testing.T) {
 		t.Error("ForNotify must not loosen the probe policy")
 	}
 }
+
+func TestForNotifyLetsPublicPastAllowList(t *testing.T) {
+	p, err := New(Config{Allow: []string{"10.0.0.0/8"}, Deny: []string{"203.0.113.0/24"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := p.ForNotify()
+	for _, s := range []string{"52.1.2.3", "2606:4700::1111", "10.1.2.3"} {
+		if err := n.Check(net.ParseIP(s)); err != nil {
+			t.Errorf("%s should be allowed for notifications: %v", s, err)
+		}
+	}
+	for _, s := range []string{"192.168.1.1", "172.16.0.1", "100.64.0.1", "127.0.0.1", "fd12::1", "169.254.169.254", "64:ff9b::a9fe:a9fe", "203.0.113.9"} {
+		if err := n.Check(net.ParseIP(s)); !errors.Is(err, ErrDenied) {
+			t.Errorf("%s must stay refused for notifications, got %v", s, err)
+		}
+	}
+	if err := p.Check(net.ParseIP("52.1.2.3")); !errors.Is(err, ErrDenied) {
+		t.Error("ForNotify must not loosen the probe policy")
+	}
+	scoped, _ := p.Restrict([]string{"10.1.0.0/16"})
+	sn := scoped.ForNotify()
+	if err := sn.Check(net.ParseIP("52.1.2.3")); err != nil {
+		t.Errorf("scoped tenant behind an allow list should reach public chat services: %v", err)
+	}
+	if err := sn.Check(net.ParseIP("10.2.0.1")); !errors.Is(err, ErrDenied) {
+		t.Error("tenant scope must still bound private addresses")
+	}
+}
+
+func TestNAT64LocalUsePrefix(t *testing.T) {
+	p, _ := New(Config{AllowLoopback: true, AllowLinkLocal: true})
+	for _, s := range []string{"64:ff9b:1::a9fe:a9fe", "64:ff9b:1:ffff::a9fe:a9fe", "64:ff9b:1::e000:1"} {
+		if err := p.Check(net.ParseIP(s)); !errors.Is(err, ErrDenied) {
+			t.Errorf("%s: want denied, got %v", s, err)
+		}
+	}
+	dp, _ := New(Config{Deny: []string{"10.0.0.0/8"}})
+	if err := dp.Check(net.ParseIP("64:ff9b:1::a00:1")); !errors.Is(err, ErrDenied) {
+		t.Error("deny list must apply to the NAT64 local-use form")
+	}
+	if err := dp.Check(net.ParseIP("64:ff9b:1::808:808")); err != nil {
+		t.Errorf("public NAT64 local-use address refused: %v", err)
+	}
+}
