@@ -39,8 +39,11 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 		s.scanRate.refund(idStr(p.TenantID))
 		bad(w, err.Error())
 		return
-	case errors.Is(err, discovery.ErrBusy), errors.Is(err, discovery.ErrServerBusy), errors.Is(err, discovery.ErrShuttingDown):
+	case errors.Is(err, discovery.ErrBusy), errors.Is(err, discovery.ErrServerBusy), errors.Is(err, discovery.ErrWaitTurn), errors.Is(err, discovery.ErrShuttingDown):
 		s.scanRate.refund(idStr(p.TenantID))
+		if errors.Is(err, discovery.ErrServerBusy) || errors.Is(err, discovery.ErrWaitTurn) {
+			w.Header().Set("Retry-After", "60")
+		}
 		fail(w, http.StatusConflict, "busy", err.Error())
 		return
 	case err != nil:

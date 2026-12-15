@@ -25,6 +25,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // snapshot verification
@@ -134,14 +136,19 @@ type Standby struct {
 	Sync      time.Duration // snapshot interval
 	Check     time.Duration // readiness check interval
 	FailAfter int           // failed checks in a row before taking over
-	Client    *http.Client
-	Log       *slog.Logger
+	// PullIdle aborts a snapshot pull that receives nothing for this long;
+	// 0 means Sync, but at least 2 minutes (the primary writes the snapshot
+	// before it answers). Large snapshots still arrive as long as they keep
+	// moving.
+	PullIdle time.Duration
+	Client   *http.Client
+	Log      *slog.Logger
 
-	synced bool
+	synced atomic.Bool
 }
 
 // Synced reports whether a snapshot has been received in this run.
-func (s *Standby) Synced() bool { return s.synced }
+func (s *Standby) Synced() bool { return s.synced.Load() }
 
 // Run returns nil when the standby should take over, or ctx's error.
 func (s *Standby) Run(ctx context.Context) error {
@@ -151,16 +158,32 @@ func (s *Standby) Run(ctx context.Context) error {
 	if s.FailAfter < 2 {
 		s.FailAfter = 2
 	}
+	// Pulls run beside the readiness checks, at most one at a time, so a
+	// primary that hangs while serving a snapshot can't delay a takeover.
+	pctx, cancelPulls := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() { cancelPulls(); wg.Wait() }()
+	pulled := make(chan struct{}, 1)
+	pulling := false
 	pull := func() {
-		if err := s.Pull(ctx); err != nil {
-			s.log("ha: snapshot pull failed", "error", err)
-		} else {
-			s.log("ha: snapshot received")
+		if pulling {
+			return
 		}
+		pulling = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := s.Pull(pctx); err != nil {
+				s.log("ha: snapshot pull failed", "error", err)
+			} else {
+				s.log("ha: snapshot received")
+			}
+			pulled <- struct{}{}
+		}()
 	}
 	pull()
-	sync := time.NewTicker(s.Sync)
-	defer sync.Stop()
+	syncTick := time.NewTicker(s.Sync)
+	defer syncTick.Stop()
 	check := time.NewTicker(s.Check)
 	defer check.Stop()
 	fails := 0
@@ -168,7 +191,9 @@ func (s *Standby) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-sync.C:
+		case <-pulled:
+			pulling = false
+		case <-syncTick.C:
 			if fails == 0 {
 				pull()
 			}
@@ -180,7 +205,7 @@ func (s *Standby) Run(ctx context.Context) error {
 			fails++
 			s.log("ha: primary not ready", "failed_checks", fails)
 			if fails >= s.FailAfter {
-				if !s.synced {
+				if !s.Synced() {
 					s.log("ha: not taking over: no snapshot received from the primary yet")
 					continue
 				}
@@ -212,8 +237,41 @@ func (s *Standby) ready(ctx context.Context) bool {
 	return resp.StatusCode == 200
 }
 
-// Pull fetches one snapshot, verifies it and replaces DBPath with it.
+// Pull fetches one snapshot, verifies it and replaces DBPath with it. It gives
+// up when the primary sends nothing for PullIdle.
 func (s *Standby) Pull(ctx context.Context) error {
+	idle := s.PullIdle
+	if idle <= 0 {
+		idle = max(s.Sync, 2*time.Minute)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stalled atomic.Bool
+	timer := time.AfterFunc(idle, func() { stalled.Store(true); cancel() })
+	defer timer.Stop()
+	err := s.pull(ctx, &progress{t: timer, idle: idle})
+	if err != nil && stalled.Load() {
+		return fmt.Errorf("snapshot transfer stalled for %v: %w", idle, err)
+	}
+	return err
+}
+
+// progress pushes back the idle timer whenever snapshot bytes arrive.
+type progress struct {
+	r    io.Reader
+	t    *time.Timer
+	idle time.Duration
+}
+
+func (p *progress) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.t.Reset(p.idle)
+	}
+	return n, err
+}
+
+func (s *Standby) pull(ctx context.Context, prog *progress) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(s.Peer, "/")+"/api/v1/ha/snapshot", nil)
 	if err != nil {
 		return err
@@ -223,6 +281,7 @@ func (s *Standby) Pull(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	prog.r = resp.Body
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -241,10 +300,11 @@ func (s *Standby) Pull(ctx context.Context) error {
 		f.Close()
 		return err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if _, err := io.Copy(f, prog); err != nil {
 		f.Close()
 		return err
 	}
+	prog.t.Stop() // the transfer is done; verifying may take a while
 	if err := f.Sync(); err != nil {
 		f.Close()
 		return err
@@ -261,7 +321,7 @@ func (s *Standby) Pull(ctx context.Context) error {
 	if err := os.Rename(tmp, s.DBPath); err != nil {
 		return err
 	}
-	s.synced = true
+	s.synced.Store(true)
 	return nil
 }
 
