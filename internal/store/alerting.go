@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 type Channel struct {
@@ -234,6 +235,34 @@ func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool,
 // OpenIncidentByFingerprint returns the unresolved incident for fp, if any.
 func (s *Store) OpenIncidentByFingerprint(ctx context.Context, tenantID int64, fp string) (*Incident, error) {
 	return scanIncident(s.DB.QueryRowContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id=? AND fingerprint = ? AND status != 'resolved'`, tenantID, fp))
+}
+
+// ActiveIncidentsLike returns the tenant's unresolved incidents whose
+// fingerprint matches any of the LIKE patterns. It finds the incidents of a
+// deleted monitor, rule or device, whose id columns the delete set to NULL.
+func (s *Store) ActiveIncidentsLike(ctx context.Context, tenantID int64, patterns ...string) ([]Incident, error) {
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	q := `SELECT ` + incidentCols + ` FROM incidents WHERE tenant_id = ? AND status != 'resolved' AND (` + strings.TrimSuffix(strings.Repeat(`fingerprint LIKE ? OR `, len(patterns)), ` OR `) + `) ORDER BY id`
+	args := []any{tenantID}
+	for _, p := range patterns {
+		args = append(args, p)
+	}
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		x, err := scanIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *x)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) GetIncident(ctx context.Context, tenantID, id int64) (*Incident, error) {
