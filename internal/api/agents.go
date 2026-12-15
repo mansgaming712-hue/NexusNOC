@@ -22,6 +22,9 @@ const (
 	MaxAgentsPerTenant = 200
 	EnrollTTL          = 24 * time.Hour
 	agentPollS         = 30
+	// MaxAgentRowsPerTenant caps the results all of a tenant's agents may
+	// upload per minute (1000 one-second checks, or a backlog replay).
+	MaxAgentRowsPerTenant = 60000
 )
 
 const agentKey ctxKey = 2
@@ -276,6 +279,11 @@ func (s *Server) agentResults(w http.ResponseWriter, r *http.Request) {
 		bad(w, fmt.Sprintf("at most %d results per request", agent.MaxBatch))
 		return
 	}
+	if !s.agentRows.take("tenant:"+idStr(a.TenantID), len(req.Results)) {
+		w.Header().Set("Retry-After", "60")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "too many results for this tenant; send them again later")
+		return
+	}
 	s.touchAgent(r.Context(), a, req.Version)
 	out := agent.ResultsResponse{Rejected: []agent.Rejected{}}
 	for i := range req.Results {
@@ -294,6 +302,12 @@ func (s *Server) agentResults(w http.ResponseWriter, r *http.Request) {
 			out.Accepted++
 		case errors.Is(err, monitor.ErrStale):
 			out.Duplicate++
+		case errors.Is(err, monitor.ErrBusy):
+			// Nothing from here on was stored. The agent keeps the whole
+			// batch and resends it; what was stored comes back as duplicates.
+			w.Header().Set("Retry-After", "5")
+			fail(w, http.StatusServiceUnavailable, "busy", "server busy; send the results again later")
+			return
 		default:
 			out.Rejected = append(out.Rejected, agent.Rejected{Index: i, Error: err.Error()})
 		}

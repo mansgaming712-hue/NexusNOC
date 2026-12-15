@@ -78,8 +78,13 @@ type Server struct {
 	apiRate   *limiter
 	snmpRate  *limiter
 	agentRate *limiter
+	agentRows *quota // agent result rows per tenant
 	scanRate  *limiter
 	haRate    *limiter
+	// streamsDone is closed when the HTTP server starts shutting down, so
+	// live streams end instead of holding the shutdown open.
+	streamsDone chan struct{}
+	streamsOnce sync.Once
 }
 
 // Session lifetimes.
@@ -121,6 +126,8 @@ func New(s *Server) *Server {
 	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
 	s.agentRate = newLimiter(120, time.Minute)
+	s.agentRows = newQuota(MaxAgentRowsPerTenant, time.Minute)
+	s.streamsDone = make(chan struct{})
 	s.scanRate = newLimiter(6, time.Hour)
 	s.haRate = newLimiter(12, time.Minute)
 	if s.Scans == nil && s.Store != nil {
@@ -357,6 +364,57 @@ func (l *limiter) allow(key string) bool {
 	}
 	l.hits[key] = append(h, now)
 	return true
+}
+
+// quota counts units (not requests) per key in fixed windows.
+type quota struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	used   map[string]*quotaWindow
+}
+
+type quotaWindow struct {
+	start time.Time
+	n     int
+}
+
+func newQuota(max int, window time.Duration) *quota {
+	return &quota{max: max, window: window, used: map[string]*quotaWindow{}}
+}
+
+// take uses n units of key's budget and reports whether they fitted; nothing
+// is used when they don't.
+func (q *quota) take(key string, n int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := time.Now()
+	w := q.used[key]
+	if w == nil || now.Sub(w.start) >= q.window {
+		for k, v := range q.used { // bounds memory
+			if now.Sub(v.start) >= q.window {
+				delete(q.used, k)
+			}
+		}
+		w = &quotaWindow{start: now}
+		q.used[key] = w
+	}
+	if w.n+n > q.max {
+		return false
+	}
+	w.n += n
+	return true
+}
+
+// CloseStreams ends every live event stream. Register it with
+// http.Server.RegisterOnShutdown: Shutdown does not cancel request contexts,
+// so without it an open dashboard holds the shutdown until its timeout.
+func (s *Server) CloseStreams() {
+	s.streamsOnce.Do(func() {
+		if s.streamsDone != nil {
+			close(s.streamsDone)
+		}
+	})
 }
 
 // refund removes the most recent hit for key, so an attempt that turned out legitimate doesn't use up the budget.

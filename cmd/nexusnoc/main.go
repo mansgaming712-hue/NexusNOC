@@ -287,9 +287,14 @@ func serve() error {
 	}
 	policyFor = scopes.For
 
+	// Background workers run on their own context, cancelled only after the
+	// HTTP server has stopped, so what it accepts while draining (agent
+	// results, alerts) is still written and delivered.
+	wctx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
 	h := hub.New()
 	sender := &notify.Sender{Policy: pol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
-	queue := alert.NewQueue(ctx, st, box, sender, 4)
+	queue := alert.NewQueue(wctx, st, box, sender, 4)
 	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
@@ -317,6 +322,7 @@ func serve() error {
 	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	httpSrv.RegisterOnShutdown(srv.CloseStreams)
 
 	syslogConn, trapConn, err := listenDeviceEvents(cfg, log)
 	if err != nil {
@@ -324,14 +330,14 @@ func serve() error {
 	}
 	done := make(chan struct{}, 6)
 	go func() {
-		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
+		srv.Watches.Run(wctx, func(err error) { log.Error("routing watch worker", "error", err) })
 		done <- struct{}{}
 	}()
-	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
-	go func() { sched.Run(ctx); done <- struct{}{} }()
-	go func() { runner.Run(ctx); done <- struct{}{} }()
-	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
-	go func() { srv.DevLog.Run(ctx, syslogConn, trapConn); done <- struct{}{} }()
+	go func() { srv.SNMP.Run(wctx); done <- struct{}{} }()
+	go func() { sched.Run(wctx); done <- struct{}{} }()
+	go func() { runner.Run(wctx); done <- struct{}{} }()
+	go func() { srv.Scans.Run(wctx); done <- struct{}{} }()
+	go func() { srv.DevLog.Run(wctx, syslogConn, trapConn); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -345,20 +351,26 @@ func serve() error {
 			errc <- err
 		}
 	}()
+	var serveErr error
 	select {
-	case err := <-errc:
+	case serveErr = <-errc:
 		stop()
-		return err
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
+	// Only now stop the workers: the scheduler flushes every sample it
+	// accepted, including results agents sent while the server drained.
+	stopWorkers()
 	for range 6 {
 		<-done
 	}
 	queue.Wait()
+	if serveErr != nil {
+		return serveErr
+	}
 	if fenced != nil {
 		return fenced
 	}

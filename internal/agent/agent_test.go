@@ -1,6 +1,9 @@
 package agent
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,5 +80,28 @@ func TestFlatDetail(t *testing.T) {
 	d := flatDetail(map[string]any{"days_left": 12, "ok": true, "nested": map[string]any{"a": 1}, "s": "v"})
 	if d["days_left"] != float64(12) || d["ok"] != true || d["s"] != "v" || d["nested"] != nil {
 		t.Fatalf("flat detail %v", d)
+	}
+}
+
+// A busy or rate-limited server keeps results in the buffer for the next try.
+func TestSendKeepsResultsWhenServerBusy(t *testing.T) {
+	status := http.StatusServiceUnavailable
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":"busy"}`))
+	}))
+	defer srv.Close()
+	a, err := New(Config{Server: srv.URL, StateDir: t.TempDir(), Policy: policy.AllowAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cred = CredentialPrefix + "x"
+	a.add(Result{MonitorID: 7, TS: 1})
+	a.add(Result{MonitorID: 7, TS: 2})
+	for _, status = range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		if n, err := a.Send(context.Background()); err == nil || n != 0 || a.Pending() != 2 {
+			t.Fatalf("status %d: sent %d, err %v, %d still buffered", status, n, err, a.Pending())
+		}
 	}
 }
