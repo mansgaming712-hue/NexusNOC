@@ -1,11 +1,18 @@
 package alert
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +20,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
@@ -197,11 +205,19 @@ func TestNotificationTestRespectsQueueCapacity(t *testing.T) {
 func TestDeliveryErrorsHideDialDetail(t *testing.T) {
 	refused := &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 8080}, Err: errors.New("connect: connection refused")}
 	cases := map[string]error{
-		"could not connect":                 fmt.Errorf("post: %w", refused),
-		"could not resolve host":            &net.DNSError{Err: "no such host", Name: "intranet.local"},
-		"timed out":                         context.DeadlineExceeded,
-		"destination not allowed by policy": fmt.Errorf("x: %w", policy.ErrDenied),
-		"http 404":                          errors.New("http 404"),
+		"could not connect":                   fmt.Errorf("post: %w", refused),
+		"could not resolve host":              &net.DNSError{Err: "no such host", Name: "intranet.local"},
+		"timed out":                           context.DeadlineExceeded,
+		"destination not allowed by policy":   fmt.Errorf("x: %w", policy.ErrDenied),
+		"http 404":                            &notify.StatusError{Code: 404},
+		"smtp 550":                            &textproto.Error{Code: 550, Msg: "5.1.1 mx.internal Postfix 3.4 rejected"},
+		"smtp server does not offer STARTTLS": fmt.Errorf("x: %w", notify.ErrNoSTARTTLS),
+		"tls: handshake failure":              &net.OpError{Op: "remote error", Err: errors.New("tls: handshake failure")},
+	}
+	for _, err := range []error{io.EOF, io.ErrUnexpectedEOF, errors.New(`malformed HTTP response "SSH-2.0-OpenSSH_9.6"`), textproto.ProtocolError("short response: 220 ProFTPD")} {
+		if got := describe(err); got != "unexpected response from server" {
+			t.Errorf("describe(%v) = %q, want the generic text", err, got)
+		}
 	}
 	for want, err := range cases {
 		if got := describe(err); got != want {
@@ -230,5 +246,166 @@ func TestQueueUsesTenantNotificationPolicy(t *testing.T) {
 	}
 	if q.Sender.Policy != base {
 		t.Fatal("the shared sender must not be changed")
+	}
+	// NEXUSNOC_ALLOW_CIDRS bounds probes, not posts to public chat services.
+	allowed, _ := policy.New(policy.Config{Allow: []string{"10.0.0.0/8"}})
+	for _, aq := range []*Queue{{Sender: &notify.Sender{Policy: allowed}}, {Sender: &notify.Sender{Policy: base}, PolicyFor: func(int64) *policy.Policy { return allowed }}} {
+		if err := aq.sender(1).Policy.Check(net.ParseIP("52.1.2.3")); err != nil {
+			t.Fatalf("allow list blocked a public notification: %v", err)
+		}
+		if err := aq.sender(1).Policy.Check(net.ParseIP("192.168.1.10")); !errors.Is(err, policy.ErrDenied) {
+			t.Fatalf("allow list must still bound private notification targets: %v", err)
+		}
+	}
+}
+
+// banner listens on loopback and answers every connection with greeting and
+// then reply for each line the client sends. With lazy the greeting waits for
+// the client's first line, so an HTTP client has sent its request by then.
+func banner(t *testing.T, greeting, reply string, lazy bool) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				sc := bufio.NewScanner(c)
+				if lazy && !sc.Scan() {
+					return
+				}
+				_, _ = io.WriteString(c, greeting)
+				for sc.Scan() && reply != "" {
+					_, _ = io.WriteString(c, reply)
+				}
+			}()
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestDeliveryErrorsHideServiceBanners(t *testing.T) {
+	s := &notify.Sender{Policy: policy.AllowAll(), Timeout: 2 * time.Second, SMTPInsecure: true}
+	ctx := context.Background()
+	ftp := banner(t, "220 ProFTPD 1.3.5a Server (Debian) [10.0.0.5]\r\n", "500 ProFTPD 1.3.5a: command not understood\r\n", false)
+	err := s.Send(ctx, notify.KindEmail, notify.Config{SMTPHost: "127.0.0.1", SMTPPort: ftp, From: "a@example.com", To: "b@example.com"}, notify.Message{})
+	if err == nil || !strings.Contains(err.Error(), "ProFTPD") {
+		t.Fatalf("expected the raw error to carry the banner, got %v", err)
+	}
+	if got := describe(err); strings.Contains(got, "ProFTPD") || got != "smtp 500" {
+		t.Errorf("email to an FTP server: %q", got)
+	}
+	ssh := banner(t, "SSH-2.0-OpenSSH_9.6p1\r\n", "", true)
+	err = s.Send(ctx, notify.KindWebhook, notify.Config{URL: fmt.Sprintf("http://127.0.0.1:%d/hook", ssh)}, notify.Message{})
+	if err == nil || !strings.Contains(err.Error(), "OpenSSH") {
+		t.Fatalf("expected the raw error to carry the banner, got %v", err)
+	}
+	if got := describe(err); got != "unexpected response from server" {
+		t.Errorf("webhook to an SSH server: %q", got)
+	}
+	imap := banner(t, "* OK [CAPABILITY IMAP4rev1] Dovecot (Ubuntu) ready.\r\n", "", false)
+	err = s.Send(ctx, notify.KindEmail, notify.Config{SMTPHost: "127.0.0.1", SMTPPort: imap, From: "a@example.com", To: "b@example.com"}, notify.Message{})
+	if err == nil || !strings.Contains(err.Error(), "Dovecot") {
+		t.Fatalf("expected the raw error to carry the banner, got %v", err)
+	}
+	if got := describe(err); got != "unexpected response from server" {
+		t.Errorf("email to an IMAP server: %q", got)
+	}
+}
+
+// webhookChannel creates an enabled webhook channel pointing at url.
+func webhookChannel(t *testing.T, st *store.Store, box *secret.Box, tenantID int64, url string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	ch := store.Channel{TenantID: tenantID, Name: "hook", Kind: notify.KindWebhook, Enabled: true}
+	if err := st.CreateChannel(ctx, &ch); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(notify.Config{URL: url})
+	enc, err := box.Seal(string(raw), ChannelAAD(ch.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetChannelConfig(ctx, tenantID, ch.ID, enc); err != nil {
+		t.Fatal(err)
+	}
+	return ch.ID
+}
+
+func statuses(t *testing.T, st *store.Store, tenantID int64) map[string]int {
+	t.Helper()
+	ds, err := st.ListDeliveries(context.Background(), tenantID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, d := range ds {
+		out[d.Status+":"+d.Error]++
+	}
+	return out
+}
+
+func TestQueueDrainsOnShutdown(t *testing.T) {
+	st, _, _, m := setup(t)
+	box, _ := secret.New(strings.Repeat("k", 40))
+	started, release := make(chan struct{}, 10), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+	}))
+	defer srv.Close()
+	ch := webhookChannel(t, st, box, m.TenantID, srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q := NewQueue(ctx, st, box, &notify.Sender{Policy: policy.AllowAll(), Timeout: 5 * time.Second}, 1)
+	q.Attempts = 1
+	q.Dispatch(m.TenantID, []int64{ch, ch, ch}, nil, notify.Message{Event: "incident.opened"})
+	<-started // the worker is busy and two jobs are still queued
+	cancel()
+	close(release)
+	q.Wait()
+	if got := statuses(t, st, m.TenantID); got["sent:"] != 3 || len(got) != 1 {
+		t.Fatalf("queued notifications not delivered on shutdown: %v", got)
+	}
+}
+
+func TestQueueRecordsDroppedAfterShutdownGrace(t *testing.T) {
+	st, _, _, m := setup(t)
+	box, _ := secret.New(strings.Repeat("k", 40))
+	started, release := make(chan struct{}, 10), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release // answers only after the test
+	}))
+	defer srv.Close()
+	defer close(release)
+	ch := webhookChannel(t, st, box, m.TenantID, srv.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q := NewQueue(ctx, st, box, &notify.Sender{Policy: policy.AllowAll(), Timeout: 30 * time.Second}, 1)
+	q.Attempts, q.ShutdownGrace = 1, 200*time.Millisecond
+	q.Dispatch(m.TenantID, []int64{ch, ch, ch}, nil, notify.Message{Event: "incident.opened"})
+	<-started
+	begin := time.Now()
+	cancel()
+	q.Wait()
+	if d := time.Since(begin); d > 5*time.Second {
+		t.Fatalf("shutdown took %v, grace is 200ms", d)
+	}
+	q.Dispatch(m.TenantID, []int64{ch}, nil, notify.Message{Event: "incident.opened"})
+	got := statuses(t, st, m.TenantID)
+	if got["dropped:shutdown"] != 3 || got["failed:cancelled"] != 1 || len(got) != 2 {
+		t.Fatalf("notifications left at shutdown must be recorded: %v", got)
+	}
+	if q.Dropped.Load() != 3 {
+		t.Fatalf("dropped counter = %d", q.Dropped.Load())
 	}
 }
