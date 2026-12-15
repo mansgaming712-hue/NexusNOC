@@ -380,7 +380,7 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, f
 	if err != nil || !isNew {
 		return
 	}
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
 	e.publish(m.TenantID, "incident.opened", inc)
 
 	e.mu.Lock()
@@ -390,7 +390,7 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, f
 	}
 	e.mu.Unlock()
 	if cool {
-		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "notify_skipped", Actor: "system", Message: "Cooldown active; no notification sent"})
+		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "notify_skipped", Actor: "system", Message: "Cooldown active; no notification sent"})
 		return
 	}
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.opened", Title: title, Severity: r.Severity, Status: store.IncidentOpen,
@@ -406,7 +406,7 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 		return
 	}
 	msg := fmt.Sprintf("Recovered: %s is %s (threshold %s %s)", r.Metric, fmtNum(v), r.Op, fmtNum(r.Threshold))
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
 	inc.Status = store.IncidentResolved
 	e.publish(m.TenantID, "incident.resolved", inc)
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.resolved", Title: m.Name + ": recovered", Severity: r.Severity,

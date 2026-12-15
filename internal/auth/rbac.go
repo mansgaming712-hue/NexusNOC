@@ -41,9 +41,12 @@ func RolePermissions(role string) []Permission { return append([]Permission(nil)
 
 // RoleRank orders roles so an admin cannot grant a role above their own.
 func RoleRank(role string) int {
+	if r := mspRank(role); r > 0 {
+		return r
+	}
 	switch role {
 	case "super_admin":
-		return 5
+		return 7 // above the MSP roles (msp.go)
 	case "tenant_admin":
 		return 4
 	case "operator":

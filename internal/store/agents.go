@@ -105,8 +105,8 @@ func (s *Store) AgentByCredential(ctx context.Context, credHash string) (*Agent,
 	return scanAgent(s.DB.QueryRowContext(ctx, `SELECT `+agentCols+` FROM agents WHERE cred_hash = ? AND revoked = 0`, credHash))
 }
 
-func (s *Store) TouchAgent(ctx context.Context, id int64, version string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE agents SET last_seen = ?, version = ? WHERE id = ?`, Now(), version, id)
+func (s *Store) TouchAgent(ctx context.Context, tenantID, id int64, version string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE agents SET last_seen = ?, version = ? WHERE id = ? AND tenant_id = ?`, Now(), version, id, tenantID)
 	return err
 }
 

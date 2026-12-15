@@ -356,6 +356,11 @@ func (s *Server) monitorRollups(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	// Another tenant's id answers 404 like every other object lookup, not an empty list.
+	if _, err := s.Store.GetMonitor(r.Context(), p.TenantID, id); err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	from, to := s.timeRange(r, 24*time.Hour)
 	rows, err := s.Store.Rollups(r.Context(), p.TenantID, id, from, to)
 	if err != nil {
@@ -559,6 +564,10 @@ func (s *Server) mtrHistory(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	if _, err := s.Store.GetMTRTarget(r.Context(), getP(r).TenantID, id); err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	from, to := s.timeRange(r, 6*time.Hour)
 	rows, err := s.Store.MTRHistory(r.Context(), getP(r).TenantID, id, from, to, int(queryInt(r, "limit", 200, 1, 2000)))
 	if err != nil {
@@ -572,6 +581,10 @@ func (s *Server) mtrChanges(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		notFound(w)
+		return
+	}
+	if _, err := s.Store.GetMTRTarget(r.Context(), getP(r).TenantID, id); err != nil {
+		storeErr(w, s, err)
 		return
 	}
 	rows, err := s.Store.RouteChanges(r.Context(), getP(r).TenantID, id, int(queryInt(r, "limit", 200, 1, 2000)))
@@ -637,7 +650,7 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request, kind str
 		internal(w, s, err)
 		return
 	}
-	_ = s.Store.AddIncidentEvent(r.Context(), store.IncidentEvent{IncidentID: id, Kind: kind, Actor: p.actor(), Message: msg})
+	_ = s.Store.AddIncidentEvent(r.Context(), store.IncidentEvent{TenantID: p.TenantID, IncidentID: id, Kind: kind, Actor: p.actor(), Message: msg})
 	inc, _ := s.Store.GetIncident(r.Context(), p.TenantID, id)
 	s.Hub.Publish(hubEvent(p.TenantID, "incident.updated", inc))
 	s.audit(r, "incident."+kind, "incident:"+idStr(id), "ok")
@@ -1106,6 +1119,9 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "forbidden", "you cannot grant a role above your own")
 		return
 	}
+	if !s.roleAllowedHere(r.Context(), w, p.TenantID, req.Role) {
+		return
+	}
 	if err := auth.PasswordPolicy(req.Password, req.Email); err != nil {
 		bad(w, err.Error())
 		return
@@ -1155,6 +1171,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Role != "" {
 		if !store.ValidRole(req.Role) || auth.RoleRank(req.Role) > auth.RoleRank(p.User.Role) {
 			fail(w, http.StatusForbidden, "forbidden", "invalid role or above your own")
+			return
+		}
+		if req.Role != u.Role && !s.roleAllowedHere(r.Context(), w, p.TenantID, req.Role) {
 			return
 		}
 		role = req.Role
@@ -1283,6 +1302,9 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
+		// MSP creates a managed service provider; ParentID creates a customer of one. Both are optional.
+		MSP      bool   `json:"msp"`
+		ParentID *int64 `json:"parent_tenant_id"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -1292,12 +1314,35 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 		bad(w, "name is required")
 		return
 	}
-	t, err := s.Store.CreateTenant(r.Context(), name, slugify(name))
+	if req.MSP && req.ParentID != nil {
+		bad(w, "an MSP cannot have a parent tenant")
+		return
+	}
+	var t *store.Tenant
+	var err error
+	switch {
+	case req.ParentID != nil:
+		t, err = s.Store.CreateChildTenant(r.Context(), *req.ParentID, name, slugify(name))
+		if !s.childCreated(w, r, t, err) {
+			return
+		}
+	case req.MSP:
+		t, err = s.Store.CreateMSP(r.Context(), name, slugify(name))
+	default:
+		t, err = s.Store.CreateTenant(r.Context(), name, slugify(name))
+	}
 	if err != nil {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "tenant.create", "tenant:"+idStr(t.ID), "ok")
+	target := "tenant:" + idStr(t.ID)
+	if t.MSP {
+		target += " msp"
+	}
+	if t.ParentID != nil {
+		target += " parent:" + idStr(*t.ParentID)
+	}
+	s.audit(r, "tenant.create", target, "ok")
 	writeJSON(w, 201, t)
 }
 

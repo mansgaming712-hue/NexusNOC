@@ -203,7 +203,7 @@ func (s *Server) touchAgent(ctx context.Context, a *store.Agent, version string)
 		version = a.Version
 	}
 	if store.Now()-a.LastSeen > 15_000 || version != a.Version {
-		_ = s.Store.TouchAgent(ctx, a.ID, version)
+		_ = s.Store.TouchAgent(ctx, a.TenantID, a.ID, version)
 	}
 }
 

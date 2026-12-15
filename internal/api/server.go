@@ -148,6 +148,9 @@ func (p *principal) actor() string {
 	if p.Token != nil {
 		return p.User.Email + " (token " + p.Token.Prefix + ")"
 	}
+	if p.switched() && auth.IsMSPRole(p.User.Role) {
+		return p.User.Email + " (MSP)"
+	}
 	return p.User.Email
 }
 
@@ -509,15 +512,9 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 	if now-sess.LastSeen > 60_000 {
 		_ = s.Store.TouchSession(ctx, sess.IDHash, now, min(now+SessionIdle.Milliseconds(), sess.CreatedAt+SessionAbsolute.Milliseconds()))
 	}
-	tenant := u.TenantID
-	if sess.MFAOK && u.Role == store.RoleSuperAdmin {
-		if v := r.Header.Get("X-NexusNOC-Tenant"); v != "" {
-			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
-				if _, err := s.Store.GetTenant(ctx, id); err == nil {
-					tenant = id
-				}
-			}
-		}
+	tenant, ok := s.sessionTenant(ctx, r, u, sess)
+	if !ok {
+		return nil, errTenantDenied
 	}
 	return &principal{User: u, TenantID: tenant, Session: sess}, ""
 }
@@ -531,6 +528,11 @@ func (s *Server) guardOpt(perm auth.Permission, allowPendingMFA bool, h http.Han
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, why := s.authenticate(r)
 		if p == nil {
+			if why == errTenantDenied {
+				// A tenant the caller may not enter answers like any other object of another tenant.
+				fail(w, http.StatusNotFound, "not_found", errTenantDenied)
+				return
+			}
 			fail(w, http.StatusUnauthorized, "unauthenticated", why)
 			return
 		}
@@ -680,6 +682,12 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/tenants", auth.PermTenantsManage, false, s.listTenants, ""},
 		{"POST", "/api/v1/tenants", auth.PermTenantsManage, false, s.createTenant, ""},
 		{"PUT", "/api/v1/tenants/{id}/targets", auth.PermTenantsManage, false, s.setTenantTargets, ""},
+		{"PUT", "/api/v1/tenants/{id}/hierarchy", auth.PermTenantsManage, false, s.setTenantHierarchy, "session"},
+		{"GET", "/api/v1/auth/tenants", "", false, s.switchableTenants, "session"},
+		{"POST", "/api/v1/auth/tenant", "", false, s.switchTenant, "session"},
+		{"GET", "/api/v1/msp/customers", auth.PermMSPRead, false, s.mspCustomers, "session"},
+		{"POST", "/api/v1/msp/customers", auth.PermMSPManage, false, s.mspCreateCustomer, "session"},
+		{"GET", "/api/v1/msp/overview", auth.PermMSPRead, false, s.mspOverview, "session"},
 		{"GET", "/api/v1/reports/sla", auth.PermRead, false, s.slaReport, ""},
 		{"GET", "/api/v1/reports/isp", auth.PermRead, false, s.ispReport, ""},
 		{"GET", "/api/v1/agents", auth.PermRead, false, s.listAgents, ""},

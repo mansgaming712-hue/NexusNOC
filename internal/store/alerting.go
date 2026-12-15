@@ -281,7 +281,9 @@ func (s *Store) ResolveIncident(ctx context.Context, tenantID, id int64) error {
 }
 
 type IncidentEvent struct {
-	ID         int64  `json:"id"`
+	ID int64 `json:"id"`
+	// TenantID must own IncidentID; an event for another tenant's incident is not written.
+	TenantID   int64  `json:"-"`
 	IncidentID int64  `json:"incident_id"`
 	TS         int64  `json:"ts"`
 	Kind       string `json:"kind"`
@@ -293,8 +295,8 @@ func (s *Store) AddIncidentEvent(ctx context.Context, e IncidentEvent) error {
 	if e.TS == 0 {
 		e.TS = Now()
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO incident_events(incident_id, ts, kind, actor, message) VALUES (?, ?, ?, ?, ?)`, e.IncidentID, e.TS, e.Kind, e.Actor, e.Message)
-	return err
+	return affected(s.DB.ExecContext(ctx, `INSERT INTO incident_events(incident_id, ts, kind, actor, message)
+		SELECT id, ?, ?, ?, ? FROM incidents WHERE id = ? AND tenant_id = ?`, e.TS, e.Kind, e.Actor, e.Message, e.IncidentID, e.TenantID))
 }
 
 func (s *Store) IncidentEvents(ctx context.Context, tenantID, incidentID int64) ([]IncidentEvent, error) {

@@ -67,7 +67,7 @@ func TestActiveDiscoveryScan(t *testing.T) {
 	if code, _, _ := bc.do("GET", "/api/v1/inventory/scans/"+id, nil); code != 404 {
 		t.Fatalf("B read A's scan: %d", code)
 	}
-	if code, _, _ := bc.do("DELETE", "/api/v1/inventory/scans/"+id, nil); code != 409 {
+	if code, _, _ := bc.do("DELETE", "/api/v1/inventory/scans/"+id, nil); code != 404 {
 		t.Fatalf("B cancel: %d", code)
 	}
 	if _, l, _ := bc.do("GET", "/api/v1/inventory/scans", nil); len(l["items"].([]any)) != 0 {
