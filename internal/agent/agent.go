@@ -57,6 +57,7 @@ type Agent struct {
 	pending []Result
 	head    uint64 // results ever removed from the front of pending
 	dropped int64
+	dead    int // buffer file lines (results and acks) no longer pending
 	checks  map[int64]*running
 }
 
@@ -68,7 +69,17 @@ type running struct {
 const (
 	credFile   = "credential"
 	bufferFile = "buffer.jsonl"
+	// compactMin is the fewest dead lines worth rewriting the buffer file for.
+	compactMin = 1024
 )
+
+// ackRecord is a buffer file line that removes results from the front, so a
+// sent batch costs one appended line instead of a rewrite of the whole file.
+type ackRecord struct {
+	Ack int `json:"ack"`
+}
+
+var ackPrefix = []byte(`{"ack":`)
 
 // ErrRevoked means the server no longer accepts this agent's credential.
 var ErrRevoked = errors.New("agent credential rejected by the server (revoked?)")
@@ -136,6 +147,13 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if err := a.loadBuffer(); err != nil {
 		return nil, err
+	}
+	if a.dead > 0 {
+		// Start from a clean file: no acked results or torn last line.
+		if err := a.saveBufferLocked(); err != nil {
+			return nil, err
+		}
+		a.dead = 0
 	}
 	return a, nil
 }
@@ -400,25 +418,47 @@ func (a *Agent) add(r Result) {
 
 func (a *Agent) addLocked(r Result) {
 	a.pending = append(a.pending, r)
-	if over := len(a.pending) - a.cfg.MaxBuffered; over > 0 {
-		a.pending = append([]Result(nil), a.pending[over:]...)
-		a.head += uint64(over)
-		a.dropped += int64(over)
-		a.cfg.Log.Warn("result buffer full: oldest results dropped", "dropped", over)
-		_ = a.saveBufferLocked()
-		return
-	}
 	if err := a.appendBuffer(r); err != nil {
 		a.cfg.Log.Warn("buffer write", "err", err)
 	}
+	if over := len(a.pending) - a.cfg.MaxBuffered; over > 0 {
+		a.dropped += int64(over)
+		a.cfg.Log.Warn("result buffer full: oldest results dropped", "dropped", over)
+		if err := a.dropFrontLocked(over); err != nil {
+			a.cfg.Log.Warn("buffer write", "err", err)
+		}
+	}
 }
 
-func (a *Agent) appendBuffer(r Result) error {
+// dropFrontLocked removes k results from the front of pending and records
+// that in the buffer file with an ack line. The file is rewritten only once
+// its dead lines outnumber the pending ones, so the cost stays proportional
+// to the results added rather than to the buffer size.
+func (a *Agent) dropFrontLocked(k int) error {
+	a.pending = a.pending[k:]
+	if len(a.pending) == 0 {
+		a.pending = nil
+	}
+	a.head += uint64(k)
+	a.dead += k + 1
+	err := a.appendBuffer(ackRecord{Ack: k})
+	if err == nil && a.dead < max(len(a.pending), compactMin) {
+		return nil
+	}
+	// Compact, or repair the file if the ack line couldn't be written.
+	if err := a.saveBufferLocked(); err != nil {
+		return err
+	}
+	a.dead = 0
+	return nil
+}
+
+func (a *Agent) appendBuffer(v any) error {
 	f, err := os.OpenFile(filepath.Join(a.cfg.StateDir, bufferFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	b, _ := json.Marshal(r)
+	b, _ := json.Marshal(v)
 	_, err = f.Write(append(b, '\n'))
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -447,7 +487,16 @@ func (a *Agent) loadBuffer() error {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	lines := 0
 	for sc.Scan() {
+		lines++
+		if bytes.HasPrefix(sc.Bytes(), ackPrefix) {
+			var ack ackRecord
+			if json.Unmarshal(sc.Bytes(), &ack) == nil && ack.Ack > 0 {
+				a.pending = a.pending[min(ack.Ack, len(a.pending)):]
+			}
+			continue
+		}
 		var r Result
 		if json.Unmarshal(sc.Bytes(), &r) == nil && r.MonitorID > 0 {
 			a.pending = append(a.pending, r)
@@ -456,6 +505,7 @@ func (a *Agent) loadBuffer() error {
 	if over := len(a.pending) - a.cfg.MaxBuffered; over > 0 {
 		a.pending = a.pending[over:]
 	}
+	a.dead = lines - len(a.pending)
 	return nil // a torn last line after a crash is skipped
 }
 
@@ -523,9 +573,9 @@ func (a *Agent) Send(ctx context.Context) (int, error) {
 	defer a.mu.Unlock()
 	// Results dropped for space while the batch was in flight are already gone.
 	if end > a.head {
-		k := min(int(end-a.head), len(a.pending))
-		a.pending = append([]Result(nil), a.pending[k:]...)
-		a.head += uint64(k)
+		if k := min(int(end-a.head), len(a.pending)); k > 0 {
+			return n, a.dropFrontLocked(k)
+		}
 	}
-	return n, a.saveBufferLocked()
+	return n, nil
 }

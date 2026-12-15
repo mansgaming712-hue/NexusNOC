@@ -49,7 +49,10 @@ func wait(t *testing.T, r *Runner, tenant, id int64) Scan {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Status != "running" {
+		r.mu.Lock()
+		released := r.byTenant[tenant] != id
+		r.mu.Unlock()
+		if s.Status != "running" && released {
 			return s
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -192,6 +195,15 @@ func TestScanConcurrencyCancelAndRetention(t *testing.T) {
 		t.Fatalf("status %s", s.Status)
 	}
 	close(block)
+	// The slot is free, but the tenant that was refused gets it first.
+	if _, err := r.Start(context.Background(), tenant, 0, netip.MustParsePrefix("10.9.0.1/32"), nil, pol); !errors.Is(err, ErrWaitTurn) {
+		t.Fatalf("slot not held for the waiting tenant: %v", err)
+	}
+	o, err := r.Start(context.Background(), other, 0, netip.MustParsePrefix("10.9.0.1/32"), nil, pol)
+	if err != nil {
+		t.Fatalf("waiting tenant refused a free slot: %v", err)
+	}
+	wait(t, r, other, o.ID)
 	for range KeepPerTenant + 3 {
 		s, err := r.Start(context.Background(), tenant, 0, netip.MustParsePrefix("10.9.0.1/32"), nil, pol)
 		if err != nil {
@@ -236,5 +248,22 @@ func TestDefaultProbeUsesPolicyAndFindsPorts(t *testing.T) {
 	denied, _ := policy.New(policy.Config{AllowLoopback: true})
 	if h := Default(context.Background(), netip.MustParseAddr("127.0.0.1"), []int{openPort}, denied, time.Second); h.alive() {
 		t.Fatalf("probed without authorization: %+v", h)
+	}
+}
+
+func TestWaitingClaimExpires(t *testing.T) {
+	db, tenant := testDB(t)
+	r := &Runner{DB: db, Rate: 1000, MaxActive: 1, Probe: func(_ context.Context, a netip.Addr, _ []int, _ *policy.Policy, _ time.Duration) Hit {
+		return Hit{Address: a.String()}
+	}}
+	r.active, r.byTenant = map[int64]context.CancelFunc{}, map[int64]int64{}
+	r.waiting = map[int64]time.Time{tenant + 1: time.Now().Add(-WaitHold - time.Minute)}
+	sc, err := r.Start(context.Background(), tenant, 0, netip.MustParsePrefix("10.9.0.1/32"), nil, scoped(t, "10.9.0.0/24"))
+	if err != nil {
+		t.Fatalf("stale claim held the slot: %v", err)
+	}
+	wait(t, r, tenant, sc.ID)
+	if len(r.waiting) != 0 {
+		t.Fatalf("claims left: %v", r.waiting)
 	}
 }
