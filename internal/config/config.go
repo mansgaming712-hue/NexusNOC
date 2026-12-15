@@ -51,6 +51,10 @@ type Config struct {
 	TrapAddr     string
 	LogLevel     string
 	SMTPInsecure bool
+
+	// UDP listeners for NetFlow, IPFIX and sFlow (see docs/flows.md); empty means off.
+	FlowListen []string
+	FlowTopN   int
 }
 
 func env(k, def string) string {
@@ -176,6 +180,10 @@ func Load() (*Config, error) {
 	if c.SyslogAddr != "" && c.SyslogAddr == c.TrapAddr {
 		add(errors.New("NEXUSNOC_SYSLOG_ADDR and NEXUSNOC_TRAP_ADDR must differ"))
 	}
+	c.FlowListen = list("NEXUSNOC_FLOW_LISTEN")
+	add(flowListen(c.FlowListen, c.SyslogAddr, c.TrapAddr))
+	c.FlowTopN, err = envInt("NEXUSNOC_FLOW_TOP_N", 200, 10, 5000)
+	add(err)
 	switch c.HARole {
 	case "":
 	case "primary", "standby":
@@ -288,6 +296,25 @@ func readGeneratedKey(path string) (string, error) {
 }
 
 // udpAddr checks a host:port listen address with a numeric port.
+// flowListen checks the flow listener addresses: at most 8, each host:port,
+// none repeated or shared with the syslog and trap listeners.
+func flowListen(addrs []string, syslog, trap string) error {
+	if len(addrs) > 8 {
+		return errors.New("NEXUSNOC_FLOW_LISTEN takes at most 8 addresses")
+	}
+	seen := map[string]bool{}
+	for _, a := range addrs {
+		if err := udpAddr("NEXUSNOC_FLOW_LISTEN", a); err != nil {
+			return err
+		}
+		if seen[a] || a == syslog || a == trap {
+			return fmt.Errorf("NEXUSNOC_FLOW_LISTEN address %s is used twice", a)
+		}
+		seen[a] = true
+	}
+	return nil
+}
+
 func udpAddr(name, v string) error {
 	if v == "" {
 		return nil

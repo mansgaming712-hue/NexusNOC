@@ -72,3 +72,32 @@ export function niceMax(v: number): number {
 export function kindLabel(kind: string): string {
   return ({ icmp: "ICMP", tcp: "TCP", http: "HTTP", tls: "TLS", dns: "DNS", ntp: "NTP" } as Record<string, string>)[kind] ?? kind.toUpperCase();
 }
+
+function scaled(v: number, units: string[]): string {
+  let i = 0;
+  while (Math.abs(v) >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  const d = i === 0 || Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+  return `${v.toFixed(d)} ${units[i]}`;
+}
+
+/** A bit rate in decimal units (1 Mbps = 1,000,000 bit/s). */
+export function bitRate(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined || Number.isNaN(bps)) return DASH;
+  return scaled(bps, ["bps", "kbps", "Mbps", "Gbps", "Tbps", "Pbps"]);
+}
+
+/** A byte count in decimal units (1 MB = 1,000,000 bytes). */
+export function byteCount(b: number | null | undefined): string {
+  if (b === null || b === undefined || Number.isNaN(b)) return DASH;
+  return scaled(b, ["B", "kB", "MB", "GB", "TB", "PB", "EB"]);
+}
+
+/** A large count, abbreviated (12.3k, 4.56M). */
+export function count(n: number | null | undefined): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return DASH;
+  if (Math.abs(n) < 1000) return String(Math.round(n));
+  return scaled(n, ["", "k", "M", "G", "T", "P"]).replace(" ", "");
+}

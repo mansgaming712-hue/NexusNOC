@@ -209,6 +209,22 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		line("nexusnoc_device_events_queue_full_total", "Packets dropped because the write queue was full.", "counter", d.M.QueueFull.Load())
 		line("nexusnoc_device_events_store_errors_total", "Failed event batch writes.", "counter", d.M.StoreErrors.Load())
 	}
+	if f := s.Flows; f != nil {
+		line("nexusnoc_flow_packets_received_total", "NetFlow, IPFIX and sFlow packets received.", "counter", f.M.Received.Load())
+		line("nexusnoc_flow_unknown_source_total", "Flow packets dropped: source is not one tenant's enrolled, in-scope exporter.", "counter", f.M.Unknown.Load())
+		line("nexusnoc_flow_rate_limited_total", "Flow packets dropped by the per-exporter rate limit.", "counter", f.M.RateLimited.Load())
+		line("nexusnoc_flow_unsupported_total", "Flow packets in no supported format.", "counter", f.M.Unsupported.Load())
+		line("nexusnoc_flow_malformed_total", "Flow packets with an invalid structure.", "counter", f.M.Malformed.Load())
+		line("nexusnoc_flow_no_template_total", "NetFlow v9 and IPFIX data sets received before their template.", "counter", f.M.NoTemplate.Load())
+		line("nexusnoc_flow_templates_refused_total", "Templates, domains or samplers refused by a cap.", "counter", f.M.TemplatesRefused.Load())
+		line("nexusnoc_flow_records_total", "Flow records counted.", "counter", f.M.Records.Load())
+		line("nexusnoc_flow_records_invalid_total", "Flow records without addresses or counters.", "counter", f.M.Invalid.Load())
+		line("nexusnoc_flow_records_truncated_total", "Flow records past the per-packet cap.", "counter", f.M.Truncated.Load())
+		line("nexusnoc_flow_records_overflow_total", "Flow records dropped because too many minutes were open.", "counter", f.M.Overflow.Load())
+		line("nexusnoc_flow_rows_stored_total", "Per-minute flow rows stored.", "counter", f.M.Rows.Load())
+		line("nexusnoc_flow_store_errors_total", "Failed flow row writes.", "counter", f.M.StoreErrors.Load())
+		line("nexusnoc_flow_listeners", "Running flow listeners.", "gauge", f.Listening.Load())
+	}
 	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
 	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
 	line("nexusnoc_scheduler_missed_ticks_total", "Scheduled attempts skipped because the previous attempt or the worker pool was busy.", "counter", m.Missed.Load())
