@@ -212,7 +212,8 @@ td.num,
   grid-template-rows: auto 1fr;
   min-height: 100%;
 }
-.shell > .demo-bar {
+.shell > .demo-bar,
+.shell > .tenant-bar {
   grid-column: 1 / -1;
 }
 .sidebar {
@@ -369,6 +370,24 @@ kbd {
   display: flex;
   gap: 10px;
   align-items: center;
+}
+/* Shown while a session works in a tenant other than the user's own (MSP or super admin). */
+.tenant-bar {
+  background: var(--warn-soft);
+  color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  padding: 6px 24px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tenant-switch select {
+  max-width: 220px;
+  padding: 4px 8px;
+  font-size: 12.5px;
 }
 .demo-bar .tag,
 .tag-demo {

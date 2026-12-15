@@ -14,6 +14,8 @@ const ROLE_LABEL: Record<string, string> = {
   operator: "Operator",
   auditor: "Auditor",
   viewer: "Viewer",
+  msp_admin: "MSP admin",
+  msp_operator: "MSP operator",
 };
 
 function errText(e: unknown) {
@@ -121,7 +123,11 @@ export function UsersPage() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ email: "", name: "", role: "viewer", password: "" });
   const [err, setErr] = useState("");
-  const assignable = (roles.data?.roles ?? []).map((r) => r.role).filter((r) => r !== "super_admin" || s.me.user.role === "super_admin");
+  // MSP roles exist only in an MSP tenant, and a super admin never sits in a customer tenant; the server enforces both.
+  const assignable = (roles.data?.roles ?? [])
+    .map((r) => r.role)
+    .filter((r) => r !== "super_admin" || (s.me.user.role === "super_admin" && s.me.tenant.parent_tenant_id === null))
+    .filter((r) => !r.startsWith("msp_") || s.me.tenant.msp);
   async function add(e: FormEvent) {
     e.preventDefault();
     setErr("");
@@ -607,10 +613,16 @@ export function AuditPage() {
 export function TenantsPage() {
   const q = useGet<Tenant[]>("/api/v1/tenants");
   const [name, setName] = useState("");
+  const [kind, setKind] = useState("plain"); // "plain", "msp" or the id of the MSP for a customer
   const [err, setErr] = useState("");
+  const byID = new Map((q.data ?? []).map((t) => [t.id, t]));
+  const msps = (q.data ?? []).filter((t) => t.msp);
   return (
     <>
-      <PageHead title="Tenants" sub="Each tenant's monitors, incidents, users and tokens are isolated from the others." />
+      <PageHead
+        title="Tenants"
+        sub="Each tenant's monitors, incidents, users and tokens are isolated from the others. An MSP tenant's staff can work in its own customer tenants, and in no other."
+      />
       <div className="grid main-side">
         <Card flush>
           <Async q={q}>
@@ -619,6 +631,7 @@ export function TenantsPage() {
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Type</th>
                     <th>Slug</th>
                     <th>Created</th>
                   </tr>
@@ -627,6 +640,15 @@ export function TenantsPage() {
                   {list.map((t) => (
                     <tr key={t.id}>
                       <td className="name">{t.name}</td>
+                      <td className="nowrap">
+                        {t.msp ? (
+                          <Pill status="info">MSP</Pill>
+                        ) : t.parent_tenant_id !== null ? (
+                          <span>Customer of {byID.get(t.parent_tenant_id)?.name ?? "#" + t.parent_tenant_id}</span>
+                        ) : (
+                          <span className="faint">Standalone</span>
+                        )}
+                      </td>
                       <td className="mono small">{t.slug}</td>
                       <td className="nowrap faint">{dateTime(t.created_at)}</td>
                     </tr>
@@ -642,9 +664,13 @@ export function TenantsPage() {
             onSubmit={async (e) => {
               e.preventDefault();
               setErr("");
+              const body: Record<string, unknown> = { name };
+              if (kind === "msp") body.msp = true;
+              else if (kind !== "plain") body.parent_tenant_id = Number(kind);
               try {
-                await post("/api/v1/tenants", { name });
+                await post("/api/v1/tenants", body);
                 setName("");
+                setKind("plain");
                 q.reload();
               } catch (e2) {
                 setErr(errText(e2));
@@ -654,6 +680,17 @@ export function TenantsPage() {
             {err && <div className="err">{err}</div>}
             <Field label="Name" help="Then add its first admin under Users while working in that tenant.">
               <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Type" help="A customer tenant starts with its MSP's monitoring target scope.">
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="plain">Standalone tenant</option>
+                <option value="msp">MSP (managed service provider)</option>
+                {msps.map((m) => (
+                  <option key={m.id} value={String(m.id)}>
+                    Customer of {m.name}
+                  </option>
+                ))}
+              </select>
             </Field>
             <button className="btn primary">Create tenant</button>
           </form>

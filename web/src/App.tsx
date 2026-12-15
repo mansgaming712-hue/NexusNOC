@@ -22,6 +22,8 @@ import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
 import { ReportsPage } from "./pages/Reports";
 import { DeviceLogsPage } from "./pages/DeviceLogs";
+import { MSPPage } from "./pages/MSP";
+import { TenantBanner, TenantSwitch } from "./components/TenantSwitch";
 import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
 
 interface NavItem {
@@ -51,6 +53,7 @@ const NAV: NavItem[] = [
   { path: "/tokens", label: "API tokens", icon: "tokens", perm: "tokens:manage", group: "Administer" },
   { path: "/agents", label: "Probe agents", icon: "sites", perm: "tokens:manage", group: "Administer" },
   { path: "/audit", label: "Audit log", icon: "audit", perm: "audit:read", group: "Administer" },
+  { path: "/msp", label: "Customers", icon: "tenants", perm: "msp:read", group: "Administer" },
   { path: "/tenants", label: "Tenants", icon: "tenants", perm: "tenants:manage", group: "Administer" },
   { path: "/system", label: "Platform health", icon: "system", group: "Administer" },
   { path: "/api", label: "API", icon: "api", group: "Administer" },
@@ -63,7 +66,8 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
   const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme());
   const lang = useLang();
-  const items = NAV.filter((n) => !n.perm || s.can(n.perm));
+  // The customer list belongs to the MSP's own tenant, so it is hidden while working inside a customer.
+  const items = NAV.filter((n) => (!n.perm || s.can(n.perm)) && !(n.path === "/msp" && s.me.switched));
   const groups = [...new Set(items.map((i) => i.group))];
   const commands: Command[] = useMemo(
     () => [
@@ -125,6 +129,7 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
           <span className="tag">DEMO</span> {t("Demo mode: the data comes from a built-in lab on this machine, not from a real network.")}
         </div>
       )}
+      <TenantBanner />
       <aside className="sidebar" data-open={menu} aria-label={t("Main navigation")}>
         <div className="brand-row">
           <a href="#/overview" aria-label="NexusNOC home">
@@ -175,6 +180,7 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
             <span className="label">{t("Search or jump to…")}</span>
             <kbd>Ctrl K</kbd>
           </button>
+          <TenantSwitch />
           <LangSwitch />
           <button className="btn ghost sm" onClick={cycleTheme} aria-label={dark ? t("Switch to light theme") : t("Switch to dark theme")} title={t("Toggle theme")}>
             <Icon name={dark ? "sun" : "moon"} />
@@ -215,6 +221,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/tokens") return <TokensPage />;
   if (p === "/agents") return <AgentsPage />;
   if (p === "/audit") return <AuditPage />;
+  if (p === "/msp") return <MSPPage />;
   if (p === "/tenants") return <TenantsPage />;
   if (p === "/system") return <SystemPage />;
   if (p === "/api") return <ApiPage />;

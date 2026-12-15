@@ -214,6 +214,47 @@ export interface Tenant {
   name: string;
   slug: string;
   created_at: number;
+  /** The MSP this tenant is a customer of, or null. */
+  parent_tenant_id: number | null;
+  /** True for a managed service provider that has customer tenants. */
+  msp: boolean;
+}
+
+/** A tenant this session may work in (GET /api/v1/auth/tenants). */
+export interface TenantChoice {
+  id: number;
+  name: string;
+  msp: boolean;
+  parent_tenant_id: number | null;
+  home: boolean;
+  current: boolean;
+}
+
+export interface SwitchableTenants {
+  tenants: TenantChoice[];
+  current: number;
+  home: number;
+  /** An MSP role without two-factor authentication cannot leave its own tenant. */
+  mfa_required: boolean;
+}
+
+export interface TenantRollup {
+  monitors: { total: number; paused: number; up: number; down: number; degraded: number; pending: number };
+  devices: { total: number; available: number; failed: number; pending: number };
+  incidents: { open: number; acknowledged: number; critical: number };
+  agents: number;
+}
+
+export interface MSPCustomer extends Tenant {
+  rollup: TenantRollup;
+}
+
+export interface MSPOverview {
+  msp: { id: number; name: string };
+  customers: number;
+  totals: TenantRollup;
+  attention: { tenant_id: number; name: string; monitors_down: number; devices_failed: number; incidents_open: number; incidents_critical: number }[];
+  incidents: (Incident & { tenant_id: number; tenant_name: string })[];
 }
 
 export interface Me {
@@ -224,6 +265,10 @@ export interface Me {
   tenant: Tenant;
   user: User;
   version: string;
+  /** The user's own tenant; differs from tenant.id while working in another tenant. */
+  home_tenant_id: number;
+  /** True while this session works in a tenant other than the user's own. */
+  switched: boolean;
 }
 
 export interface SLA {
