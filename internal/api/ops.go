@@ -201,7 +201,8 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	if d := s.DevLog; d != nil {
 		line("nexusnoc_device_events_received_total", "Syslog and trap packets received.", "counter", d.M.Received.Load())
 		line("nexusnoc_device_events_stored_total", "Syslog messages and traps stored.", "counter", d.M.Stored.Load())
-		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not one tenant's enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not an enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("nexusnoc_device_events_tenant_conflicts_total", "Packets kept from an address enrolled in more than one tenant.", "counter", d.M.Conflicts.Load())
 		line("nexusnoc_device_events_bad_community_total", "Traps dropped for a community that does not match the device.", "counter", d.M.BadCommunity.Load())
 		line("nexusnoc_device_events_unsupported_total", "SNMPv3 traps and informs dropped.", "counter", d.M.Unsupported.Load())
 		line("nexusnoc_device_events_malformed_total", "Packets dropped as unreadable.", "counter", d.M.Malformed.Load())
