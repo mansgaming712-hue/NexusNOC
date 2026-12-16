@@ -461,6 +461,13 @@ func TestDroppedJobsAreReconciled(t *testing.T) {
 	if d := h.deliveries(); len(d) != 1 || d[0].Status != "dropped" {
 		t.Fatalf("%+v", d)
 	}
+	// A dropped opening below the minimum severity leaves nothing for the
+	// reconciler, which files without checking severity.
+	low := h.incident(h.tenant, "info", "below minimum")
+	h.w.IncidentChanged(h.tenant, low.ID, "opened", "system", "")
+	if h.link(g, low) != nil {
+		t.Fatal("dropped low-severity incident would get a ticket")
+	}
 	h.w.Start(h.ctx, 1)
 	if n := h.w.ReconcileOnce(h.ctx); n != 0 {
 		t.Fatalf("reconciled a fresh failure: %d", n)

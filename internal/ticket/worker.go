@@ -203,7 +203,12 @@ func (w *Worker) recordDrop(j job) {
 		}
 		id := inc.ID
 		_ = w.Store.AddTicketDelivery(ctx, store.TicketDelivery{TenantID: j.tenantID, IntegrationID: g.ID, IncidentID: &id, Action: actionLog(j.action), Status: "dropped", Error: "ticket queue full"})
-		if j.action == ActionOpened {
+		if j.action == ActionOpened && inc.Status != store.IncidentResolved {
+			// The reconciler files without checking severity, so only leave a
+			// link behind for an incident that would have got a ticket.
+			if set, err := ParseSettings(&g); err != nil || (!j.force && !Qualifies(inc.Severity, set.MinSeverity)) {
+				continue
+			}
 			if l, err := w.Store.ClaimTicketLink(ctx, j.tenantID, g.ID, inc.ID, w.correlation(inc)); err == nil && l.ExternalKey == "" {
 				l.State, l.LastError = store.TicketFailed, "ticket queue full; will retry"
 				_ = w.Store.SaveTicketLink(ctx, l)
