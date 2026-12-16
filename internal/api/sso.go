@@ -901,6 +901,16 @@ func (s *Server) ssoSignIn(ctx context.Context, ip string, c *store.SSOConfig, i
 		if !c.JIT {
 			return deny(email, 0, "no_account", "")
 		}
+		// An email domain claimed by another organization (sso_domains) is
+		// that organization's: another tenant's identity provider must not
+		// create accounts in it, which would take the addresses for good.
+		owner, err := s.Store.SSOTenantByDomain(ctx, email[strings.LastIndexByte(email, '@')+1:])
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return deny(email, 0, ssoDenied, "domain lookup: "+err.Error())
+		}
+		if err == nil && owner != c.TenantID {
+			return deny(email, 0, ssoDenied, "email domain belongs to another tenant")
+		}
 		name, ok := cleanName(id.Name, 120)
 		if !ok {
 			name = email[:strings.IndexByte(email, '@')]

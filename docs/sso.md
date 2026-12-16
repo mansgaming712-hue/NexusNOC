@@ -127,12 +127,18 @@ password can't point NexusNOC at their own server to capture it.
   single sign-on (`sso.link`). It keeps its password, so it can still use password sign-in unless SSO is required.
 - **Email domains.** When domains are set, identities with other email domains are refused (`email_domain`). The domains
   also route **Sign in with SSO**: a person types their work email and is sent to the right tenant. A domain belongs to at
-  most one tenant. Without domains, people type the organization ID (the tenant slug).
+  most one tenant. Without domains, people type the organization ID (the tenant slug). An identity provider can't
+  create (JIT) accounts in a domain that belongs to another tenant (`account_not_allowed`), so a tenant can't take those
+  addresses away from the organization that owns them.
 
 An identity provider is trusted only for its own tenant. It can never sign in to an account of another tenant, a
 disabled account, an account that outranks the administrator who configured it, or a local super admin (the
 break-glass accounts). All of these are refused with the same `account_not_allowed`, and the audit entry is written to
-the configuring tenant only, so an IdP can't be used to learn about accounts elsewhere.
+the configuring tenant only. Because email addresses are unique across the whole server, an administrator who runs
+their own IdP can still tell whether an address is in use somewhere (JIT provisioning succeeds only for unused
+addresses, and with JIT off unused addresses are refused as `no_account`); set email domains for each tenant to limit
+what its IdP may assert. Note that the ceiling is "not above": an IdP configured by a tenant admin can sign in to other
+tenant admin accounts of the same tenant, so only give `sso:manage` holders an IdP you would trust with those accounts.
 
 ## Requiring single sign-on
 

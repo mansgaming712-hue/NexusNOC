@@ -1000,3 +1000,37 @@ func TestPasswordlessAccountMFA(t *testing.T) {
 		t.Fatal("MFA still on")
 	}
 }
+
+// A tenant's identity provider can't create accounts in an email domain that
+// a super admin assigned to another organization: that would take those
+// addresses away from the organization that owns them.
+func TestSSOJITRespectsOtherTenantsDomains(t *testing.T) {
+	se := newSSOEnv(t)
+	// Tenant B owns b-corp.example.
+	idpB, _ := ssotest.NewIdP("https://idp.example.test/metadata")
+	cfgB := samlConfig(idpB)
+	cfgB["domains"] = []string{"b-corp.example"}
+	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfgB, "X-NexusNOC-Tenant", idStr(se.bID))
+	must(t, code, 200, b)
+	// Tenant A's admin runs an IdP with no domain restriction.
+	idp := se.configureSAML(t, se.a)
+	c := se.browser()
+	reqID := se.startSAML(t, c, se.aID)
+	resp, _ := idp.Response(se.assertion(se.aID, reqID, "ceo@b-corp.example"))
+	if loc := se.finishSAML(t, c, se.aID, resp); loc != "/#/login?sso_error="+ssoDenied {
+		t.Fatalf("JIT into another tenant's domain: %s", loc)
+	}
+	if _, err := se.st.UserByEmail(context.Background(), "ceo@b-corp.example"); err == nil {
+		t.Fatal("account created in another organization's domain")
+	}
+	if !hasAudit(se.audit(t, se.aID, "sso.login"), "reason:"+ssoDenied, "failed") {
+		t.Fatal("refusal not audited")
+	}
+	// Unclaimed domains still provision.
+	c = se.browser()
+	reqID = se.startSAML(t, c, se.aID)
+	resp, _ = idp.Response(se.assertion(se.aID, reqID, "new@unclaimed.example"))
+	if loc := se.finishSAML(t, c, se.aID, resp); loc != "/#/" {
+		t.Fatalf("unclaimed domain: %s", loc)
+	}
+}
