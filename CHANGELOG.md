@@ -12,6 +12,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 - A monitor whose dependencies are all down now opens a correlated incident attached to the upstream incident, without a notification, instead of opening no incident. Turning correlation off for a tenant restores the previous behaviour. `depends_on` must now name existing monitors of the same tenant.
 
+### Fixed
+
+- An SNMP device enrolled while the syslog and trap receiver was still starting could be missing from its directory until the next refresh.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
