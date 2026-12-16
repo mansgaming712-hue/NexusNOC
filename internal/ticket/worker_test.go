@@ -108,7 +108,7 @@ func (h *harness) incident(tenant int64, sev, title string) *store.Incident {
 	if err != nil || !isNew {
 		h.t.Fatal(err)
 	}
-	_ = h.st.AddIncidentEvent(h.ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule Down fired · Monitor core (tcp 192.0.2.1)"})
+	_ = h.st.AddIncidentEvent(h.ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule Down fired · Monitor core (tcp 192.0.2.1)"})
 	return inc
 }
 

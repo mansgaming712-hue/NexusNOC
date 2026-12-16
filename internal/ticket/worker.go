@@ -262,7 +262,7 @@ func (w *Worker) recordDrop(j job, reason string) {
 		if j.action == ActionOpened && inc.Status != store.IncidentResolved {
 			// The reconciler files without checking severity, so only leave a
 			// link behind for an incident that would have got a ticket.
-			if set, err := ParseSettings(&g); err != nil || (!j.force && !Qualifies(inc.Severity, set.MinSeverity)) {
+			if set, err := ParseSettings(&g); err != nil || (!j.force && (inc.Silent || !Qualifies(inc.Severity, set.MinSeverity))) {
 				continue
 			}
 			if l, err := w.Store.ClaimTicketLink(ctx, j.tenantID, g.ID, inc.ID, w.correlation(inc)); err == nil && l.ExternalKey == "" {
@@ -385,7 +385,9 @@ func (w *Worker) handle(ctx context.Context, g *store.TicketIntegration, inc *st
 		if inc.Status == store.IncidentResolved {
 			return // resolved before a ticket was filed: nothing left to track
 		}
-		if !j.force && !Qualifies(inc.Severity, set.MinSeverity) {
+		if !j.force && (inc.Silent || !Qualifies(inc.Severity, set.MinSeverity)) {
+			// A correlated or held alert is covered by its root's ticket; it gets
+			// its own only when released or when someone asks for one.
 			return
 		}
 		w.ensure(ctx, g, set, inc)
@@ -394,9 +396,10 @@ func (w *Worker) handle(ctx context.Context, g *store.TicketIntegration, inc *st
 			return
 		}
 		var l *store.TicketLink
-		if inc.Status == store.IncidentResolved || !Qualifies(inc.Severity, set.MinSeverity) {
-			// Comment on an existing ticket only: a resolved incident or one
-			// below the minimum severity never gets a new ticket from a note.
+		if inc.Status == store.IncidentResolved || inc.Silent || !Qualifies(inc.Severity, set.MinSeverity) {
+			// Comment on an existing ticket only: a resolved incident, a
+			// correlated alert or one below the minimum severity never gets a
+			// new ticket from a note.
 			if l, err = w.Store.GetTicketLink(ctx, inc.TenantID, g.ID, inc.ID); err != nil {
 				return
 			}
@@ -659,7 +662,7 @@ func (w *Worker) log(ctx context.Context, g *store.TicketIntegration, inc *store
 }
 
 func (w *Worker) event(ctx context.Context, inc *store.Incident, msg string) {
-	_ = w.Store.AddIncidentEvent(context.WithoutCancel(ctx), store.IncidentEvent{IncidentID: inc.ID, Kind: "ticket", Actor: "system", Message: msg})
+	_ = w.Store.AddIncidentEvent(context.WithoutCancel(ctx), store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "ticket", Actor: "system", Message: msg})
 }
 
 // issue builds the ticket text from the incident and its opening event.
