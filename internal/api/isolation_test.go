@@ -192,6 +192,8 @@ type isoPrincipal struct {
 	hdr   []string
 	role  string
 	token bool
+	// denied: the header names a tenant the caller may not enter, so every guarded route answers 404 before it runs.
+	denied bool
 }
 
 // holds reports whether the caller passes the route's permission and session
@@ -321,12 +323,19 @@ func newIsoWorld(t *testing.T) *isoWorld {
 	enableMFA(t, m1)
 	sib := newTenant(t, w.owner, map[string]any{"name": "Sibling of A", "parent_tenant_id": w.msp2})
 	sibAdmin := newUser(t, w.owner, sib, "sib-admin@example.com", store.RoleTenantAdmin)
+	m2NoMFA := newUser(t, w.owner, strconv.FormatInt(w.msp2, 10), "m2-nomfa@example.com", store.RoleMSPAdmin)
 	w.attackers = []isoPrincipal{
 		{name: "tenant B admin (session)", c: bAdmin, role: store.RoleTenantAdmin},
 		{name: "tenant B API token (every scope)", c: bToken, role: store.RoleTenantAdmin, token: true},
 		{name: "sibling customer's admin", c: sibAdmin, role: store.RoleTenantAdmin},
 		{name: "other MSP's admin, switched into its own customer", c: m1, hdr: []string{TenantHeader, c1}, role: store.RoleMSPAdmin},
 		{name: "other MSP's admin at home", c: m1, role: store.RoleMSPAdmin},
+		{name: "other MSP's admin naming A in the header", c: m1, hdr: []string{TenantHeader, aID}, role: store.RoleMSPAdmin, denied: true},
+		{name: "other MSP's admin naming A's MSP in the header", c: m1, hdr: []string{TenantHeader, strconv.FormatInt(w.msp2, 10)}, role: store.RoleMSPAdmin, denied: true},
+		{name: "A's own MSP admin without two-factor, naming A", c: m2NoMFA, hdr: []string{TenantHeader, aID}, role: store.RoleMSPAdmin, denied: true},
+		{name: "tenant B admin naming A in the header (ignored)", c: bAdmin, hdr: []string{TenantHeader, aID}, role: store.RoleTenantAdmin},
+		{name: "sibling customer's admin naming A in the header (ignored)", c: sibAdmin, hdr: []string{TenantHeader, aID}, role: store.RoleTenantAdmin},
+		{name: "tenant B API token naming A in the header (ignored)", c: bToken, hdr: []string{TenantHeader, aID}, role: store.RoleTenantAdmin, token: true},
 	}
 
 	w.set1 = w.seed(t)
@@ -493,7 +502,7 @@ func TestCrossTenantRouteMatrix(t *testing.T) {
 			for _, p := range w.attackers {
 				code, b, _ := p.c.do(rt.Method, path, body, p.hdr...)
 				want := 404
-				if !p.holds(rt) {
+				if !p.denied && !p.holds(rt) {
 					want = 403
 				}
 				if code != want || leaks(b) {
@@ -511,7 +520,7 @@ func TestCrossTenantRouteMatrix(t *testing.T) {
 			for _, q := range queries {
 				for _, p := range w.attackers {
 					code, b, _ := p.c.do("GET", rt.Path+q, nil, p.hdr...)
-					if code >= 500 || leaks(b) {
+					if code >= 500 || leaks(b) || (p.denied && code != 404) {
 						t.Errorf("%s: GET %s%s answered %d with tenant A's data: %v", p.name, rt.Path, q, code, b)
 					}
 				}
@@ -526,11 +535,20 @@ func TestCrossTenantRouteMatrix(t *testing.T) {
 			if spec.why == "" && len(spec.probes) == 0 {
 				t.Errorf("%s: isoCreate entry needs probes or a reason", key)
 			}
+			// A caller refused its tenant header runs nothing at all, not even a write that names no object.
+			for _, p := range w.attackers {
+				if !p.denied {
+					continue
+				}
+				if code, b, _ := p.c.do(rt.Method, rt.Path, map[string]any{}, p.hdr...); code != 404 || leaks(b) {
+					t.Errorf("%s: %s %s answered %d (want 404) %v", p.name, rt.Method, rt.Path, code, b)
+				}
+			}
 			for _, probe := range spec.probes {
 				body := probe(w.set1)
 				for _, p := range w.attackers {
 					code, b, _ := p.c.do(rt.Method, rt.Path, body, p.hdr...)
-					if code < 400 || code >= 500 || leaks(b) {
+					if code < 400 || code >= 500 || leaks(b) || (p.denied && code != 404) {
 						t.Errorf("%s: %s %s with %v answered %d %v", p.name, rt.Method, rt.Path, body, code, b)
 					}
 				}
@@ -550,7 +568,7 @@ func TestCrossTenantRouteMatrix(t *testing.T) {
 	}
 	for _, p := range w.attackers {
 		code, got := readStream(t, p, noteA)
-		if (code != 200 && code != 403) || strings.Contains(strings.ToLower(got), isoMark) {
+		if (code != 200 && code != 403 && !(p.denied && code == 404)) || (p.denied && code != 404) || strings.Contains(strings.ToLower(got), isoMark) {
 			t.Errorf("%s: event stream answered %d or carried tenant A's event: %q", p.name, code, got)
 		}
 	}

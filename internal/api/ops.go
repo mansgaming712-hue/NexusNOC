@@ -88,6 +88,12 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// How often an open live-update stream re-checks its caller: own tenant, and a switched-into tenant.
+const (
+	LiveRecheck         = 60 * time.Second
+	LiveRecheckSwitched = 5 * time.Second
+)
+
 // Live-update stream caps: instance-wide and per tenant.
 const (
 	MaxLiveStreams          = 2000
@@ -117,8 +123,17 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl.Flush()
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
-	// Re-check the session periodically so a revoked session stops streaming.
-	recheck := time.NewTicker(60 * time.Second)
+	// Re-check the session periodically so a revoked session stops streaming. A stream in a tenant other than the
+	// caller's own (a super admin's or MSP's switch) is re-checked more often: losing that tenant (the customer moved
+	// to another MSP, two-factor turned off) must stop its live events quickly, not a minute later.
+	every := LiveRecheck
+	if p.switched() {
+		every = LiveRecheckSwitched
+		if s.liveRecheckSwitched > 0 {
+			every = s.liveRecheckSwitched
+		}
+	}
+	recheck := time.NewTicker(every)
 	defer recheck.Stop()
 	for {
 		select {

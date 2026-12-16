@@ -80,6 +80,8 @@ type Server struct {
 	agentRate *limiter
 	scanRate  *limiter
 	haRate    *limiter
+	// liveRecheckSwitched overrides LiveRecheckSwitched (tests).
+	liveRecheckSwitched time.Duration
 }
 
 // Session lifetimes.
