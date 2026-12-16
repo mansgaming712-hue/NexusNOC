@@ -162,7 +162,7 @@ func TestLDAPFilterInjection(t *testing.T) {
 		// The server saw each username as one literal equality value: the
 		// filter keeps the template's shape, no wildcard and no extra term.
 		want := "(&(objectClass=person)(uid=" + ldap.EscapeFilter(attacks[i]) + "))"
-		if strings.Count(got, "(") != 2 || strings.Contains(got, "=*") {
+		if strings.Count(got, "(") != 3 || strings.Contains(got, "=*") {
 			t.Errorf("filter %q changed shape", got)
 		}
 		if got != want {

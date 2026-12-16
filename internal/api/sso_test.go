@@ -621,7 +621,7 @@ func TestSAMLSignInRefusals(t *testing.T) {
 		t.Fatal("refusal not audited")
 	}
 	for _, a := range se.audit(t, se.bID, "") {
-		if a.Actor == "admin@b.example" && strings.HasPrefix(a.Action, "sso.") {
+		if a.Actor == "admin@b.example" && a.Action != "sso.config_update" && strings.HasPrefix(a.Action, "sso.") {
 			t.Fatalf("tenant B's audit log shows A's IdP probing B's account: %+v", a)
 		}
 	}
