@@ -140,8 +140,12 @@ func (c *Collector) Run(ctx context.Context, conns []net.PacketConn) {
 		select {
 		case <-ctx.Done():
 			readers.Wait()
-			// A shutdown still stores the minute in progress.
-			c.Flush(context.WithoutCancel(ctx), true)
+			// A shutdown still stores the minute in progress, but never
+			// waits on a stuck database for longer than the server's own
+			// shutdown grace.
+			fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			c.Flush(fctx, true)
+			cancel()
 			return
 		case <-flush.C:
 			c.Flush(ctx, false)

@@ -30,7 +30,9 @@ const (
 
 // Limits on what one packet can produce.
 const (
-	// MaxRecords is the most flow records taken from one packet.
+	// MaxRecords is the most flow records taken from one packet, and the
+	// most records of any kind (invalid and options records included) read
+	// from one NetFlow v9 or IPFIX packet.
 	MaxRecords = 4096
 	// MaxRate is the largest sampling rate believed; larger values are
 	// treated as not reported.

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -438,5 +439,56 @@ func TestStep(t *testing.T) {
 		if got := Step(0, c.span); got != c.want {
 			t.Errorf("Step(%d) = %d, want %d", c.span, got, c.want)
 		}
+	}
+}
+
+// Run leaves no goroutine behind once its context ends, whatever number of
+// listeners it was given, and stores what it held.
+func TestCollectorShutdownLeavesNoGoroutines(t *testing.T) {
+	f := newFixture(t)
+	f.exporter(t, f.a, "127.0.0.1", 0)
+	c := f.collector(nil)
+	c.Now = time.Now
+	before := runtime.NumGoroutine()
+	var conns []net.PacketConn
+	for range 3 {
+		conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx, append(conns, nil)); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for c.Listening.Load() != 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	c.Handle(ip("127.0.0.1"), v5Packet(0, v5rec{src: "10.0.0.1", dst: "10.0.0.2", packets: 1, bytes: 42}))
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	if c.Listening.Load() != 0 {
+		t.Fatalf("listening %d after shutdown", c.Listening.Load())
+	}
+	if n := rowCount(t, f.db, `SELECT COUNT(*) FROM flow_minutes WHERE tenant_id=?`, f.a); n != 1 {
+		t.Fatalf("%d rows stored at shutdown, want 1", n)
+	}
+	for _, conn := range conns {
+		if _, err := conn.WriteTo([]byte{0}, conn.LocalAddr()); err == nil {
+			t.Fatal("listener still open after shutdown")
+		}
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := runtime.NumGoroutine(); n > before {
+		buf := make([]byte, 1<<16)
+		t.Fatalf("%d goroutines after shutdown, %d before:\n%s", n, before, buf[:runtime.Stack(buf, true)])
 	}
 }

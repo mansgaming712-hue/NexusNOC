@@ -250,6 +250,7 @@ func (d *Decoder) DecodeV9(exporter int64, b []byte, out []Record, st *Stats) ([
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.Now()
+	seen := 0 // records read from this packet, counted or not
 	for off := 20; len(b)-off >= 4; {
 		id := binary.BigEndian.Uint16(b[off:])
 		l := int(binary.BigEndian.Uint16(b[off+2:]))
@@ -265,7 +266,7 @@ func (d *Decoder) DecodeV9(exporter int64, b []byte, out []Record, st *Stats) ([
 		case id == 1:
 			err = d.v9Options(k, body, now, st)
 		case id >= 256:
-			out, err = d.data(k, id, body, out, st, false, now)
+			out, err = d.data(k, id, body, out, st, false, now, &seen)
 		}
 		if err != nil {
 			return out, err
@@ -365,6 +366,7 @@ func (d *Decoder) DecodeIPFIX(exporter int64, b []byte, out []Record, st *Stats)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.Now()
+	seen := 0 // records read from this message, counted or not
 	for off := 16; len(b)-off >= 4; {
 		id := binary.BigEndian.Uint16(b[off:])
 		sl := int(binary.BigEndian.Uint16(b[off+2:]))
@@ -378,7 +380,7 @@ func (d *Decoder) DecodeIPFIX(exporter int64, b []byte, out []Record, st *Stats)
 		case id == 2 || id == 3:
 			err = d.ipfixTemplates(k, body, id == 3, now, st)
 		case id >= 256:
-			out, err = d.data(k, id, body, out, st, true, now)
+			out, err = d.data(k, id, body, out, st, true, now, &seen)
 		}
 		if err != nil {
 			return out, err
@@ -462,8 +464,11 @@ func (d *Decoder) ipfixTemplates(k domainKey, body []byte, options bool, now tim
 	return nil
 }
 
-// data decodes the records of one data set or flowset.
-func (d *Decoder) data(k domainKey, id uint16, body []byte, out []Record, st *Stats, ipfix bool, now time.Time) ([]Record, error) {
+// data decodes the records of one data set or flowset. seen counts the
+// records already read from the packet, kept or not: invalid and options
+// records cost as much to read as good ones, so all of them count toward
+// MaxRecords.
+func (d *Decoder) data(k domainKey, id uint16, body []byte, out []Record, st *Stats, ipfix bool, now time.Time, seen *int) ([]Record, error) {
 	dom := d.domainFor(k, false, now, st)
 	if dom == nil {
 		st.NoTemplate++
@@ -476,10 +481,11 @@ func (d *Decoder) data(k domainKey, id uint16, body []byte, out []Record, st *St
 	}
 	r := reader{b: body}
 	for r.left() >= t.minLen {
-		if len(out) >= MaxRecords {
+		if len(out) >= MaxRecords || *seen >= MaxRecords {
 			st.Truncated++
 			return out, nil
 		}
+		*seen++
 		var f fields
 		for _, fd := range t.fields {
 			n := int(fd.length)
@@ -520,11 +526,7 @@ func (d *Decoder) data(k domainKey, id uint16, body []byte, out []Record, st *St
 // options keeps the sampling rate an options record announces, for the
 // sampler it names or for the whole domain.
 func (d *Decoder) options(dom *domain, f *fields, st *Stats) {
-	r := f.rate
-	if r == 0 && f.interval > 0 && f.hasSpace {
-		// interval packets are selected, then space packets skipped.
-		r = rate(addSat(f.interval, f.space) / f.interval)
-	}
+	r := f.sampleRate()
 	if r == 0 {
 		return
 	}
@@ -537,6 +539,18 @@ func (d *Decoder) options(dom *domain, f *fields, st *Stats) {
 		return
 	}
 	dom.samplers[f.sampler] = r
+}
+
+// sampleRate is the rate a record states itself: a sampling interval, or a
+// packet interval and space (interval packets selected, then space skipped).
+func (f *fields) sampleRate() uint32 {
+	if f.rate != 0 {
+		return f.rate
+	}
+	if f.interval > 0 && f.hasSpace {
+		return rate(addSat(f.interval, f.space) / f.interval)
+	}
+	return 0
 }
 
 // fields collects the information elements of one record that matter here.
@@ -612,7 +626,7 @@ func (f *fields) set(id uint16, v []byte) {
 }
 
 func (f *fields) record() Record {
-	r := Record{Proto: f.proto, SrcPort: f.sport, DstPort: f.dport, In: f.in, Out: f.out, Rate: f.rate,
+	r := Record{Proto: f.proto, SrcPort: f.sport, DstPort: f.dport, In: f.in, Out: f.out, Rate: f.sampleRate(),
 		Bytes: f.bytes, Packets: f.packets}
 	if f.src4 != nil || f.dst4 != nil {
 		r.Src, r.Dst = addr4(f.src4), addr4(f.dst4)

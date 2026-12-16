@@ -478,3 +478,50 @@ func TestDecoderDispatch(t *testing.T) {
 		t.Fatalf("v5: %q %v", p, err)
 	}
 }
+
+// A data record that carries its own packet interval and space is scaled by
+// them, ahead of any sampler or domain rate from options data.
+func TestDecodeIPFIXRecordIntervalAndSpace(t *testing.T) {
+	d := &Decoder{}
+	tmpl := ipfixTemplate(256, 0, ipfixField{8, 4, 0}, ipfixField{12, 4, 0}, ipfixField{1, 4, 0}, ipfixField{2, 4, 0},
+		ipfixField{305, 4, 0}, ipfixField{306, 4, 0})
+	data := (&pb{}).addr("192.0.2.1").addr("192.0.2.2").u32(1500).u32(1).u32(1).u32(49).b
+	// interval 0 is no rate at all, never a division by zero.
+	zero := (&pb{}).addr("192.0.2.1").addr("192.0.2.2").u32(1500).u32(1).u32(0).u32(49).b
+	var st Stats
+	recs, err := d.DecodeIPFIX(1, ipfix(1, set(2, tmpl, false), set(256, append(data, zero...), false)), nil, &st)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("%v %+v %+v", err, recs, st)
+	}
+	if recs[0].Rate != 50 || recs[1].Rate != 0 {
+		t.Fatalf("rates %d %d, want 50 0", recs[0].Rate, recs[1].Rate)
+	}
+}
+
+// Records that are read but not kept (no addresses, or options data) count
+// toward the per-packet cap too, so a packet of tiny invalid records costs no
+// more than one of valid ones.
+func TestDecodeRecordCapCountsInvalid(t *testing.T) {
+	d := &Decoder{}
+	var st Stats
+	tmpl := ipfixTemplate(257, 0, ipfixField{4, 1, 0}) // protocol only: never a valid record
+	if _, err := d.DecodeIPFIX(1, ipfix(1, set(2, tmpl, false)), nil, &st); err != nil {
+		t.Fatal(err)
+	}
+	// Two data sets of 30,000 one-byte records each.
+	pkt := ipfix(1, set(257, make([]byte, 30000), false), set(257, make([]byte, 30000), false))
+	st = Stats{}
+	recs, err := d.DecodeIPFIX(1, pkt, nil, &st)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("%v %d", err, len(recs))
+	}
+	if st.Invalid != MaxRecords || st.Truncated != 2 {
+		t.Fatalf("invalid %d truncated %d, want %d and 2", st.Invalid, st.Truncated, MaxRecords)
+	}
+	v9d := &Decoder{}
+	st = Stats{}
+	v9pkt := v9(1, set(0, v9Template(300, 4, 1), true), set(300, make([]byte, 60000), false))
+	if _, err := v9d.DecodeV9(1, v9pkt, nil, &st); err != nil || st.Invalid != MaxRecords || st.Truncated != 1 {
+		t.Fatalf("v9: %v invalid %d truncated %d", err, st.Invalid, st.Truncated)
+	}
+}

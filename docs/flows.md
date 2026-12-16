@@ -45,7 +45,7 @@ Traffic appears a minute or two after the device starts sending: each minute is 
   as one packet of the sampled frame length.
 - **Sampling.** Counters are multiplied by the sampling rate so reports show estimated real traffic. The rate comes,
   in order of preference, from the exporter's **Sampling rate** field in NexusNOC (set it when the device samples
-  but doesn't report the rate), the record itself (v9 field 34 or 50, IPFIX 305 and 306), the sampler the record names (v9 field 48, IPFIX 302) as
+  but doesn't report the rate), the record itself (field 34 or 50, or IPFIX 305 and 306), the sampler the record names (v9 field 48, IPFIX 302) as
   described in the exporter's options data, a rate the options data gives for the whole observation domain, the v5
   header, or the sFlow sample. A rate of 0 or above 16,777,216 is ignored.
 
@@ -68,7 +68,7 @@ Bounds that keep memory and disk use predictable:
 |---|---|
 | Exporters | 64 per tenant, 1,024 per server |
 | Packets per exporter | 5,000 a second, bursts of 10,000 (the rest dropped and counted) |
-| Records per packet | 4,096 |
+| Records per packet | 4,096 read (kept or not) |
 | Templates | 256 per observation domain, 16 domains per exporter, 16,384 per server, 128 fields per template |
 | Keys per tenant and minute | 20,000 (the rest added to the other row) |
 | Keys held in memory | 200,000 across tenants |
