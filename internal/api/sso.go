@@ -682,6 +682,11 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// The re-post must carry this origin in its Origin header, which
+	// /acs/complete checks. Under the site-wide "no-referrer" policy browsers
+	// send "Origin: null" with a form POST, so this page uses "same-origin":
+	// the real origin goes to NexusNOC itself and nothing goes elsewhere.
+	w.Header().Set("Referrer-Policy", "same-origin")
 	_ = samlBounce.Execute(w, map[string]string{"Action": "/api/v1/sso/saml/" + idStr(id) + "/acs/complete", "Response": resp})
 }
 

@@ -74,7 +74,8 @@ minutes) in a cookie sealed with the server key (`internal/secret`, AES-256-GCM)
 to `/api/v1/sso/saml/<tenant>`. Because the IdP posts across sites, the strict cookie is not sent with that post: the
 `/acs` endpoint answers with a small page that re-posts the response from NexusNOC's own origin to `/acs/complete`
 (submitted by `/api/v1/sso/continue.js`, which the strict content security policy allows; without JavaScript the user
-presses **Continue**). `/acs/complete` checks the Origin, reads and deletes the cookie, and only then verifies the
+presses **Continue**). That page is served with `Referrer-Policy: same-origin` instead of the site-wide `no-referrer`,
+because under `no-referrer` browsers send `Origin: null` with a form post. `/acs/complete` checks the Origin, reads and deletes the cookie, and only then verifies the
 response. One started sign-in accepts one response.
 
 ## LDAP / Active Directory
@@ -144,7 +145,8 @@ tenant admin accounts of the same tenant, so only give `sso:manage` holders an I
 
 **Require single sign-on** turns off password sign-in for this tenant's users. A user who tries gets
 `sso_required` (HTTP 403) after the password is checked, so it reveals nothing to someone guessing. It can only be turned
-on while SAML or LDAP is enabled.
+on while SAML or LDAP is enabled. Turning it on does not end sessions that are already open; disable an account, or
+change its role, to end its sessions at once.
 
 **Super admins are exempt**: a local super admin can always sign in with a password, which is the break-glass path if
 the IdP is down or misconfigured. Keep at least one local super admin with a strong password and two-factor

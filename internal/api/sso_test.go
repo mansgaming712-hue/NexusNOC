@@ -1034,3 +1034,32 @@ func TestSSOJITRespectsOtherTenantsDomains(t *testing.T) {
 		t.Fatalf("unclaimed domain: %s", loc)
 	}
 }
+
+// Browsers send "Origin: null" with a form POST made under the "no-referrer"
+// policy every other response carries, which /acs/complete refuses. The
+// bounce page must therefore use a policy under which the re-post carries
+// NexusNOC's own origin.
+func TestSAMLBouncePageReferrerPolicy(t *testing.T) {
+	se := newSSOEnv(t)
+	se.configureSAML(t, se.a)
+	c := se.browser()
+	resp, _ := c.form("/api/v1/sso/saml/"+idStr(se.aID)+"/acs", url.Values{"SAMLResponse": {"PHg+"}}, false)
+	if p := resp.Header.Get("Referrer-Policy"); p != "same-origin" {
+		t.Fatalf("bounce page Referrer-Policy %q: the re-post would carry Origin: null", p)
+	}
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "form-action 'self'") {
+		t.Fatalf("bounce page CSP %q", resp.Header.Get("Content-Security-Policy"))
+	}
+	// An opaque origin is still refused.
+	req, _ := http.NewRequest("POST", se.srv.URL+"/api/v1/sso/saml/"+idStr(se.aID)+"/acs/complete", strings.NewReader("SAMLResponse=PHg%2B"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "null")
+	r, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	if r.Header.Get("Location") != "/#/login?sso_error=cross_origin" {
+		t.Fatalf("Origin: null accepted: %d %s", r.StatusCode, r.Header.Get("Location"))
+	}
+}
