@@ -16,11 +16,15 @@ import (
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 )
 
 // isoMark is written into every name, title and message of tenant A's objects,
 // so a response that leaks any of them is easy to spot.
 const isoMark = "acme-private-7q"
+
+// isoMarkAddr is the source address of tenant A's flow records, which carry no names.
+const isoMarkAddr = "203.0.113.177"
 
 // isolationSkip is the allowlist of routes that hold no tenant-scoped data. Every
 // other route of table() is attacked by TestCrossTenantRouteMatrix, so a new
@@ -41,6 +45,16 @@ var isolationSkip = map[string]string{
 	"GET /api/v1/agent/assignments": "agent credential bound to one tenant (agents_test.go)",
 	"POST /api/v1/agent/results":    "agent credential bound to one tenant (agents_test.go)",
 	"GET /api/v1/routing/{kind}":    "lookup against public BGP and RPKI collectors, no tenant data",
+	// Single sign-on: public sign-in endpoints. They act in the tenant that the
+	// IdP response or the directory sign-in names and can only reach that
+	// tenant's own accounts; cross-tenant attempts are covered in sso_test.go.
+	"POST /api/v1/sso/discover":                   "public sign-in start; answers only how to sign in (TestSSODiscover, TestSSOPublicEndpointsInput)",
+	"POST /api/v1/sso/ldap/login":                 "public directory sign-in into the named tenant's own accounts (TestLDAPSignIn, TestSSOJITRespectsOtherTenantsDomains)",
+	"GET /api/v1/sso/continue.js":                 "static script of the SAML re-post page, no tenant data",
+	"GET /api/v1/sso/saml/{tenant}/metadata":      "public service-provider metadata the IdP needs, addressed by tenant by design",
+	"GET /api/v1/sso/saml/{tenant}/login":         "public SAML redirect to the tenant's own IdP (TestSAMLSignInEndToEnd)",
+	"POST /api/v1/sso/saml/{tenant}/acs":          "public SAML response; audience, destination and request ID bind it to one tenant (TestSAMLSignInRefusals, TestSAMLTenantAdminConfigCeiling)",
+	"POST /api/v1/sso/saml/{tenant}/acs/complete": "same-origin re-post of the SAML response (TestSAMLCompleteNeedsSameOrigin)",
 }
 
 // isoKind maps the path segment before {id} to the fixture it addresses.
@@ -48,6 +62,7 @@ var isoKind = map[string]string{
 	"scans": "scan", "watches": "watch", "devices": "device", "monitors": "monitor", "mtr": "mtr",
 	"incidents": "incident", "rules": "rule", "channels": "channel", "maintenance": "maintenance",
 	"sites": "site", "users": "user", "tokens": "token", "tenants": "tenant", "agents": "agent",
+	"exporters": "exporter", "ticket-integrations": "ticketint",
 }
 
 type isoIDs map[string]int64
@@ -77,6 +92,12 @@ var isoBodies = map[string]func(isoIDs) any{
 	"PUT /api/v1/users/{id}":             func(isoIDs) any { return map[string]string{"role": store.RoleViewer} },
 	"PUT /api/v1/tenants/{id}/targets":   func(isoIDs) any { return map[string]any{"allow": []string{"192.0.2.0/24"}} },
 	"PUT /api/v1/tenants/{id}/hierarchy": func(ids isoIDs) any { return map[string]any{"msp": false, "parent_tenant_id": ids["parent"]} },
+	"PUT /api/v1/flows/exporters/{id}":   func(isoIDs) any { return map[string]any{"name": "renamed", "sampling_rate": 100} },
+	"PUT /api/v1/ticket-integrations/{id}": func(isoIDs) any {
+		return map[string]any{"name": "renamed", "kind": "jira", "enabled": true, "settings": isoTicketSettings()}
+	},
+	"POST /api/v1/ticket-integrations/{id}/test": func(isoIDs) any { return map[string]any{} },
+	"POST /api/v1/incidents/{id}/tickets":        func(ids isoIDs) any { return map[string]any{"integration_id": ids["ticketint"]} },
 }
 
 // isoCreate classifies every write route that has no {id} in its path. probes are
@@ -102,6 +123,19 @@ var isoCreate = map[string]struct {
 	"POST /api/v1/channels":            {why: "creates in the caller's tenant; the body names no object"},
 	"POST /api/v1/tokens":              {why: "mints a token for the caller in the caller's tenant"},
 	"POST /api/v1/msp/customers":       {why: "creates a customer under the caller's own MSP tenant only"},
+	"POST /api/v1/flows/exporters":     {why: "enrolls an address inside the caller's own target scope; the body names no object"},
+	"POST /api/v1/ticket-integrations": {why: "creates in the caller's tenant; the body names no object"},
+	"PUT /api/v1/sso": {probes: []func(isoIDs) any{
+		// The configuration always belongs to the caller's tenant; a tenant field is not part of the API.
+		func(ids isoIDs) any {
+			return map[string]any{"tenant_id": ids["tenant"], "saml": map[string]any{}, "ldap": map[string]any{"enabled": true}}
+		},
+	}},
+	"DELETE /api/v1/sso":         {why: "removes the caller's own tenant's configuration"},
+	"POST /api/v1/sso/ldap/test": {why: "tests the caller's own tenant's directory settings"},
+	"PUT /api/v1/correlation/settings": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any { return map[string]any{"anchor_device_ids": []int64{ids["device"]}} },
+	}},
 	"POST /api/v1/monitors": {probes: []func(isoIDs) any{
 		func(ids isoIDs) any { return isoMonitorBody(map[string]any{"site_id": ids["site"]}) },
 		func(ids isoIDs) any { return isoMonitorBody(map[string]any{"agent_id": ids["agent"]}) },
@@ -148,6 +182,12 @@ var isoQueries = map[string][]func(isoIDs) string{
 	},
 	"GET /api/v1/device-events": {func(ids isoIDs) string { return "device_id=" + ids.s("device") }},
 	"GET /api/v1/topology":      {func(isoIDs) string { return "q=" + isoMark }},
+	"GET /api/v1/flows/top": {
+		func(ids isoIDs) string { return "exporter_id=" + ids.s("exporter") },
+		func(ids isoIDs) string { return "by=conversation&exporter_id=" + ids.s("exporter") },
+	},
+	"GET /api/v1/flows/bandwidth":   {func(ids isoIDs) string { return "exporter_id=" + ids.s("exporter") + "&if_index=1" }},
+	"GET /api/v1/ticket-deliveries": {func(ids isoIDs) string { return "integration_id=" + ids.s("ticketint") }},
 }
 
 // isoControlWant lists id routes whose success answer, for the owning tenant, is
@@ -159,6 +199,12 @@ var isoControlWant = map[string][]int{
 	// The test channel points at a documentation host; delivery may fail, but the
 	// channel was found and tried.
 	"POST /api/v1/channels/{id}/test": {200, 204, 400, 422, 502},
+	// The test call reaches a documentation host that does not answer; the
+	// integration was found and tried (the outcome is in the answer).
+	"POST /api/v1/ticket-integrations/{id}/test": {200, 429},
+	// The resolve route runs earlier in table order; the owner's request then finds
+	// the incident and refuses it as resolved (409), which is not a 404.
+	"POST /api/v1/incidents/{id}/tickets": {200, 202, 409},
 }
 
 // isoListsWithMarker are list routes on which the owning tenant must see its
@@ -167,6 +213,12 @@ var isoListsWithMarker = []string{
 	"/api/v1/monitors", "/api/v1/sites", "/api/v1/incidents", "/api/v1/channels", "/api/v1/rules",
 	"/api/v1/maintenance", "/api/v1/users", "/api/v1/tokens", "/api/v1/agents", "/api/v1/mtr",
 	"/api/v1/snmp/devices", "/api/v1/device-events", "/api/v1/auth/me",
+	"/api/v1/sso", "/api/v1/flows/exporters", "/api/v1/flows/top", "/api/v1/correlation/graph",
+	"/api/v1/ticket-integrations", "/api/v1/ticket-deliveries",
+}
+
+func isoTicketSettings() map[string]any {
+	return map[string]any{"base_url": "https://tickets.example.com", "auth": "cloud", "username": "noc@example.com", "project_key": "OPS", "min_severity": "critical"}
 }
 
 func isoMonitorBody(extra map[string]any) map[string]any {
@@ -267,6 +319,17 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 	create("agent", "/api/v1/agents", map[string]any{"name": tag + " agent", "site_id": ids["site"]})
 	create("mtr", "/api/v1/mtr", map[string]any{"name": tag + " path", "target": fmt.Sprintf("192.0.2.%d", 20+w.seq)})
 	create("device", "/api/v1/snmp/devices", map[string]any{"name": tag + " device", "address": fmt.Sprintf("192.0.2.%d", 40+w.seq), "credential": map[string]string{"version": "2c", "community": "a-community"}})
+	create("exporter", "/api/v1/flows/exporters", map[string]any{"name": tag + " exporter", "address": fmt.Sprintf("192.0.2.%d", 60+w.seq)})
+	create("ticketint", "/api/v1/ticket-integrations", map[string]any{"name": tag + " jira", "kind": "jira", "settings": isoTicketSettings(),
+		"credentials": map[string]any{"token": "a-ticket-token"}})
+	// The tenant's single sign-on configuration (one per tenant; the last seed wins).
+	code, b, _ = w.aAdmin.do("PUT", "/api/v1/sso", map[string]any{
+		"saml": map[string]any{},
+		"ldap": map[string]any{"enabled": true, "url": "ldaps://dc.example.com", "bind_dn": "cn=svc,dc=" + strings.ReplaceAll(tag, " ", "-"),
+			"bind_password": "a-bind-secret", "base_dn": "dc=" + strings.ReplaceAll(tag, " ", "-"), "user_filter": "(uid={username})"},
+		"group_roles": []map[string]string{{"group": tag + " admins", "role": store.RoleOperator}}, "default_role": store.RoleViewer, "jit": true,
+	})
+	must(t, code, 200, b)
 
 	db, now := w.e.st.DB, time.Now().UnixMilli()
 	insert := func(kind, q string, args ...any) {
@@ -288,6 +351,11 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 		w.a, ids["device"], now, tag+" syslog line")
 	insert("", "INSERT INTO snmp_interface_samples(tenant_id,device_id,if_index,observed_ms,sample) VALUES(?,?,1,?,?)",
 		w.a, ids["device"], now, fmt.Sprintf(`{"index":1,"observed_ms":%d,"in_utilization_pct":1}`, now))
+	minute := now - now%60_000 - 60_000
+	insert("", "INSERT INTO flow_minutes(tenant_id,exporter_id,ts_ms,src,dst,proto,src_port,dst_port,in_if,out_if,bytes,packets,flows) VALUES(?,?,?,?,'192.0.2.5',6,443,51000,1,2,90000,60,1)",
+		w.a, ids["exporter"], minute, isoMarkAddr)
+	insert("", "INSERT INTO ticket_deliveries(tenant_id,integration_id,incident_id,ts,action,status,attempts,external_key,error) VALUES(?,?,?,?,'create','failed',1,'',?)",
+		w.a, ids["ticketint"], ids["incident"], now, tag+" delivery error")
 	return ids
 }
 
@@ -296,6 +364,14 @@ func newIsoWorld(t *testing.T) *isoWorld {
 	// The matrix sends a few thousand requests from one address.
 	e.api.apiRate = newLimiter(1<<20, time.Minute)
 	e.api.snmpRate = newLimiter(1<<20, time.Minute)
+	// Ticket integrations run as in production, so their routes answer.
+	ctx, cancel := context.WithCancel(context.Background())
+	tw := &ticket.Worker{Store: e.st, Box: e.api.Box, Policy: e.api.Policy, PolicyFor: e.api.PolicyFor, CorrelationKey: ticket.InstallationKey("iso"),
+		Log: e.api.Log, Backoff: time.Millisecond, Timeout: time.Second}
+	tw.Start(ctx, 1)
+	t.Cleanup(func() { cancel(); tw.Wait() })
+	e.api.Tickets = tw
+	e.api.Alerts.Hook = tw
 	w := &isoWorld{e: e, owner: e.setup()}
 	w.msp2 = atoi(newTenant(t, w.owner, map[string]any{"name": "Provider Two", "msp": true}))
 	aID := newTenant(t, w.owner, map[string]any{"name": isoMark + " tenant", "parent_tenant_id": w.msp2})
@@ -379,7 +455,10 @@ func isoBody(t *testing.T, rt route, key string, ids isoIDs) any {
 	return f(ids)
 }
 
-func leaks(b map[string]any) bool { return strings.Contains(strings.ToLower(jsonString(b)), isoMark) }
+func leaks(b map[string]any) bool {
+	s := strings.ToLower(jsonString(b))
+	return strings.Contains(s, isoMark) || strings.Contains(s, isoMarkAddr)
+}
 
 // tenantDigest hashes every row that belongs to the tenant, in every table that
 // carries tenant_id, plus the tenant row itself.
