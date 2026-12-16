@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -511,6 +512,12 @@ func (s *Server) createMTR(w http.ResponseWriter, r *http.Request) {
 	if err := probe.ValidHost(req.Target); err != nil {
 		bad(w, err.Error())
 		return
+	}
+	// An address literal names its own family; the IPv6 flag only chooses
+	// how a hostname is resolved. A mismatch would trace with the wrong
+	// socket and fail on every round.
+	if ip := net.ParseIP(req.Target); ip != nil {
+		req.IPv6 = ip.To4() == nil
 	}
 	if req.IntervalS == 0 {
 		req.IntervalS = 2

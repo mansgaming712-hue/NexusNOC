@@ -232,6 +232,17 @@ func TestHandleAttribution(t *testing.T) {
 	}
 }
 
+// A Reload before the receiver's first use (as the API does when Run has not
+// started yet) must survive the lazy initialization done by Handle and Run.
+func TestReloadBeforeFirstUse(t *testing.T) {
+	f := setup(t)
+	r := f.receiver()
+	r.Reload(context.Background())
+	if !r.Handle(KindSyslog, netip.MustParseAddr("10.0.0.2"), []byte("<13>hi")) {
+		t.Fatalf("enrolled source refused after Reload (unknown=%d)", r.M.Unknown.Load())
+	}
+}
+
 func TestRateLimit(t *testing.T) {
 	f := setup(t)
 	now := time.Unix(1000, 0)
@@ -359,16 +370,5 @@ func TestRunStoresAndIsolates(t *testing.T) {
 	// An event for a device that is gone is skipped, not an error.
 	if err := r.insert(context.Background(), []Event{{tenant: f.a, Device: f.devA, Kind: KindSyslog, Message: "x", Detail: []Varbind{}}}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// A directory loaded before the receiver was first used survives its setup.
-func TestReloadBeforeFirstUse(t *testing.T) {
-	r := &Receiver{Sources: func(context.Context) ([]snmp.Source, error) {
-		return []snmp.Source{{Tenant: 1, Device: 1, Address: "192.0.2.1"}}, nil
-	}}
-	r.Reload(context.Background())
-	if !r.Handle(KindSyslog, netip.MustParseAddr("192.0.2.1"), []byte("<12>link down")) {
-		t.Fatalf("enrolled source refused after reload: unknown=%d", r.M.Unknown.Load())
 	}
 }
