@@ -23,7 +23,7 @@ test("navigate every tenant workspace at the available width", async ({page},inf
     ["overview","Command center"],["monitors","Monitors"],["mtr","Continuous MTR"],
     ["topology","Network topology"],["routing","BGP intelligence"],["snmp","SNMP devices"],["logs","Logs and traps"],["flows","Flows"],["incidents","Incidents"],["rules","Alert rules"],["channels","Notification channels"],
     ["maintenance","Maintenance windows"],["correlation","Alert correlation"],["integrations","Ticket integrations"],["reports","Reports"],["sites","Sites"],
-    ["users","Users"],["tokens","API tokens"],["agents","Probe agents"],["audit","Audit log"],["system","System"],
+    ["users","Users"],["sso","Single sign-on"],["msp","Customers"],["tokens","API tokens"],["agents","Probe agents"],["audit","Audit log"],["system","System"],
     ["api","API"],["account","Account"],
   ];
   for(const [route,heading] of routes) {

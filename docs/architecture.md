@@ -11,7 +11,7 @@ Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 |---|---|
 | `cmd/nexusnoc` | Entry point: `serve`, `healthcheck`, `migrate`, `reset-password`, `version` |
 | `internal/config` | Reads `NEXUSNOC_*` environment variables, validates them, creates the secret key if none is given |
-| `internal/api` | HTTP server, route table, auth middleware, REST handlers, OpenAPI, SSE, Prometheus metrics, static UI |
+| `internal/api` | HTTP server, route table, auth middleware, tenant resolution and MSP switching ([msp.md](msp.md)), REST handlers, OpenAPI, SSE, Prometheus metrics, static UI |
 | `internal/auth` | Argon2id hashing, password policy, TOTP (RFC 6238), recovery codes, roles and permissions |
 | `internal/monitor` | Scheduler: one loop per monitor with jitter, a bounded worker pool, missed-tick accounting, MTR runner |
 | `internal/probe` | ICMP, TCP, HTTP, TLS, DNS, NTP probes. Each resolves, checks the policy, then connects to that address |
@@ -24,6 +24,8 @@ Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 | `internal/hub` | In-memory publish/subscribe for live events, partitioned by tenant, drops slow subscribers |
 | `internal/secret` | AES-256-GCM sealing of stored credentials, key derived with HKDF-SHA256 |
 | `internal/flow` | NetFlow v5/v9, IPFIX and sFlow v5 collector: decoders, template caches, per-minute top-N aggregation, flow queries |
+| `internal/sso` | SAML 2.0 service provider and LDAP sign-in, group-to-role mapping, just-in-time accounts ([sso.md](sso.md)) |
+| `internal/ticket` | Jira and ServiceNow ticket integrations: delivery worker, rate limits, reconciler ([tickets.md](tickets.md)) |
 | `internal/store` | SQLite (pure Go, WAL mode), migrations, batched writes, rollups, retention |
 | `internal/demo` | Labelled demo: a local lab of simulated hosts on loopback and a seeded tenant |
 | `web/` | React + TypeScript UI built with Vite and embedded in the binary |
