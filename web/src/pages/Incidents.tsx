@@ -38,28 +38,30 @@ export function IncidentsPage() {
         sub="One incident per rule and monitor. Repeated alerts update it instead of opening new ones."
         actions={
           <>
-          <label className="check">
-            <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group correlated alerts
-          </label>
-          <Seg
-            label="Status"
-            value={f}
-            onChange={setF}
-            options={[
-              { value: "active", label: "Active" },
-              { value: "open", label: "Open" },
-              { value: "acknowledged", label: "Acknowledged" },
-              { value: "resolved", label: "Resolved" },
-              { value: "all", label: "All" },
-            ]}
-          />
+            <label className="check">
+              <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group correlated alerts
+            </label>
+            <Seg
+              label="Status"
+              value={f}
+              onChange={setF}
+              options={[
+                { value: "active", label: "Active" },
+                { value: "open", label: "Open" },
+                { value: "acknowledged", label: "Acknowledged" },
+                { value: "resolved", label: "Resolved" },
+                { value: "all", label: "All" },
+              ]}
+            />
           </>
         }
       />
       <Card flush>
         <Async q={q}>
           {(all) => {
-            const list = group ? all.filter((i) => i.correlation !== "child") : all;
+            // A correlated alert is folded into its root only when the root is listed too.
+            const shown = new Set(all.map((i) => i.id));
+            const list = group ? all.filter((i) => !(i.correlation === "child" && i.root_incident_id && shown.has(i.root_incident_id))) : all;
             return list.length === 0 ? (
               <Empty title={f === "active" ? "No active incidents" : "No incidents"}>Incidents open when an alert rule fires and resolve on their own when it recovers.</Empty>
             ) : (

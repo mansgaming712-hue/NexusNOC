@@ -26,9 +26,10 @@ A node's status comes from what was measured:
 - an SNMP device is **up** when its last poll worked, **down** after two failed polls, **suspect** after one, and
   **unknown** while it is pending or refused by policy, credentials or limits.
 
-A node is **reachable** when a path of nodes that are not down leads from it to the top of the graph. An alert on a
-node that is not up is **explained** when the node is not reachable: every one of its paths runs through a node that
-is down. The nearest such down nodes are its **root causes**.
+A node is **cut off** when it is down, or when it is not measured up and every one of its parents is cut off; every
+other node is **reachable**. Only outages cut nodes off: nodes that are not measured and depend on each other in a
+cycle, with nothing down above them, stay reachable. An alert on a node that is not up is **explained** when the node
+is cut off: every one of its paths runs into a node that is down. The nearest such down nodes are its **root causes**.
 
 - **Chain** A → B → C: when A is down, alerts on B and C are explained by A.
 - **Several parents**: a server that depends on two uplinks is explained only while both are down. With one uplink
@@ -125,8 +126,8 @@ no notification has been sent for it because it was correlated).
 - Correlation reads only stored measurements and SNMP inventory. It resolves no host names and contacts nothing.
 - No secret is used, stored or returned. Notifications go through the existing channels and destination policy.
 - Correlated alerts are kept, not dropped: they stay in the incident list (the **Group correlated alerts** switch
-  hides them there), in the root's timeline and in the API. An alert is only held for at most one window before it is
-  notified on its own or through a root.
+  folds them under their root when the root is listed), in the root's timeline and in the API. An alert is only held
+  for at most one window before it is notified on its own or through a root.
 
 ## Limits
 
