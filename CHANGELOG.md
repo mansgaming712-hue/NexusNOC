@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Added
+
+- Loopback end-to-end scripts beside `scripts/feature-smoke.py`: `feature-smoke-extended.py` (incident recovery and webhooks, maintenance and dependency suppression, tenant isolation by id, probe agents, syslog and traps, discovery scans and stopping one, routing watch CRUD, HA failover and fencing), `feature-smoke-auth.py` (setup, roles, SNMPv3 authPriv, SNMP poll rules, MFA recovery codes and disable, password change, session revocation, login throttling, optional hybrid TLS) and `agent-buffer-test.py` (agent offline buffering). Each takes `bin/nexusnoc` and a work directory, starts its own servers, and prints PASS or FAIL per check. They are not run in CI.
+
 ### Fixed
 
 - An MTR target entered as an IPv6 address without ticking **IPv6** (or an IPv4 address with it ticked) was saved and then failed on every round with a socket error. An address literal now sets the address family itself, as ICMP checks already did; the box still chooses how a hostname is resolved. Delete and re-add an affected MTR target.

@@ -93,7 +93,7 @@ try:
     # ---------------- Server A: alerts, maintenance, tenants, agents, syslog/traps, scans ----------------
     PA = free_port(); A = f"http://127.0.0.1:{PA}"
     SYSLOG, TRAP = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
-    start("a", PA, {"NEXUSNOC_SYSLOG_ADDR": f"127.0.0.1:{SYSLOG}", "NEXUSNOC_TRAP_ADDR": f"127.0.0.1:{TRAP}"})
+    start("a", PA, {"NEXUSNOC_SYSLOG_ADDR": f"127.0.0.1:{SYSLOG}", "NEXUSNOC_TRAP_ADDR": f"127.0.0.1:{TRAP}", "NEXUSNOC_ALLOW_CIDRS": "127.0.0.0/24"})
     check("server A ready", ready(A))
     pw = "Ext-Owner-" + secrets.token_hex(6)
     a = Client(A)
@@ -230,6 +230,14 @@ try:
     else:
         check("scan outside allowed range refused", st == 400, (st, j))
     st, j = b.call("GET", f"/api/v1/inventory/scans/{sc['id']}"); check("tenant B cannot read A's scan", st == 404, st)
+    # a loopback /24 sweep runs long enough to be stopped; tenant B can't stop it
+    st, big = a.call("POST", "/api/v1/inventory/scans", {"cidr": "127.0.0.0/24", "ports": list(range(1, 9))})
+    check("start loopback /24 scan", st == 202, (st, big))
+    if st == 202:
+        st, j = b.call("DELETE", f"/api/v1/inventory/scans/{big['id']}"); check("tenant B cannot stop A's scan", st in (404, 409), (st, j))
+        st, j = a.call("DELETE", f"/api/v1/inventory/scans/{big['id']}"); check("stop running scan", st == 204, (st, j))
+        dd = wait(lambda: (lambda r: r if r and r["scan"]["status"] != "running" else None)(a.call("GET", f"/api/v1/inventory/scans/{big['id']}")[1]), 20)
+        check("stopped scan reads cancelled", dd and dd["scan"]["status"] == "cancelled", dd and dd["scan"])
 
     # routing watch CRUD (evidence needs the public RIPEstat API)
     st, w = a.call("POST", "/api/v1/routing/watches", {"prefix": "193.0.0.0/21", "kind": "rpki", "expected_asn": 3333})

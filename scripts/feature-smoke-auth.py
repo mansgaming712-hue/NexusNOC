@@ -134,6 +134,9 @@ try:
     check("other session ended", a.call("GET", "/api/v1/monitors")[0] == 401)
     check("current session still works", m.call("GET", "/api/v1/monitors")[0] == 200)
     check("old password refused", Client(A).login("o@ext2.test", pw)[0] == 401)
+    st, j = m.call("POST", "/api/v1/auth/mfa/disable", {"password": "wrong-" + newpw, "code": codes[1]}); check("MFA disable needs the password", st == 403, (st, j))
+    st, j = m.call("POST", "/api/v1/auth/mfa/disable", {"password": newpw, "code": codes[2]}); check("disable MFA with password and recovery code", st == 204, (st, j))
+    st, j = Client(A).login("o@ext2.test", newpw); check("login no longer asks for MFA", st == 200 and not (j or {}).get("mfa_pending"), j)
 
     # login lockout / rate limit
     codes_seen = [Client(A).login("au@ext2.test", "wrong-" + str(i))[0] for i in range(12)]
