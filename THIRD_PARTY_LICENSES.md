@@ -9,10 +9,17 @@ distribution; the release archives include NexusNOC's LICENSE and the SBOM lists
 
 | Module | Version | Licence |
 |---|---|---|
+| github.com/Azure/go-ntlmssp | v0.1.1 | MIT |
+| github.com/beevik/etree | v1.8.1 | BSD-2-Clause |
+| github.com/crewjam/saml | v0.6.3 | BSD-2-Clause |
 | github.com/dustin/go-humanize | v1.1.0 | MIT |
+| github.com/go-asn1-ber/asn1-ber | v1.5.8 | MIT |
+| github.com/go-ldap/ldap/v3 | v3.4.15 | MIT |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause |
+| github.com/jonboulle/clockwork | v0.5.0 | Apache-2.0 |
 | github.com/miekg/dns | v1.1.73 | BSD-3-Clause |
 | github.com/remyoudompheng/bigfft | v0.0.0-20230129092748 | BSD-3-Clause |
+| github.com/russellhaering/goxmldsig | v1.6.1 | Apache-2.0 |
 | golang.org/x/crypto | v0.59.0 | BSD-3-Clause |
 | golang.org/x/net | v0.63.0 | BSD-3-Clause |
 | golang.org/x/sys | v0.50.0 | BSD-3-Clause |

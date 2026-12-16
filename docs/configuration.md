@@ -10,11 +10,11 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 |---|---|---|
 | `NEXUSNOC_ADDR` | `:8080` | Listen address. The Compose file publishes it on `127.0.0.1` only |
 | `NEXUSNOC_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key. Created with mode 0700 |
-| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open, e.g. `https://noc.example.com`. Used for the Origin check on writes and for cookie `Secure` |
+| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open, e.g. `https://noc.example.com`. Used for the Origin check on writes and for cookie `Secure`. Required for SAML single sign-on |
 | `NEXUSNOC_COOKIE_SECURE` | `true` if the public URL is `https` | Force the `Secure` cookie flag on or off |
 | `NEXUSNOC_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted |
 | `NEXUSNOC_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout |
-| `NEXUSNOC_SECRET_KEY` | generated | **secret.** At least 32 characters. Encrypts stored notification credentials and MFA seeds. If unset, a random key is written to `DATA_DIR/secret.key` (mode 0600) and reused |
+| `NEXUSNOC_SECRET_KEY` | generated | **secret.** At least 32 characters. Encrypts stored notification credentials, MFA seeds and single sign-on secrets (LDAP service password, SAML signing key). If unset, a random key is written to `DATA_DIR/secret.key` (mode 0600) and reused |
 | `NEXUSNOC_METRICS_TOKEN` | empty | **secret.** Enables `/metrics` with `Authorization: Bearer <token>`. With an empty token the endpoint returns 404 |
 | `NEXUSNOC_TLS_CERT_FILE`, `NEXUSNOC_TLS_KEY_FILE` | empty | Certificate chain and key for native HTTPS. Setting them turns on hybrid post-quantum HTTPS (TLS 1.3, X25519MLKEM768 only) with no other change. See [post-quantum-tls.md](post-quantum-tls.md) |
 | `NEXUSNOC_TLS_MODE` | `http`, or `hybrid-required` when a certificate is set | `hybrid-required` or `http`. `http` with a certificate is refused |
@@ -25,6 +25,7 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 | `NEXUSNOC_ALLOW_LINK_LOCAL` | `false` | Allow `169.254.0.0/16` and `fe80::/10`. Cloud metadata addresses stay refused |
 | `NEXUSNOC_ASN_LOOKUP` | `true` | Look up the owner of **public** MTR hop addresses through Team Cymru's DNS service. This sends those public addresses to a third party; set `false` to keep them local |
 | `NEXUSNOC_SMTP_ALLOW_PLAINTEXT` | `false` | Allow email channels to send without TLS. Leave off except for a local relay |
+| `NEXUSNOC_LDAP_ALLOW_PLAINTEXT` | `false` | Allow tenants to use plain `ldap://` without StartTLS for directory sign-in (each tenant must also opt in). Passwords then cross the network in clear text. See [sso.md](sso.md) |
 | `NEXUSNOC_WORKERS` | `128` | Probe worker pool size (1 to 4096) |
 | `NEXUSNOC_RETENTION_RAW_DAYS` | `7` | Days of raw samples (1 to 365) |
 | `NEXUSNOC_RETENTION_AGG_DAYS` | `90` | Days of one-minute rollups (1 to 3650) |

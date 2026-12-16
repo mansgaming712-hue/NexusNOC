@@ -146,9 +146,24 @@ shows the cryptography in use on a running instance.
 - The UI renders network data as text. The Content-Security-Policy allows only same-origin scripts, styles, fonts and
   connections, no inline scripts, no framing (`TestSecurityHeaders`).
 
+## Single sign-on
+
+- SAML responses are verified with crewjam/saml and goxmldsig: a valid signature from a configured IdP certificate on
+  the Response or Assertion, issuer, audience, destination and recipient, validity window, `InResponseTo` bound to a
+  sealed `SameSite=Strict` cookie, and a per-tenant replay store of assertion IDs. SHA-1 signatures, DOCTYPEs and
+  IdP-initiated responses are refused (`TestSAMLRejections`, `TestSAMLTamperedAndWrapping`, `TestSAMLReplayRejected`,
+  `TestSAMLSignInRefusals`).
+- LDAP uses ldaps or StartTLS with certificate and host name checks; plain LDAP needs both a server switch and a
+  tenant opt-in. Usernames are escaped per RFC 4515 and empty passwords are never sent (`TestLDAPFilterInjection`,
+  `TestLDAPEmptyPasswordNeverSent`). Directory connections go through the destination policy.
+- Group mappings can't exceed the configuring administrator's role, and sign-ins through a configuration can't reach
+  another tenant's account, an account above that role or a local super admin (`TestSSORoleMappingEscalation`,
+  `TestSAMLTenantAdminConfigCeiling`). Local super admins keep password sign-in when a tenant requires SSO. See
+  [sso.md](sso.md).
+
 ## Secrets
 
-- Notification credentials and MFA seeds are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
+- Notification credentials, MFA seeds, the LDAP service password and the SAML signing key are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
   `NEXUSNOC_SECRET_KEY` (at least 32 characters) or from a random key generated into the data volume. Each value is
   bound to its owner with additional data, so a sealed value can't be moved to another row.
 - The API never returns stored credentials; the UI shows that one is set and lets you replace it.
