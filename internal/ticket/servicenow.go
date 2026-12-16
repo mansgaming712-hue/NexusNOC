@@ -29,7 +29,12 @@ type serviceNow struct {
 const snowTable = "/api/now/table/incident"
 
 func snowText(s string) string {
-	return snowCodeRe.ReplaceAllString(Truncate(Clean(s), snowTextMax), "")
+	s = Truncate(Clean(s), snowTextMax)
+	// Repeat until stable: "[co[code]de]" would otherwise become "[code]".
+	for snowCodeRe.MatchString(s) {
+		s = snowCodeRe.ReplaceAllString(s, "")
+	}
+	return s
 }
 
 func (n *serviceNow) ref(sysID, number string) (Ref, error) {

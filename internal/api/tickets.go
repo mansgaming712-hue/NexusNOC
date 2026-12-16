@@ -449,6 +449,12 @@ func (s *Server) requestIncidentTicket(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "conflict", "no enabled ticket integration")
 		return
 	}
+	if !s.ticketReqRate.allow(strconv.FormatInt(p.TenantID, 10)) {
+		w.Header().Set("Retry-After", "60")
+		s.audit(r, "incident.ticket_request", "incident:"+idStr(id), "rate_limited")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "too many ticket requests; try again in a minute")
+		return
+	}
 	if !s.Tickets.Request(p.TenantID, id, req.IntegrationID) {
 		fail(w, http.StatusServiceUnavailable, "unavailable", "the ticket queue is full; the ticket will be retried automatically")
 		return

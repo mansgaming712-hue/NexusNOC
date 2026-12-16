@@ -85,6 +85,9 @@ type Server struct {
 	haRate    *limiter
 	// ticketRate bounds connection tests per tenant.
 	ticketRate *limiter
+	// ticketReqRate bounds manual ticket requests per tenant, so a token
+	// can't keep the shared ticket queue full and crowd out other tenants.
+	ticketReqRate *limiter
 }
 
 // Session lifetimes.
@@ -129,6 +132,7 @@ func New(s *Server) *Server {
 	s.scanRate = newLimiter(6, time.Hour)
 	s.haRate = newLimiter(12, time.Minute)
 	s.ticketRate = newLimiter(10, time.Minute)
+	s.ticketReqRate = newLimiter(30, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
 	}

@@ -407,15 +407,22 @@ func Describe(err error, secrets ...string) string {
 	return Redact(s, secrets...)
 }
 
-// Redact removes each secret (4+ characters) from s, strips control
-// characters and caps the result at 300 characters.
+// Redact strips control characters from s, removes each secret (4+
+// characters) and caps the result at 300 characters. Cleaning comes first so
+// a secret split by a control character or extra whitespace can't be joined
+// back together after the replacement.
 func Redact(s string, secrets ...string) string {
+	s = OneLine(s)
 	for _, v := range secrets {
-		if len(v) >= 4 {
-			s = strings.ReplaceAll(s, v, "[redacted]")
+		if len(v) < 4 {
+			continue
+		}
+		s = strings.ReplaceAll(s, v, "[redacted]")
+		if f := OneLine(v); len(f) >= 4 && f != v {
+			s = strings.ReplaceAll(s, f, "[redacted]")
 		}
 	}
-	return Truncate(OneLine(s), 300)
+	return Truncate(s, 300)
 }
 
 func isBidi(r rune) bool {

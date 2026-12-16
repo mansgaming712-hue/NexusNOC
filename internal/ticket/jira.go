@@ -40,8 +40,7 @@ func (j *jira) api() string {
 func (j *jira) text(s string) any {
 	s = Truncate(Clean(s), jiraTextMax)
 	if !j.cloud() {
-		s = noformatRe.ReplaceAllString(s, "")
-		return "{noformat}\n" + s + "\n{noformat}"
+		return "{noformat}\n" + stripNoformat(s) + "\n{noformat}"
 	}
 	var paras []any
 	for _, line := range strings.Split(s, "\n") {
@@ -57,6 +56,16 @@ func (j *jira) text(s string) any {
 }
 
 var noformatRe = regexp.MustCompile(`(?i)\{noformat[^}]*\}`)
+
+// stripNoformat removes every {noformat} macro, repeating until none is
+// left: one pass over "{no{noformat}format}" would join the halves into a
+// new macro that closes the block and lets wiki markup render.
+func stripNoformat(s string) string {
+	for noformatRe.MatchString(s) {
+		s = noformatRe.ReplaceAllString(s, "")
+	}
+	return s
+}
 
 func (j *jira) ref(key, id string) (Ref, error) {
 	if !jiraKeyRe.MatchString(key) || (id != "" && !jiraIDRe.MatchString(id)) {

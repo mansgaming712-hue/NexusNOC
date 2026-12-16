@@ -65,6 +65,8 @@ a minute, two at a time per server.
 - The alert engine never waits for a ticket system. Changes go into a bounded in-memory queue (1,000 jobs, split over
   4 workers by incident so a ticket is always created before it is commented on or resolved). When the queue is full
   the change is logged as **dropped**; an opening that would have filed a ticket is picked up by the reconciler.
+  Changes still queued when the server stops are recorded the same way, so a ticket owed at shutdown is filed after
+  the restart.
 - Each call is tried up to 4 times with exponential backoff (waits of 2 s, 6 s and 18 s; never more than 30 s) on network errors,
   timeouts, HTTP 408, 429 and 5xx. Other 4xx answers are not retried; fix the settings and the reconciler tries again.
 - Every 2 minutes a reconciler retries tickets that were never created for incidents still open, and resolves tickets
@@ -136,7 +138,7 @@ info, query or fragment, and a token or password needs its URL; otherwise the se
 | `POST /api/v1/ticket-integrations/{id}/test` | `alerts:write`, session | Returns the activity row (`status` `sent` or `failed`, `error`) |
 | `GET /api/v1/ticket-deliveries` | `read` | `integration_id`, `limit` (up to 1,000) |
 | `GET /api/v1/incidents/{id}/tickets` | `read` | Ticket key, link, state and last error per integration |
-| `POST /api/v1/incidents/{id}/tickets` | `incidents:write` | `{"integration_id": 0}` (0 or omitted: every enabled integration). 202 when queued |
+| `POST /api/v1/incidents/{id}/tickets` | `incidents:write` | `{"integration_id": 0}` (0 or omitted: every enabled integration). 202 when queued; 429 after 30 requests a minute per tenant |
 
 Example Jira Cloud integration:
 

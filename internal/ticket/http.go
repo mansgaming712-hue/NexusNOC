@@ -66,7 +66,9 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 		return permanentf("response too large")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return &HTTPError{Status: resp.StatusCode, Message: Redact(remoteError(raw), c.secrets...)}
+		// Redact before cutting to length, so a secret the server echoes
+		// near the cut can't survive in part.
+		return &HTTPError{Status: resp.StatusCode, Message: Truncate(Redact(remoteError(raw), c.secrets...), 200)}
 	}
 	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil
@@ -119,7 +121,8 @@ func remoteError(raw []byte) string {
 			parts = append(parts, s)
 		}
 	}
-	return Truncate(OneLine(strings.Join(parts, "; ")), 200)
+	// Bounded by maxResponse; the caller redacts, then truncates.
+	return OneLine(strings.Join(parts, "; "))
 }
 
 // New returns the provider for kind. hc must be a policy-bound client

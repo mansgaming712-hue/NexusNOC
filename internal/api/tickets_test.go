@@ -491,3 +491,45 @@ func TestTicketServerCredentials(t *testing.T) {
 		t.Fatalf("%d %v", code, b)
 	}
 }
+
+// Manual ticket requests are limited per tenant, so an API token can't keep
+// the shared ticket queue full and push other tenants' work out of it.
+func TestTicketManualRequestRateLimit(t *testing.T) {
+	e := newTicketEnv(t, ticket.EnvCredentials{})
+	owner := e.setup()
+	j := newMiniJira(t)
+	admin := createTenantUser(t, owner, "Delta", "admin@delta.example", "tenant_admin")
+	code, b, _ := admin.do("POST", "/api/v1/ticket-integrations", jiraReq(j.srv.URL, "delta-token"))
+	must(t, code, 201, b)
+	inc := strconv.FormatInt(e.incident(e.tenantID("Delta"), "critical"), 10)
+	limited := false
+	for i := 0; i < 40; i++ {
+		code, b, h := admin.do("POST", "/api/v1/incidents/"+inc+"/tickets", map[string]any{})
+		if code == 429 {
+			if h.Get("Retry-After") == "" || i < 30 {
+				t.Fatalf("limited after %d requests: %v", i, b)
+			}
+			limited = true
+			break
+		}
+		must(t, code, 202, b)
+	}
+	if !limited {
+		t.Fatal("manual ticket requests are not rate limited")
+	}
+	// Another tenant has its own budget.
+	other := createTenantUser(t, owner, "Epsilon", "admin@epsilon.example", "tenant_admin")
+	code, b, _ = other.do("POST", "/api/v1/ticket-integrations", jiraReq(j.srv.URL, "eps-token"))
+	must(t, code, 201, b)
+	incE := strconv.FormatInt(e.incident(e.tenantID("Epsilon"), "critical"), 10)
+	if code, b, _ := other.do("POST", "/api/v1/incidents/"+incE+"/tickets", map[string]any{}); code != 202 {
+		t.Fatalf("other tenant limited: %d %v", code, b)
+	}
+	// Still one ticket for the incident however often it was requested.
+	waitFor(t, "tickets", func() bool { c, _, _, _ := j.counts(); return c >= 2 })
+	waitFor(t, "queue drained", func() bool { return e.worker.Pending() == 0 })
+	time.Sleep(200 * time.Millisecond)
+	if c, _, _, _ := j.counts(); c != 2 {
+		t.Fatalf("issues %d, want one per tenant", c)
+	}
+}

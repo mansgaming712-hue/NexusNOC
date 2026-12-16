@@ -84,6 +84,10 @@ type Worker struct {
 	tests   chan struct{}
 	started atomic.Bool
 	wg      sync.WaitGroup
+	// qmu guards stopped: once the worker stops, nothing more is queued
+	// and what was still queued is recorded for the reconciler.
+	qmu     sync.RWMutex
+	stopped bool
 	mu      sync.Mutex
 	buckets map[int64]*bucket
 }
@@ -125,14 +129,60 @@ func (w *Worker) Start(ctx context.Context, shards int) {
 	w.buckets = map[int64]*bucket{}
 	w.tests = make(chan struct{}, maxTests)
 	w.shards = make([]chan job, shards)
+	var runs sync.WaitGroup
 	for i := range w.shards {
 		w.shards[i] = make(chan job, max(1, QueueSize/shards))
-		w.wg.Add(1)
-		go w.run(ctx, w.shards[i])
+		runs.Add(1)
+		go func(jobs chan job) {
+			defer runs.Done()
+			w.run(ctx, jobs)
+		}(w.shards[i])
 	}
-	w.wg.Add(1)
+	w.wg.Add(2)
 	go w.reconciler(ctx)
+	go func() {
+		defer w.wg.Done()
+		<-ctx.Done()
+		w.qmu.Lock()
+		w.stopped = true
+		w.qmu.Unlock()
+		runs.Wait()
+		w.drain()
+	}()
 	w.started.Store(true)
+}
+
+// drain records every job still queued at shutdown as dropped, leaving a
+// failed link behind where a ticket is still owed, so the reconciler files it
+// after the restart instead of losing it.
+func (w *Worker) drain() {
+	// Nothing sends or receives any more: the workers have returned and
+	// send refuses once stopped is set.
+	for _, ch := range w.shards {
+		for len(ch) > 0 {
+			w.Dropped.Add(1)
+			w.recordDrop(<-ch, "server shutting down")
+		}
+	}
+}
+
+// send queues j without blocking; it fails when the shard is full or the
+// worker has stopped.
+func (w *Worker) send(j job) bool {
+	if !w.started.Load() {
+		return false
+	}
+	w.qmu.RLock()
+	defer w.qmu.RUnlock()
+	if w.stopped {
+		return false
+	}
+	select {
+	case w.shards[j.incidentID%int64(len(w.shards))] <- j:
+		return true
+	default:
+		return false
+	}
 }
 
 // Wait blocks until the workers have stopped.
@@ -170,21 +220,27 @@ func (w *Worker) Request(tenantID, incidentID, integrationID int64) bool {
 }
 
 func (w *Worker) enqueue(j job) bool {
-	if w.started.Load() {
-		select {
-		case w.shards[j.incidentID%int64(len(w.shards))] <- j:
-			return true
-		default:
+	if w.send(j) {
+		return true
+	}
+	reason := "ticket queue full"
+	if !w.started.Load() {
+		reason = "ticket worker not running"
+	} else {
+		w.qmu.RLock()
+		if w.stopped {
+			reason = "server shutting down"
 		}
+		w.qmu.RUnlock()
 	}
 	w.Dropped.Add(1)
-	w.recordDrop(j)
+	w.recordDrop(j, reason)
 	return false
 }
 
 // recordDrop logs a dropped job and leaves a failed link behind, so the
 // reconciler creates the ticket later instead of losing it.
-func (w *Worker) recordDrop(j job) {
+func (w *Worker) recordDrop(j job, reason string) {
 	ctx := context.Background()
 	if w.Store == nil {
 		return
@@ -202,7 +258,7 @@ func (w *Worker) recordDrop(j job) {
 			continue
 		}
 		id := inc.ID
-		_ = w.Store.AddTicketDelivery(ctx, store.TicketDelivery{TenantID: j.tenantID, IntegrationID: g.ID, IncidentID: &id, Action: actionLog(j.action), Status: "dropped", Error: "ticket queue full"})
+		_ = w.Store.AddTicketDelivery(ctx, store.TicketDelivery{TenantID: j.tenantID, IntegrationID: g.ID, IncidentID: &id, Action: actionLog(j.action), Status: "dropped", Error: reason})
 		if j.action == ActionOpened && inc.Status != store.IncidentResolved {
 			// The reconciler files without checking severity, so only leave a
 			// link behind for an incident that would have got a ticket.
@@ -210,7 +266,7 @@ func (w *Worker) recordDrop(j job) {
 				continue
 			}
 			if l, err := w.Store.ClaimTicketLink(ctx, j.tenantID, g.ID, inc.ID, w.correlation(inc)); err == nil && l.ExternalKey == "" {
-				l.State, l.LastError = store.TicketFailed, "ticket queue full; will retry"
+				l.State, l.LastError = store.TicketFailed, reason+"; will retry"
 				_ = w.Store.SaveTicketLink(ctx, l)
 			}
 		}
@@ -228,12 +284,18 @@ func actionLog(a string) string {
 }
 
 func (w *Worker) run(ctx context.Context, jobs chan job) {
-	defer w.wg.Done()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case j := <-jobs:
+			if ctx.Err() != nil {
+				// select picks at random when both are ready: a job taken
+				// after the stop must not be run with a dead context and lost.
+				w.Dropped.Add(1)
+				w.recordDrop(j, "server shutting down")
+				return
+			}
 			w.process(ctx, j)
 		}
 	}
@@ -275,12 +337,10 @@ func (w *Worker) ReconcileOnce(ctx context.Context) int {
 	n := 0
 	for _, x := range work {
 		j := job{tenantID: x.TenantID, incidentID: x.IncidentID, integrationID: x.IntegrationID, action: x.Action, force: true}
-		select {
-		case w.shards[j.incidentID%int64(len(w.shards))] <- j:
-			n++
-		default:
-			return n // full; the rest waits for the next round
+		if !w.send(j) {
+			return n // full or stopping; the rest waits for the next round
 		}
+		n++
 	}
 	return n
 }
