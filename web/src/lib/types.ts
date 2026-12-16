@@ -207,6 +207,8 @@ export interface User {
   disabled: boolean;
   created_at: number;
   last_login: number;
+  /** Where the account signs in: local (password), saml or ldap. Present in user lists. */
+  auth_source?: "local" | "saml" | "ldap";
 }
 
 export interface Tenant {
@@ -224,6 +226,55 @@ export interface Me {
   tenant: Tenant;
   user: User;
   version: string;
+  auth_source?: "local" | "saml" | "ldap";
+  /** False for accounts created by single sign-on, which have no password. */
+  password_login?: boolean;
+}
+
+export interface SSOGroupRole {
+  group: string;
+  role: string;
+}
+
+export interface SSOConfig {
+  configured: boolean;
+  saml: {
+    enabled: boolean;
+    idp_entity_id: string;
+    idp_sso_url: string;
+    idp_certs: string;
+    email_attr: string;
+    name_attr: string;
+    groups_attr: string;
+    sp_entity_id: string;
+    sp_acs_url: string;
+    sp_cert: string;
+  };
+  ldap: {
+    enabled: boolean;
+    url: string;
+    start_tls: boolean;
+    allow_plaintext: boolean;
+    ca_cert: string;
+    bind_dn: string;
+    bind_password_configured: boolean;
+    base_dn: string;
+    user_filter: string;
+    email_attr: string;
+    name_attr: string;
+    group_attr: string;
+  };
+  group_roles: SSOGroupRole[];
+  default_role: string;
+  jit: boolean;
+  sso_required: boolean;
+  domains: string[];
+  max_role: string;
+  updated_at: number;
+  public_url_configured: boolean;
+  ldap_plaintext_allowed: boolean;
+  can_edit_domains: boolean;
+  assignable_roles: string[];
 }
 
 export interface SLA {

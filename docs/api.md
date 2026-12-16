@@ -38,6 +38,7 @@ Browser sessions are required for session management and publication controls. D
 | `audit:read` | ✓ | ✓ | | ✓ | |
 | `tenants:manage` | ✓ | | | | |
 | `settings:manage` | ✓ | | | | |
+| `sso:manage` | ✓ | ✓ | | | |
 
 ## Conventions
 
@@ -55,6 +56,7 @@ Browser sessions are required for session management and publication controls. D
 |---|---|
 | Health | `GET /healthz`, `GET /readyz` (503 when the database is unreachable or sample writes have failed for over 30 s), `GET /metrics` (Prometheus) |
 | Setup and auth | `GET/POST /api/v1/setup`, `POST /auth/login`, `/auth/mfa`, `/auth/logout`, `GET /auth/me`, `POST /auth/password`, `/auth/mfa/setup`, `/auth/mfa/enable`, `/auth/mfa/disable`, `GET/DELETE /auth/sessions` |
+| Single sign-on | `GET/PUT/DELETE /sso`, `POST /sso/ldap/test` (session, `sso:manage`); public `POST /sso/discover`, `POST /sso/ldap/login`, `GET /sso/saml/{tenant}/metadata`, `GET /sso/saml/{tenant}/login`, `POST /sso/saml/{tenant}/acs`, `POST /sso/saml/{tenant}/acs/complete`, `GET /sso/continue.js`. See [sso.md](sso.md) |
 | Live | `GET /api/v1/overview`, `GET /api/v1/events` (Server-Sent Events; 503 `busy` when the server or tenant already has its maximum of open streams), `GET /api/v1/system` |
 | Sites | `GET/POST /sites`, `DELETE /sites/{id}` |
 | Monitors | `GET/POST /monitors`, `POST /monitors/test`, `GET/PUT/DELETE /monitors/{id}`, `GET /monitors/{id}/samples`, `/rollups`, `/sla` |

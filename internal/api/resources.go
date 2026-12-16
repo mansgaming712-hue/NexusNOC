@@ -1076,13 +1076,33 @@ func (s *Server) deleteMaintenance(w http.ResponseWriter, r *http.Request) {
 
 // ---------- users, roles, tokens ----------
 
+// userRow is a user as listed to administrators, with where the account signs in.
+type userRow struct {
+	store.User
+	AuthSource string `json:"auth_source"` // local, saml or ldap
+}
+
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListUsers(r.Context(), getP(r).TenantID)
+	tenant := getP(r).TenantID
+	list, err := s.Store.ListUsers(r.Context(), tenant)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, emptyIfNil(list))
+	sources, err := s.Store.UserAuthSources(r.Context(), tenant)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	out := make([]userRow, 0, len(list))
+	for _, u := range list {
+		src := sources[u.ID]
+		if src == "" {
+			src = "local"
+		}
+		out = append(out, userRow{User: u, AuthSource: src})
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {

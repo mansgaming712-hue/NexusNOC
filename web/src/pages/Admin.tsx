@@ -180,7 +180,8 @@ export function UsersPage() {
                     return (
                       <tr key={u.id}>
                         <td className="name">
-                          {u.name} {self && <span className="badge">you</span>}
+                          {u.name} {self && <span className="badge">you</span>}{" "}
+                          {u.auth_source && u.auth_source !== "local" && <span className="badge">{u.auth_source === "saml" ? "SAML" : "LDAP"}</span>}
                           <div className="sub">{u.email}</div>
                         </td>
                         <td>
@@ -857,6 +858,12 @@ function MFACard() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [err, setErr] = useState("");
   const enabled = s.me.user.mfa_enabled;
+  if (s.me.auth_source === "saml" && s.me.password_login === false && !enabled)
+    return (
+      <Card title="Two-factor authentication">
+        <p className="muted">You sign in through your organization&apos;s identity provider, which handles two-factor authentication. NexusNOC does not ask for its own code on these sign-ins.</p>
+      </Card>
+    );
   return (
     <Card title="Two-factor authentication">
       {err && (
@@ -889,9 +896,11 @@ function MFACard() {
           }}
         >
           <p className="small muted">On. You are asked for a code from your authenticator app at sign-in.</p>
-          <Field label="Password">
-            <input type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          </Field>
+          {s.me.password_login !== false && (
+            <Field label="Password">
+              <input type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            </Field>
+          )}
           <Field label="Code or recovery code">
             <input required autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
@@ -999,7 +1008,16 @@ export function AccountPage() {
     <>
       <PageHead title="Account" sub={`${s.me.user.name} · ${s.me.user.email} · ${ROLE_LABEL[s.me.user.role] ?? s.me.user.role} in ${s.me.tenant.name}`} />
       <div className="grid cols-2">
-        <PasswordCard />
+        {s.me.password_login === false ? (
+          <Card title="Password">
+            <p className="muted">
+              This account signs in through your organization&apos;s single sign-on ({s.me.auth_source === "ldap" ? "LDAP directory" : "SAML identity provider"}), so it has no NexusNOC password. Change your password
+              with your identity provider.
+            </p>
+          </Card>
+        ) : (
+          <PasswordCard />
+        )}
         <MFACard />
       </div>
       <div style={{ marginTop: 16 }}>

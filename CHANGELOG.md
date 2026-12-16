@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Added
+
+- Single sign-on. Tenant and super admins can set up SAML 2.0 (service-provider initiated, signed responses or assertions checked for issuer, audience, destination, validity window, request ID and replay) and LDAP / Active Directory sign-in (ldaps or StartTLS, escaped user filter, empty passwords refused) under **Administer → Single sign-on**, with the new `sso:manage` permission. Directory groups map to roles no higher than the configuring administrator's, accounts can be created on first sign-in, and a tenant can require single sign-on while local super admins keep password sign-in as a break-glass path. The sign-in page gains **Sign in with SSO** and a directory username and password form. Every sign-in, provisioning, role change and configuration change is audited. Plain `ldap://` needs `NEXUSNOC_LDAP_ALLOW_PLAINTEXT=true`. [Single sign-on](docs/sso.md)
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

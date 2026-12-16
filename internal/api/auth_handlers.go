@@ -167,6 +167,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
+	if u.PasswordHash == "" {
+		// Accounts created by single sign-on have no password. Refuse like an
+		// unknown account, without counting a failure, so guessing can't lock
+		// them out of their identity provider sign-in.
+		auth.VerifyDummy(req.Password)
+		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "failed")
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
+		return
+	}
 	now := store.Now()
 	if u.LockedUntil > now {
 		auth.VerifyDummy(req.Password)
@@ -184,6 +193,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "failed")
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
+	}
+	// A tenant that requires single sign-on refuses password sign-in, except
+	// for super admins (the break-glass accounts). This is checked only after
+	// the password, so it reveals nothing about accounts to a guesser.
+	if u.Role != store.RoleSuperAdmin {
+		required, err := s.Store.SSORequired(ctx, u.TenantID)
+		if err != nil {
+			internal(w, s, err)
+			return
+		}
+		if required {
+			s.loginIP.refund("login:" + rateKey(ip))
+			s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "sso_required")
+			fail(w, http.StatusForbidden, "sso_required", "your organization signs in with single sign-on")
+			return
+		}
 	}
 	csrf, err := s.startSession(w, r, u, !u.MFAEnabled)
 	if errors.Is(err, store.ErrNotFound) {
@@ -331,6 +356,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if p.Session != nil {
 		out["csrf"] = p.Session.CSRF
 	}
+	// Where the account signs in, so the interface can hide the password
+	// form from accounts that only sign in through single sign-on.
+	src, _, err := s.Store.UserAuthSource(r.Context(), p.User.TenantID, p.User.ID)
+	if err != nil || src == "" {
+		src = "local"
+	}
+	out["auth_source"], out["password_login"] = src, p.User.PasswordHash != ""
 	writeJSON(w, 200, out)
 }
 
@@ -445,7 +477,13 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if ok, _ := auth.VerifyPassword(req.Password, p.User.PasswordHash); !ok || !s.checkSecondFactor(ctx, p.User, req.Code) {
+	// An account created by directory (LDAP) sign-in has no local password;
+	// for it the second factor alone confirms the change.
+	passwordOK := p.User.PasswordHash == ""
+	if !passwordOK {
+		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
+	}
+	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
 		s.audit(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
