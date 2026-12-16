@@ -213,12 +213,17 @@ type Engine struct {
 	// Demo marks notifications as demo data.
 	Demo bool
 
+	// CorrelationWindow is the correlation window of tenants that never saved
+	// correlation settings; 0 turns correlation off for them.
+	CorrelationWindow time.Duration
+
 	mu        sync.Mutex
 	state     map[string]*ruleState
 	baselines map[int64]*Baseline
 	failRun   map[int64]int // consecutive failures per monitor
 	rules     map[int64]cachedRules
 	limiter   map[int64]*bucket
+	corr      correlationState
 }
 
 type cachedRules struct {
@@ -236,9 +241,9 @@ type bucket struct {
 
 // New creates an engine.
 func New(st *store.Store, n Dispatcher, h *hub.Hub) *Engine {
-	return &Engine{Store: st, Notifier: n, Hub: h, Now: time.Now,
+	return &Engine{Store: st, Notifier: n, Hub: h, Now: time.Now, CorrelationWindow: DefaultCorrelationWindow,
 		state: map[string]*ruleState{}, baselines: map[int64]*Baseline{}, failRun: map[int64]int{},
-		rules: map[int64]cachedRules{}, limiter: map[int64]*bucket{}}
+		rules: map[int64]cachedRules{}, limiter: map[int64]*bucket{}, corr: newCorrelationState()}
 }
 
 // InvalidateRules drops a tenant's cached rules after an API change.
@@ -351,50 +356,92 @@ func (e *Engine) evaluate(ctx context.Context, r store.Rule, m subject, v float6
 	}
 }
 
-func (e *Engine) suppressed(ctx context.Context, m subject) string {
-	var mid int64
+func (m subject) monitorID() int64 {
 	if m.MonitorID != nil {
-		mid = *m.MonitorID
+		return *m.MonitorID
 	}
-	if in, _ := e.Store.InMaintenance(ctx, m.TenantID, mid, e.Now().UnixMilli()); in {
-		return "maintenance window"
+	return 0
+}
+
+func (e *Engine) inMaintenance(ctx context.Context, m subject) bool {
+	in, _ := e.Store.InMaintenance(ctx, m.TenantID, m.monitorID(), e.Now().UnixMilli())
+	return in
+}
+
+// dependencySuppressed is the dependency check used when correlation is off:
+// an alert is suppressed while every monitor it depends on is down.
+func (e *Engine) dependencySuppressed(ctx context.Context, m subject) string {
+	ids, err := ParseDependsOn(m.Dependency)
+	if err != nil || len(ids) == 0 {
+		return ""
 	}
-	if dep := m.Dependency; dep != "" {
-		if id, err := strconv.ParseInt(dep, 10, 64); err == nil && id != mid && e.Down(id) {
-			if parent, err := e.Store.GetMonitor(ctx, m.TenantID, id); err == nil {
-				return "parent " + parent.Name + " is down"
-			}
+	var names []string
+	for _, id := range ids {
+		if id == m.monitorID() || !e.Down(id) {
+			return ""
 		}
+		parent, err := e.Store.GetMonitor(ctx, m.TenantID, id)
+		if err != nil {
+			return ""
+		}
+		names = append(names, parent.Name)
 	}
-	return ""
+	if len(names) == 1 {
+		return "parent " + names[0] + " is down"
+	}
+	return "parents " + strings.Join(names, ", ") + " are down"
 }
 
 func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, fp string, st *ruleState) {
-	if why := e.suppressed(ctx, m); why != "" {
+	if e.inMaintenance(ctx, m) {
+		e.publish(m.TenantID, "alert.suppressed", map[string]any{"rule_id": r.ID, "monitor_id": m.MonitorID, "snmp_device_id": m.DeviceID, "reason": "maintenance window", "value": v})
+		return
+	}
+	set, _ := e.CorrelationSettings(ctx, m.TenantID)
+	if key := m.key(); set.Enabled && key != "" {
+		e.fireCorrelated(ctx, r, m, v, fp, st, set, key)
+		return
+	}
+	if why := e.dependencySuppressed(ctx, m); why != "" {
 		e.publish(m.TenantID, "alert.suppressed", map[string]any{"rule_id": r.ID, "monitor_id": m.MonitorID, "snmp_device_id": m.DeviceID, "reason": why, "value": v})
 		return
 	}
-	title := fmt.Sprintf("%s: %s %s %s (now %s)", m.Name, r.Metric, r.Op, fmtNum(r.Threshold), fmtNum(v))
-	rid := r.ID
-	inc, isNew, err := e.Store.OpenIncident(ctx, &store.Incident{TenantID: m.TenantID, RuleID: &rid, MonitorID: m.MonitorID, DeviceID: m.DeviceID, Fingerprint: fp, Title: title, Severity: r.Severity, LastValue: &v})
+	inc, isNew, err := e.Store.OpenIncident(ctx, e.newIncident(r, m, v, fp))
 	if err != nil || !isNew {
 		return
 	}
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
-	e.publish(m.TenantID, "incident.opened", inc)
+	e.opened(ctx, r, m, inc)
+	e.notifyOpened(ctx, r, m, inc, st, nil)
+}
 
-	e.mu.Lock()
-	cool := r.CooldownS > 0 && !st.lastNotified.IsZero() && e.Now().Sub(st.lastNotified) < time.Duration(r.CooldownS)*time.Second
-	if !cool {
-		st.lastNotified = e.Now()
+func (e *Engine) newIncident(r store.Rule, m subject, v float64, fp string) *store.Incident {
+	rid := r.ID
+	title := fmt.Sprintf("%s: %s %s %s (now %s)", m.Name, r.Metric, r.Op, fmtNum(r.Threshold), fmtNum(v))
+	return &store.Incident{TenantID: m.TenantID, RuleID: &rid, MonitorID: m.MonitorID, DeviceID: m.DeviceID, Fingerprint: fp, Title: title, Severity: r.Severity, LastValue: &v}
+}
+
+func (e *Engine) opened(ctx context.Context, r store.Rule, m subject, inc *store.Incident) {
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + inc.Title + " · " + m.Description})
+	e.publish(m.TenantID, "incident.opened", inc)
+}
+
+// notifyOpened sends the opening notification of a root or standalone incident,
+// listing the alerts correlated to it.
+func (e *Engine) notifyOpened(ctx context.Context, r store.Rule, m subject, inc *store.Incident, st *ruleState, children []store.Incident) {
+	if st != nil {
+		e.mu.Lock()
+		cool := r.CooldownS > 0 && !st.lastNotified.IsZero() && e.Now().Sub(st.lastNotified) < time.Duration(r.CooldownS)*time.Second
+		if !cool {
+			st.lastNotified = e.Now()
+		}
+		e.mu.Unlock()
+		if cool {
+			_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "notify_skipped", Actor: "system", Message: "Cooldown active; no notification sent"})
+			return
+		}
 	}
-	e.mu.Unlock()
-	if cool {
-		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "notify_skipped", Actor: "system", Message: "Cooldown active; no notification sent"})
-		return
-	}
-	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.opened", Title: title, Severity: r.Severity, Status: store.IncidentOpen,
-		Body: m.Description, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
+	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, withChildren(notify.Message{Event: "incident.opened", Title: inc.Title, Severity: r.Severity, Status: store.IncidentOpen,
+		Body: m.Description, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo}, children))
 }
 
 func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64, fp string) {
@@ -406,11 +453,20 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 		return
 	}
 	msg := fmt.Sprintf("Recovered: %s is %s (threshold %s %s)", r.Metric, fmtNum(v), r.Op, fmtNum(r.Threshold))
-	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
 	inc.Status = store.IncidentResolved
+	if inc.Silent {
+		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg + ". No notification: this alert was correlated and never notified on its own."})
+		e.publish(m.TenantID, "incident.resolved", inc)
+		return
+	}
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
 	e.publish(m.TenantID, "incident.resolved", inc)
-	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.resolved", Title: m.Name + ": recovered", Severity: r.Severity,
-		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
+	children, _ := e.Store.ActiveChildren(ctx, m.TenantID, inc.ID)
+	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, withChildren(notify.Message{Event: "incident.resolved", Title: m.Name + ": recovered", Severity: r.Severity,
+		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo}, children))
+	if len(children) > 0 {
+		e.RootResolved(ctx, m.TenantID, inc.ID)
+	}
 }
 
 // AllowNotification reserves one notification from the tenant budget shared by alerts and tests.

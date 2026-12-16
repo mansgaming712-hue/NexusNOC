@@ -51,6 +51,9 @@ type Config struct {
 	TrapAddr     string
 	LogLevel     string
 	SMTPInsecure bool
+	// CorrelationWindow is the alert correlation window of tenants without
+	// their own setting; 0 turns correlation off for them.
+	CorrelationWindow time.Duration
 }
 
 func env(k, def string) string {
@@ -136,6 +139,12 @@ func Load() (*Config, error) {
 	add(err)
 	c.Workers, err = envInt("NEXUSNOC_WORKERS", 128, 1, 4096)
 	add(err)
+	corr, err := envInt("NEXUSNOC_CORRELATION_WINDOW_S", 120, 0, 3600)
+	add(err)
+	if corr > 0 && corr < 10 {
+		add(errors.New("NEXUSNOC_CORRELATION_WINDOW_S must be 0 (off) or 10 to 3600"))
+	}
+	c.CorrelationWindow = time.Duration(corr) * time.Second
 	raw, err := envInt("NEXUSNOC_RETENTION_RAW_DAYS", 7, 1, 365)
 	add(err)
 	agg, err := envInt("NEXUSNOC_RETENTION_AGG_DAYS", 90, 1, 3650)

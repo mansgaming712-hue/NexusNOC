@@ -74,6 +74,56 @@ export interface Incident {
   resolved_at: number;
   last_value: number | null;
   snmp_device_id?: number;
+  // Alert correlation: "" (standalone), "root", "child" (explained by root_incident_id),
+  // "pending" (held for the correlation window) or "released" (opened on its own after a hold).
+  correlation: "" | "root" | "child" | "pending" | "released";
+  root_incident_id: number | null;
+  root_node?: string;
+  root_cause?: string;
+  hold_until?: number;
+  silent: boolean;
+}
+
+export interface CorrelationSettings {
+  enabled: boolean;
+  window_s: number;
+  use_topology: boolean;
+  anchor_device_ids: number[];
+  updated_at: number;
+  updated_by: number;
+}
+
+export interface CorrelationSettingsView extends CorrelationSettings {
+  // false while the tenant uses the server default (NEXUSNOC_CORRELATION_WINDOW_S)
+  stored: boolean;
+  limits: { min_window_s: number; max_window_s: number; max_anchors: number };
+}
+
+export interface GraphNode {
+  key: string;
+  kind: "monitor" | "snmp_device";
+  id: number;
+  name: string;
+  status: "up" | "down" | "suspect" | "unknown";
+  parents: string[];
+  reachable: boolean;
+  suppressed: boolean;
+  root_causes: string[];
+}
+
+export interface CorrelationGraph {
+  settings: CorrelationSettings;
+  nodes: GraphNode[];
+  edges: { child: string; parent: string; source: "explicit" | "association" | "topology" }[];
+  links: { a: string; b: string }[];
+  truncated: boolean;
+}
+
+export interface IncidentCorrelation {
+  incident: Incident;
+  root: Incident | null;
+  root_node: { key: string; kind: string; id: number; name: string; status: string } | null;
+  children: Incident[];
 }
 
 export interface IncidentEvent {

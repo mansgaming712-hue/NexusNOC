@@ -174,17 +174,38 @@ type Incident struct {
 	AssignedTo  int64    `json:"assigned_to"`
 	ResolvedAt  int64    `json:"resolved_at"`
 	LastValue   *float64 `json:"last_value"`
+	// Correlation is "", CorrelationRoot, CorrelationChild, CorrelationPending or CorrelationReleased.
+	Correlation    string `json:"correlation"`
+	RootIncidentID *int64 `json:"root_incident_id"`
+	// RootNode names the upstream node blamed for this alert ("m:<monitor id>" or "d:<SNMP device id>").
+	RootNode  string `json:"root_node,omitempty"`
+	RootCause string `json:"root_cause,omitempty"`
+	HoldUntil int64  `json:"hold_until,omitempty"`
+	// Silent is true while no notification has been sent for the incident because it was correlated.
+	Silent bool `json:"silent"`
+	// ChannelIDs are only set on inferred root incidents, which have no rule.
+	ChannelIDs []int64 `json:"-"`
 }
 
-const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id`
+const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id, correlation, root_incident_id, root_node, root_cause, hold_until, channel_ids, silent`
 
 func scanIncident(sc interface{ Scan(...any) error }) (*Incident, error) {
 	var x Incident
-	var rule, mon sql.NullInt64
+	var rule, mon, root sql.NullInt64
 	var lv sql.NullFloat64
-	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID)
+	var channels string
+	var silent int
+	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID,
+		&x.Correlation, &root, &x.RootNode, &x.RootCause, &x.HoldUntil, &channels, &silent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
+	}
+	x.Silent = silent == 1
+	if root.Valid {
+		x.RootIncidentID = &root.Int64
+	}
+	if channels != "" {
+		x.ChannelIDs = splitIDs(channels)
 	}
 	if rule.Valid {
 		x.RuleID = &rule.Int64
@@ -207,9 +228,11 @@ func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool,
 	}
 	defer tx.Rollback()
 	x.Status, x.OpenedAt = IncidentOpen, Now()
-	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)
+	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id,correlation,root_incident_id,root_node,root_cause,hold_until,channel_ids,silent)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(tenant_id,fingerprint) WHERE status!='resolved' DO NOTHING`,
-		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID)
+		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID,
+		x.Correlation, x.RootIncidentID, x.RootNode, x.RootCause, x.HoldUntil, joinIDs(x.ChannelIDs), b2i(x.Silent))
 	if err != nil {
 		return nil, false, err
 	}

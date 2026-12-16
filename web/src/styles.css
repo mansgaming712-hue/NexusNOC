@@ -1577,6 +1577,8 @@ svg.chart {
 .topo-links .bad { color: var(--down); font-weight: 600; }
 .tag-proto { font: 600 10px/1 var(--mono); padding: 3px 5px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); }
 .tag-proto.cdp { background: var(--accent-soft); color: var(--accent); }
+.tag-corr { display: inline-block; font: 600 11px/1 var(--font); padding: 3px 6px; border-radius: var(--r-sm); background: var(--surface-3); color: var(--text-2); white-space: nowrap; }
+.tag-corr.root { background: var(--accent-soft); color: var(--accent); }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-align: left; min-width: 0; }
 .linkish:hover { text-decoration: underline; }
 @media (max-width: 900px) {

@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Added
+
+- Alert correlation. Each tenant gets a dependency graph from monitor dependencies (a monitor may now depend on several others), monitors pointed at an enrolled SNMP device's address, and LLDP/CDP links oriented away from chosen core devices. When an upstream node is down on every path, the alerts behind it join its incident as correlated alerts and only the root notifies, listing them. Alerts whose upstream is failing without an incident are held for a configurable window (default two minutes, `NEXUSNOC_CORRELATION_WINDOW_S`) and then join a root, open an inferred root incident, or notify on their own. When a root recovers, alerts that are still failing are re-checked and notified on their own. Incident pages show the root cause and correlated alerts; **Alerting → Alert correlation** sets the window and core devices and shows the graph. New endpoints `GET /api/v1/incidents/{id}/correlation`, `GET/PUT /api/v1/correlation/settings` and `GET /api/v1/correlation/graph`. Migration 0016. [Alert correlation](docs/correlation.md)
+
+### Changed
+
+- A monitor whose dependencies are all down now opens a correlated incident attached to the upstream incident, without a notification, instead of opening no incident. Turning correlation off for a tenant restores the previous behaviour. `depends_on` must now name existing monitors of the same tenant.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
