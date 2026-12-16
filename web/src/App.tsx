@@ -22,6 +22,7 @@ import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
 import { ReportsPage } from "./pages/Reports";
 import { DeviceLogsPage } from "./pages/DeviceLogs";
+import { SSOPage } from "./pages/SSO";
 import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
 
 interface NavItem {
@@ -48,6 +49,7 @@ const NAV: NavItem[] = [
   { path: "/channels", label: "Notification channels", icon: "channels", group: "Alerting" },
   { path: "/maintenance", label: "Maintenance windows", icon: "maintenance", group: "Alerting" },
   { path: "/users", label: "Users & roles", icon: "users", perm: "users:manage", group: "Administer" },
+  { path: "/sso", label: "Single sign-on", icon: "account", perm: "sso:manage", group: "Administer" },
   { path: "/tokens", label: "API tokens", icon: "tokens", perm: "tokens:manage", group: "Administer" },
   { path: "/agents", label: "Probe agents", icon: "sites", perm: "tokens:manage", group: "Administer" },
   { path: "/audit", label: "Audit log", icon: "audit", perm: "audit:read", group: "Administer" },
@@ -212,6 +214,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/reports") return <ReportsPage path={path} />;
   if (p === "/sites") return <SitesPage />;
   if (p === "/users") return <UsersPage />;
+  if (p === "/sso") return <SSOPage />;
   if (p === "/tokens") return <TokensPage />;
   if (p === "/agents") return <AgentsPage />;
   if (p === "/audit") return <AuditPage />;
