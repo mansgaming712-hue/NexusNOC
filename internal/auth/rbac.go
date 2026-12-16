@@ -16,11 +16,12 @@ const (
 	PermAuditRead      Permission = "audit:read"      // audit log
 	PermTenantsManage  Permission = "tenants:manage"  // create tenants, cross-tenant view
 	PermSettingsManage Permission = "settings:manage" // retention, platform settings
+	PermSSOManage      Permission = "sso:manage"      // session-only, the tenant's SAML / LDAP sign-in
 )
 
 var rolePerms = map[string][]Permission{
-	"super_admin":  {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermTenantsManage, PermSettingsManage, PermStatusPublish, PermSNMPManage},
-	"tenant_admin": {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermStatusPublish, PermSNMPManage},
+	"super_admin":  {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermTenantsManage, PermSettingsManage, PermStatusPublish, PermSNMPManage, PermSSOManage},
+	"tenant_admin": {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite, PermUsersManage, PermTokensManage, PermAuditRead, PermStatusPublish, PermSNMPManage, PermSSOManage},
 	"operator":     {PermRead, PermMonitorsWrite, PermIncidentsWrite, PermAlertsWrite},
 	"auditor":      {PermRead, PermAuditRead},
 	"viewer":       {PermRead},

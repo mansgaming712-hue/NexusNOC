@@ -80,6 +80,11 @@ type Server struct {
 	agentRate *limiter
 	scanRate  *limiter
 	haRate    *limiter
+	// Single sign-on (sso.go).
+	ssoUserRate     *limiter
+	ssoDiscoverRate *limiter
+	ssoTestRate     *limiter
+	spKeyGen        func(commonName string) (keyPEM, certPEM string, err error) // nil = sso.GenerateSPKeyPair
 }
 
 // Session lifetimes.
@@ -123,6 +128,9 @@ func New(s *Server) *Server {
 	s.agentRate = newLimiter(120, time.Minute)
 	s.scanRate = newLimiter(6, time.Hour)
 	s.haRate = newLimiter(12, time.Minute)
+	s.ssoUserRate = newLimiter(10, 15*time.Minute)
+	s.ssoDiscoverRate = newLimiter(30, 5*time.Minute)
+	s.ssoTestRate = newLimiter(12, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
 	}
@@ -620,6 +628,17 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/setup", "", false, s.setupStatus, "public"},
 		{"POST", "/api/v1/setup", "", false, s.setup, "public"},
 		{"POST", "/api/v1/auth/login", "", false, s.login, "public"},
+		{"POST", "/api/v1/sso/discover", "", false, s.ssoDiscover, "public"},
+		{"POST", "/api/v1/sso/ldap/login", "", false, s.ldapLogin, "public"},
+		{"GET", "/api/v1/sso/continue.js", "", false, s.ssoContinueJS, "public"},
+		{"GET", "/api/v1/sso/saml/{tenant}/metadata", "", false, s.samlMetadata, "public"},
+		{"GET", "/api/v1/sso/saml/{tenant}/login", "", false, s.samlLogin, "public"},
+		{"POST", "/api/v1/sso/saml/{tenant}/acs", "", false, s.samlACS, "public"},
+		{"POST", "/api/v1/sso/saml/{tenant}/acs/complete", "", false, s.samlComplete, "public"},
+		{"GET", "/api/v1/sso", auth.PermSSOManage, false, s.ssoGet, "session"},
+		{"PUT", "/api/v1/sso", auth.PermSSOManage, false, s.ssoPut, "session"},
+		{"DELETE", "/api/v1/sso", auth.PermSSOManage, false, s.ssoDelete, "session"},
+		{"POST", "/api/v1/sso/ldap/test", auth.PermSSOManage, false, s.ssoLDAPTest, "session"},
 		{"POST", "/api/v1/auth/mfa", "", true, s.mfaVerify, "session"},
 		{"POST", "/api/v1/auth/logout", "", true, s.logout, "session"},
 		{"GET", "/api/v1/auth/me", "", true, s.me, ""},

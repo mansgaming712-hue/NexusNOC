@@ -167,6 +167,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
+	if u.PasswordHash == "" {
+		// Accounts created by single sign-on have no password. Refuse like an
+		// unknown account, without counting a failure, so guessing can't lock
+		// them out of their identity provider sign-in.
+		auth.VerifyDummy(req.Password)
+		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "failed")
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
+		return
+	}
 	now := store.Now()
 	if u.LockedUntil > now {
 		auth.VerifyDummy(req.Password)
@@ -184,6 +193,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "failed")
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
+	}
+	// A tenant that requires single sign-on refuses password sign-in, except
+	// for super admins (the break-glass accounts). This is checked only after
+	// the password, so it reveals nothing about accounts to a guesser.
+	if u.Role != store.RoleSuperAdmin {
+		required, err := s.Store.SSORequired(ctx, u.TenantID)
+		if err != nil {
+			internal(w, s, err)
+			return
+		}
+		if required {
+			s.loginIP.refund("login:" + rateKey(ip))
+			s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "sso_required")
+			fail(w, http.StatusForbidden, "sso_required", "your organization signs in with single sign-on")
+			return
+		}
 	}
 	csrf, err := s.startSession(w, r, u, !u.MFAEnabled)
 	if errors.Is(err, store.ErrNotFound) {

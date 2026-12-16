@@ -51,6 +51,9 @@ type Config struct {
 	TrapAddr     string
 	LogLevel     string
 	SMTPInsecure bool
+	// LDAPAllowPlaintext permits tenants to use plain ldap:// without StartTLS
+	// (each tenant must also opt in). Off by default.
+	LDAPAllowPlaintext bool
 }
 
 func env(k, def string) string {
@@ -131,6 +134,8 @@ func Load() (*Config, error) {
 	c.ASNLookup, err = envBool("NEXUSNOC_ASN_LOOKUP", true)
 	add(err)
 	c.SMTPInsecure, err = envBool("NEXUSNOC_SMTP_ALLOW_PLAINTEXT", false)
+	add(err)
+	c.LDAPAllowPlaintext, err = envBool("NEXUSNOC_LDAP_ALLOW_PLAINTEXT", false)
 	add(err)
 	c.SNMPWorkers, err = envInt("NEXUSNOC_SNMP_WORKERS", 2, 1, 32)
 	add(err)
