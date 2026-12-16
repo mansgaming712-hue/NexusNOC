@@ -5,113 +5,194 @@
 <p align="center"><strong>Self-hosted network observability that only shows what it measured.</strong></p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-127a66"></a>
   <a href="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/codeql.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-127a66"></a>
+  <a href="go.mod"><img alt="Go 1.26.12" src="https://img.shields.io/badge/go-1.26.12-00add8?logo=go&logoColor=white"></a>
 </p>
 
-NexusNOC watches the hosts, links and services you care about with ICMP, TCP, HTTP, TLS, DNS and NTP checks and continuous
-MTR, turns what it sees into incidents and alerts, and writes SLA and ISP reports you can hand to a provider. It is one Go
-binary with a React UI and an embedded SQLite database, and it starts with one command. When a value wasn't measured,
-NexusNOC shows a gap, never an estimate.
+NexusNOC watches the hosts, links and services you care about with ICMP, TCP, HTTP, TLS, DNS and NTP checks and
+continuous MTR, polls enrolled devices over read-only SNMP, takes in flows, syslog and traps, turns what it sees into
+correlated incidents, and writes SLA and ISP reports you can hand to a provider. It is one Go binary with a React UI and
+an embedded SQLite database, and it starts with one command. When a value wasn't measured, NexusNOC shows a gap, never
+an estimate.
 
-> **0.3.0 (alpha).** Adds probe agents for checks from other networks, opt-in active discovery, active/passive high availability, and syslog and SNMP trap intake, plus an interactive topology map and an Indonesian interface. 0.2.x added a multi-platform container image, read-only SNMP, passive BGP/RPKI evidence, LLDP/CDP topology, an ISP evidence timeline, post-quantum TLS by default, authenticated metrics, status links and single-node Kubernetes. The verification record distinguishes local runs from cluster and release gates. [Changelog](CHANGELOG.md) · [Verification](docs/phase-a-verification.md)
-
-Set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` and the binary serves the dashboard and API over HTTPS that
-requires hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768). Without a certificate it serves plain HTTP.
-[Set up hybrid TLS](docs/post-quantum-tls.md)
-
-Explore configured targets and the LLDP neighbors reported by enrolled devices. [Network topology](docs/topology.md)
-
-Compare local measurements with public collector observations in a printable [ISP evidence timeline](docs/isp-evidence.md).
-
-[Network intelligence notes and upgrade procedure](docs/network-intelligence-candidate.md)
+> **Status: alpha.** The latest release is **0.3.0** (probe agents, active discovery, active/passive high availability,
+> syslog and SNMP trap intake, an interactive topology map, an Indonesian interface). The `main` branch also carries
+> features that are not in a release yet: single sign-on (SAML 2.0, LDAP / Active Directory), multi-tenancy for MSPs,
+> NetFlow / IPFIX / sFlow collection, topology-based alert correlation, and Jira and ServiceNow tickets. See the
+> [changelog](CHANGELOG.md) and the [verification record](docs/phase-a-verification.md), which separates local runs from
+> cluster and release gates.
 
 ## The running application
 
 ![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, RPKI routing watch, incidents and SLA reports](.github/assets/demo/tour.gif)
 
-The tour is recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and a live RIPEstat RPKI watch for 193.0.0.0/21. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP topology, routing watches, incidents and SLA reports. Rebuild it with `tools/demo-render/tour.sh`. [MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif)
+The tour was recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and a live RIPEstat
+RPKI watch for 193.0.0.0/21. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP topology,
+routing watches, incidents and SLA reports. It predates the unreleased features above and does not show them. Rebuild
+it with `tools/demo-render/tour.sh`.
 
-The wallboard recording shows the built-in loopback lab in a real Chromium window. The demo label stays visible while the clock and measurements update. A paused check, lost reply or unavailable measurement retains its own state. [Desktop overview](.github/assets/screenshots/overview-desktop.png) · [Mobile overview](.github/assets/screenshots/overview-mobile.png)
+[MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif) ·
+[Desktop overview](.github/assets/screenshots/overview-desktop.png) ·
+[Mobile overview](.github/assets/screenshots/overview-mobile.png) ·
+[Grafana dashboard](.github/assets/screenshots/grafana.png)
 
-## What it does today
+## Features
 
-<table>
-<tr><td valign="top" width="50%">
+Items marked **partial** work but have documented gaps (see [Current limitations](#current-limitations)). Items marked
+*unreleased* are on `main` but not yet in a tagged release.
 
-**Monitoring**
+### Monitoring
+
 - ICMP echo (IPv4 and IPv6), TCP connect, HTTP(S) with status and body checks, TLS certificate expiry and hostname
-  match, DNS queries, NTP offset.
+  match, DNS queries, NTP offset. [Monitoring](docs/monitoring.md)
 - Per-check intervals from 1 second to 24 hours, with loss, min/avg/max, standard deviation, jitter and p50/p95/p99
   computed only from received replies.
-- Continuous MTR (IPv4 and IPv6) with per-hop loss and latency, ECMP path detection, route-change events, and optional
+- Continuous MTR (IPv4 and IPv6) with per-hop loss and latency, ECMP path detection, route-change events and optional
   ASN/owner lookup for public hops.
-- Probe agents (`nexusnoc agent`) run checks from other networks over outbound HTTPS, buffering results while
-  offline. [Probe agents](docs/agent-deployment.md)
+- Probe agents (`nexusnoc agent`) run checks from other networks over outbound HTTPS and buffer results while offline.
+  [Probe agents](docs/agent-deployment.md)
 
-</td><td valign="top">
+### Devices, topology and routing
 
-**Alerting and incidents**
+- **Partial:** read-only SNMPv2c and SNMPv3 authPriv polling of enrolled devices: interfaces, traffic and utilization,
+  host resources and entity sensors, with SNMP alert rules. Standard MIBs only. [SNMP](docs/snmp.md)
+- **Partial:** syslog and SNMPv1/v2c traps from enrolled devices over UDP, in a filterable log view.
+  [Syslog and traps](docs/snmp.md#syslog-and-traps)
+- **Partial:** tenant inventory and an interactive neighbor map from LLDP-MIB and CISCO-CDP-MIB rows reported by
+  enrolled devices; address discovery plus an opt-in active scan (up to 1,024 addresses) of authorized ranges.
+  [Topology and discovery](docs/topology.md)
+- **Partial:** BGP lookups, RPKI validation and hourly routing watches with alert rules, through RIPEstat / RIPE RIS
+  only. [Routing](docs/routing-providers.md) · [ISP evidence timeline](docs/isp-evidence.md)
+
+### Flow analytics (*unreleased*)
+
+- UDP collector for NetFlow v5, NetFlow v9, IPFIX and sFlow v5; one port accepts all four. Off until
+  `NEXUSNOC_FLOW_LISTEN` is set.
+- Only packets from exporters a tenant has enrolled are decoded; everything else is dropped and counted. Counters are
+  scaled by the sampling rate.
+- Per-minute, per-tenant buckets keep the top `NEXUSNOC_FLOW_TOP_N` keys by bytes; the rest is folded into
+  per-interface totals, so bandwidth charts stay exact.
+- Top sources, destinations, conversations and applications, and bandwidth over time per exporter and interface.
+  Decoders are bounds-checked, capped and fuzzed. [NetFlow, IPFIX and sFlow](docs/flows.md)
+
+### Alerting and incidents
+
 - Rules on down, loss, average and p95 latency, jitter, certificate days left, and an anomaly score against a learned
-  baseline (EWMA).
-- Hysteresis, deduplication, recovery, maintenance windows and dependency suppression.
+  EWMA baseline; hysteresis, deduplication, recovery and maintenance windows.
 - Incidents with acknowledge, assign, notes and resolve.
 - Webhook (HMAC-signed), Slack, Discord, Microsoft Teams, Telegram and email, with retries and a delivery log.
+- *Unreleased:* **alert correlation.** A per-tenant dependency graph built from monitor dependencies (several parents
+  allowed), monitors pointed at an enrolled SNMP device, and LLDP/CDP links oriented away from chosen core devices.
+  When every path from a node runs into a down node, its alerts attach to the root-cause incident and only the root
+  notifies, listing them. Alerts still failing after the root recovers are notified on their own.
+  [Alert correlation](docs/correlation.md)
+- *Unreleased:* **Jira and ServiceNow tickets.** Jira Cloud (email and API token), Jira Server/Data Center (personal
+  access token) and ServiceNow (basic auth or OAuth token). Opening an incident files a ticket; acknowledgements,
+  assignments and notes become comments; resolving the incident transitions or resolves the ticket. Delivery is
+  asynchronous with retries, a reconciler and a correlation key that prevents duplicate tickets.
+  [Ticket integrations](docs/tickets.md)
 
-</td></tr>
-<tr><td valign="top">
+### Reports
 
-**Reports**
-- SLA per monitor and per tenant over any range, with CSV export. Gaps count as unavailable, and coverage is reported
-  next to availability, so a quiet probe can't look like 100 % uptime.
-- ISP evidence report: availability, worst loss periods, incidents, MTR route changes and stated limitations, printable
-  to PDF from the browser.
+- SLA per monitor and per tenant over any range, with CSV export. Gaps count as unavailable and coverage is shown next
+  to availability, so a quiet probe can't look like 100 % uptime.
+- ISP evidence report: availability, worst loss periods, incidents, MTR route changes and stated limitations,
+  printable to PDF from the browser.
 
-</td><td valign="top">
+### Identity, access and audit
 
-**Platform**
-- Multi-tenant, with role-based access (super admin, tenant admin, operator, auditor, viewer) and scoped API tokens.
-- Argon2id passwords, TOTP two-factor with recovery codes, session management, lockout, CSRF protection, audit log.
-- Live command centre and a full-screen NOC wallboard, updated over Server-Sent Events.
-- English and Bahasa Indonesia interface for the shell, command centre, wallboard, topology, discovery and sign-in
-  (other pages are English for now).
-- REST API with OpenAPI 3.1, bearer-authenticated Prometheus scrapes, Grafana dashboard, health and readiness checks.
-- Per-monitor public status links with an explicit display label, a last-observation timestamp and immediate revocation.
-- Optional active/passive high availability with automatic failover. [High availability](docs/high-availability.md)
+- Role-based access (super admin, tenant admin, operator, auditor, viewer) and scoped API tokens that never exceed
+  their owner's role.
+- Argon2id passwords, TOTP two-factor with recovery codes, session management, lockout, CSRF protection and an audit
+  log.
+- *Unreleased:* **single sign-on**, configured per tenant. SAML 2.0, service-provider initiated, with responses
+  verified by crewjam/saml and goxmldsig (signature, issuer, audience, destination, validity window, request ID,
+  replay). LDAP / Active Directory over ldaps or StartTLS, with an RFC 4515-escaped user filter and empty passwords
+  refused. Group-to-role mapping capped at the configuring admin's role, just-in-time provisioning, and optional
+  "SSO required" with local super admins kept as the break-glass path. Every sign-in, provisioning and role change is
+  audited. [Single sign-on](docs/sso.md)
 
-</td></tr>
-<tr><td valign="top">
+### Multi-tenancy and MSPs
 
-**SNMP, inventory and topology (partial)**
-- Read-only SNMPv2c and SNMPv3 authPriv polling of explicitly enrolled devices: interfaces, traffic and utilization,
-  standard host resources and entity sensors, with SNMP alert rules. Standard MIBs only; no vendor-specific MIBs and
-  no hardware model certification. [SNMP](docs/snmp.md)
-- Tenant inventory and an interactive neighbor map built from LLDP-MIB and CISCO-CDP-MIB rows reported by enrolled
-  devices, with a list view for searching.
-- Address discovery that reconciles an authorized CIDR with retained ICMP and SNMP observations, plus an opt-in active
-  scan (ping and TCP handshakes, up to 1,024 addresses) of ranges an administrator has authorized.
-  [Topology and discovery](docs/topology.md)
-- Syslog and SNMPv1/v2c traps from enrolled devices, in a filterable log view. [Syslog and traps](docs/snmp.md#syslog-and-traps)
+- Every tenant's data is scoped by tenant; another tenant's object answers 404.
+- *Unreleased:* **MSP hierarchy.** A tenant can be a managed service provider with up to 500 customer tenants, one
+  level deep. `msp_admin` and `msp_operator` work in their MSP tenant and can switch into its customers, and no other
+  tenant, from a two-factor-verified browser session; switches are audited in both tenants. Includes a customer list
+  with roll-up counts, a cross-customer overview and a top-bar tenant switcher. A cross-tenant test generated from the
+  route table covers every tenant-scoped route. [Multi-tenant for MSPs](docs/msp.md)
 
-</td><td valign="top">
+### Operations and high availability
 
-**Passive routing (partial)**
-- Interactive BGP lookups (prefix snapshots, ASN prefixes, one hour of updates) and RPKI validation through one
-  provider, RIPEstat / RIPE RIS.
-- Hourly routing watches with alert rules for origin, visibility, withdrawal, path and RPKI changes.
-- No BGP session or BMP feed of your own, and no other providers. [Routing](docs/routing-providers.md)
-
-</td></tr>
-</table>
+- Live command centre and full-screen NOC wallboard over Server-Sent Events; English and Bahasa Indonesia for the
+  shell, command centre, wallboard, topology, discovery and sign-in (other pages are English).
+- REST API with OpenAPI 3.1, bearer-authenticated Prometheus metrics, a Grafana dashboard, health and readiness checks.
+  [API](docs/api.md)
+- Per-monitor public status links with an explicit label, last-observation time and immediate revocation.
+- Native HTTPS with hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768) when a certificate is set.
+  [Hybrid TLS](docs/post-quantum-tls.md)
+- **Partial:** active/passive high availability with automatic failover. [High availability](docs/high-availability.md)
+- Single-node Kubernetes through a Helm chart or static manifests; backup and restore procedures.
+  [Kubernetes](docs/kubernetes.md) · [Disaster recovery](docs/disaster-recovery.md)
 
 ## Architecture
 
-<p align="center"><img src=".github/assets/diagrams/architecture.png" alt="NexusNOC architecture" width="900"></p>
+```mermaid
+flowchart LR
+    Browser["Browser UI<br/>React, SSE"]
+    Clients["API clients,<br/>Prometheus"]
+    Agents["Probe agents"]
+    IdP["SAML IdP"]
+    Devices["Routers, switches,<br/>firewalls"]
 
-One process runs the HTTP server, scheduler, probes, MTR sessions, alert engine and notification queue. Every probe
-destination passes a destination policy first (cloud metadata and other reserved ranges are always refused), and
-measurements go to SQLite through a batched write queue. Details: [docs/architecture.md](docs/architecture.md).
+    subgraph NexusNOC["nexusnoc serve: one Go process"]
+        API["HTTP server<br/>REST API, auth, RBAC,<br/>tenant scoping, SSO"]
+        Sched["Scheduler<br/>probes and MTR"]
+        SNMP["SNMP poller"]
+        Logs["Syslog and trap<br/>receiver (UDP)"]
+        Flow["Flow collector (UDP)<br/>NetFlow, IPFIX, sFlow"]
+        Alert["Alert engine and<br/>correlation engine"]
+        Notify["Notification queue"]
+        Tickets["Ticket worker<br/>and reconciler"]
+        Policy{{"Destination policy"}}
+        DB[("SQLite (WAL)")]
+        Hub["Event hub"]
+    end
+
+    Browser --> API
+    Clients --> API
+    Agents -->|"outbound HTTPS"| API
+    IdP -.->|"signed response<br/>via the browser"| API
+    Devices -->|"UDP"| Logs
+    Devices -->|"UDP"| Flow
+    Sched --> Alert
+    SNMP --> Alert
+    Alert --> Notify
+    Alert --> Tickets
+    Alert --> Hub
+    Hub --> API
+    Sched --> DB
+    SNMP --> DB
+    Logs --> DB
+    Flow --> DB
+    Alert --> DB
+    API --> DB
+    Sched --> Policy
+    SNMP --> Policy
+    Notify --> Policy
+    Tickets --> Policy
+    API -->|"LDAP bind"| Policy
+    Policy --> Net["Your network and services,<br/>chat, Jira, ServiceNow,<br/>LDAP directories"]
+```
+
+One process runs the HTTP server, scheduler, probes, MTR sessions, SNMP poller, the syslog, trap and flow UDP
+listeners, the alert and correlation engine, the notification queue and the ticket worker. Outbound connections
+(probes, SNMP, webhooks and chat, ticket systems, LDAP directories) pass the same destination policy, checked again at
+connect time; cloud metadata addresses are always refused. Measurements reach SQLite through a batched write queue.
+Ticket calls run from a bounded in-memory queue with retries, so a slow ticket system never blocks alerting. Optional
+high availability adds a standby node that copies database snapshots from the primary.
+Details: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
@@ -137,6 +218,10 @@ docker compose logs demo | grep -i password   # sign in as demo@nexusnoc.local
 
 Then open <http://localhost:8081>. Set `NEXUSNOC_DEMO_PASSWORD` to choose the password instead.
 
+The UDP receivers are off by default. To collect flows, set `NEXUSNOC_FLOW_LISTEN=:2055`, publish that port as UDP
+(`2055:2055/udp`) and enroll each exporter under **Monitor → Flows** ([docs/flows.md](docs/flows.md)). Syslog and traps
+work the same way with `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` ([docs/snmp.md](docs/snmp.md#syslog-and-traps)).
+
 <details>
 <summary><strong>Run without Docker</strong></summary>
 
@@ -152,6 +237,36 @@ fall back to unprivileged ping sockets where the kernel allows them (`net.ipv4.p
 capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page shows MTR as unavailable.
 
 </details>
+
+## Configuration
+
+NexusNOC reads `NEXUSNOC_*` environment variables. With Compose, copy [`.env.example`](.env.example) to `.env`. Secrets
+can also be read from a file named by `<NAME>_FILE`. The most important variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEXUSNOC_ADDR` | `:8080` | Listen address |
+| `NEXUSNOC_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key |
+| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open. Used for the Origin check and `Secure` cookies; **required for SAML** (entity ID and ACS URL) |
+| `NEXUSNOC_SECRET_KEY` | generated | **Secret**, 32+ characters. Seals notification credentials, MFA seeds, SSO secrets and ticket credentials. Back it up with the database |
+| `NEXUSNOC_TLS_CERT_FILE`, `NEXUSNOC_TLS_KEY_FILE` | empty | Native HTTPS with hybrid post-quantum key exchange |
+| `NEXUSNOC_TRUSTED_PROXIES` | empty | Reverse proxies whose `X-Forwarded-For` is trusted |
+| `NEXUSNOC_METRICS_TOKEN` | empty | **Secret.** Enables `/metrics` with a bearer token |
+| `NEXUSNOC_ALLOW_CIDRS`, `NEXUSNOC_DENY_CIDRS` | empty | Destination policy: ranges probes may or may not reach |
+| `NEXUSNOC_RETENTION_RAW_DAYS`, `NEXUSNOC_RETENTION_AGG_DAYS` | `7`, `90` | Days of raw samples (flow buckets follow this) and of one-minute rollups (ticket activity follows this) |
+| `NEXUSNOC_SYSLOG_ADDR`, `NEXUSNOC_TRAP_ADDR` | off | UDP addresses for syslog and SNMP traps |
+| `NEXUSNOC_HA_ROLE` | empty | `primary` or `standby` for the active/passive pair |
+| `NEXUSNOC_FLOW_LISTEN` | off | UDP addresses for the flow collector, e.g. `:2055` or `:2055,:4739,:6343` (at most 8) |
+| `NEXUSNOC_FLOW_TOP_N` | `200` | Flow keys kept per tenant and minute, by bytes (10 to 5000) |
+| `NEXUSNOC_CORRELATION_WINDOW_S` | `120` | Default alert correlation window for tenants without their own: 10 to 3600, or `0` to turn correlation off by default |
+| `NEXUSNOC_LDAP_ALLOW_PLAINTEXT` | `false` | Allow plain `ldap://` without StartTLS; each tenant must opt in too. Lab networks only |
+| `NEXUSNOC_TICKETS_ALLOW_HTTP` | `false` | Allow `http://` ticket system URLs. Lab or trusted networks only |
+| `NEXUSNOC_JIRA_URL`, `NEXUSNOC_JIRA_USER`, `NEXUSNOC_JIRA_TOKEN` | empty | Optional server-wide Jira credentials (the token is **secret**), only ever sent to that URL |
+| `NEXUSNOC_SERVICENOW_URL`, `NEXUSNOC_SERVICENOW_USER`, `NEXUSNOC_SERVICENOW_PASSWORD`, `NEXUSNOC_SERVICENOW_TOKEN` | empty | Optional server-wide ServiceNow credentials (password and token are **secret**), only ever sent to that URL |
+
+SSO, MSP customers, correlation settings and ticket integrations are otherwise configured per tenant in the UI. Every
+variable, including the probe agent and high-availability settings, is described in
+[docs/configuration.md](docs/configuration.md).
 
 ## Supported environments
 
@@ -169,21 +284,30 @@ capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page sh
   TLS 1.3 with hybrid post-quantum key exchange (X25519MLKEM768); classical-only clients are refused. Without them it
   serves plain HTTP, so use a reverse proxy for TLS (and configure the proxy for X25519MLKEM768).
 - Container runs as uid 10001 with a read-only root filesystem, all capabilities dropped except `NET_RAW`.
-- Probe targets pass a destination policy: cloud metadata addresses, multicast and reserved ranges are always refused;
-  loopback and link-local are refused unless you allow them. Redirects and DNS answers are re-checked at connect time.
-- Notification secrets and MFA seeds are encrypted at rest with AES-256-GCM.
+- One destination policy for probes, webhooks, ticket systems and LDAP directories: cloud metadata addresses,
+  multicast and reserved ranges are always refused; loopback and link-local are refused unless you allow them.
+  Addresses are re-checked at connect time, so redirects and DNS rebinding can't get around it.
+- Notification secrets, MFA seeds, SSO secrets (LDAP service password, SAML signing key) and ticket credentials are
+  encrypted at rest with AES-256-GCM. SSO and ticket credentials are write-only in the API.
+- SAML responses must carry a valid signature from a configured IdP certificate (SHA-1 signatures are refused) and
+  are checked for issuer, audience, destination, validity, request ID and replay; only the signed element is read. An
+  identity provider can never sign in to another tenant's account, a local super admin, or an account that outranks
+  the admin who configured it.
+- MSP staff can enter only their own customers, re-checked in the database on every request, and only with two-factor
+  authentication. A tenant header naming a tenant the caller may not use answers 404.
+- The flow, syslog and trap receivers keep packets only from enrolled source addresses. UDP is unauthenticated, so
+  keep these ports on a management network or filter them at the firewall.
 - Strict Content-Security-Policy, `X-Frame-Options: DENY`, SameSite=Strict cookies, CSRF tokens on writes, rate limits.
 
-Full model: [docs/security.md](docs/security.md) and [docs/threat-model.md](docs/threat-model.md). Report a
-vulnerability privately as described in [SECURITY.md](SECURITY.md).
+Full model: [docs/security.md](docs/security.md) and [docs/threat-model.md](docs/threat-model.md).
 
 ## Benchmark results
 
 These are the archived 0.1.0 measurements from 2026-11-29, taken on one Linux sandbox (Intel Xeon 2.1 GHz, 4 cores,
 16 GB RAM) against the demo's local lab on loopback, so network latency isn't part of the numbers. They don't cover
-SNMP, routing or native HTTPS. Later 0.2 development runs on an Apple M2 are in the
-[benchmark report](docs/BENCHMARK_REPORT.md). Your results will differ; `scripts/load-test.sh` and
-`scripts/soak-test.sh` repeat the method.
+SNMP, routing, native HTTPS, or any of the unreleased features (flow collection, correlation, tickets, SSO). Later 0.2
+development runs on an Apple M2 are in the [benchmark report](docs/BENCHMARK_REPORT.md). Your results will differ;
+`scripts/load-test.sh` and `scripts/soak-test.sh` repeat the method.
 
 | Test | Result |
 |---|---|
@@ -208,22 +332,56 @@ documentation, not a side-by-side test; check theirs for current details.
 | Syslog and SNMP traps | **Partial** (UDP, v1/v2c, enrolled devices only) | No | No | Yes |
 | High availability | **Partial** (active/passive pair, snapshot copies) | No | No | Yes |
 
+The unreleased features on `main` (SSO, MSP tenancy, flows, correlation, tickets) have not been compared with these
+projects.
+
 ## Current limitations
 
-The full list is in [docs/limitations.md](docs/limitations.md). The most important ones:
+The full list is in [docs/limitations.md](docs/limitations.md), and each feature page lists its own limits. The most
+important ones:
 
-- Not built yet: flow analytics (NetFlow/sFlow/IPFIX), streaming telemetry, server agents,
-  automation runbooks, SSO (OIDC/SAML).
-- Partial: SNMP (standard MIBs only, no vendor MIBs or hardware certification), syslog and traps (UDP, v1/v2c, no
+- **Not built:** OIDC single sign-on and SCIM, streaming telemetry, server agents, automation runbooks.
+- **Partial:** SNMP (standard MIBs only, no vendor MIBs or hardware certification), syslog and traps (UDP, v1/v2c, no
   alert rules on messages yet), passive BGP/RPKI (RIPEstat only, hourly watches), topology (one-sided LLDP/CDP
   advertisements from enrolled devices) and discovery (no scheduled rescans or fingerprinting).
-- SQLite on each node. High availability is an active/passive pair that can lose up to one sync interval on failover;
-  there is no multi-node clustering. Back up the data volume (see [docs/disaster-recovery.md](docs/disaster-recovery.md)).
-- Kubernetes uses one SQLite writer and a persistent volume. The chart, static manifests and cluster verification instructions are in [docs/kubernetes.md](docs/kubernetes.md).
+- **SSO:** SAML encrypted assertions, single logout and IdP-initiated sign-in are not supported. The service-provider
+  key can only be rotated by removing and recreating the configuration. LDAP nested groups count only if the directory
+  reports them in the group attribute. The automated tests use an in-process SAML identity provider and LDAP server.
+  [Details](docs/sso.md#limits)
+- **MSP tenancy:** one level only (customers can't have customers), tenants can't be deleted, and there is no single
+  list of every customer's monitors. [Details](docs/msp.md#limitations)
+- **Flows:** no flow alert rules, AS or geolocation enrichment, MPLS/VXLAN inner headers, NetFlow v1/v7/v8, sFlow
+  counter storage, relays or per-flow (unaggregated) storage. Traffic is stored by arrival minute, not flow start time.
+  [Details](docs/flows.md#not-built-yet)
+- **Correlation:** an alert behind a failing upstream that has no open incident yet is held, without a notification,
+  for up to one correlation window (120 s by default), and up to two windows across a restart because monitor state is
+  kept in memory. Host-name targets are not matched to SNMP devices. [Details](docs/correlation.md#limits)
+- **Tickets:** the automated tests run against in-process fakes of the Jira and ServiceNow REST APIs; no live instance
+  is part of the test suite. Comments still queued at shutdown are lost (creates and resolves are recovered), changes
+  made in the ticket system aren't copied back, ServiceNow OAuth tokens aren't refreshed, and Jira Cloud's search lag
+  can in rare cases let a retry file a second issue. [Details](docs/tickets.md#limits)
+- **Storage and scale:** SQLite on each node. High availability is an active/passive pair that can lose up to one sync
+  interval on failover; there is no multi-node clustering. Kubernetes runs one SQLite writer on a persistent volume.
+  Back up the data volume ([docs/disaster-recovery.md](docs/disaster-recovery.md)).
+
+## Documentation
+
+| Topic | Pages |
+|---|---|
+| Getting started | [Installation](docs/installation.md) · [Configuration](docs/configuration.md) · [Upgrading](docs/upgrading.md) · [Troubleshooting](docs/troubleshooting.md) |
+| Deployment | [Hybrid post-quantum TLS](docs/post-quantum-tls.md) · [Kubernetes](docs/kubernetes.md) · [High availability](docs/high-availability.md) · [Disaster recovery](docs/disaster-recovery.md) · [Probe agents](docs/agent-deployment.md) |
+| Monitoring and devices | [Monitoring](docs/monitoring.md) · [SNMP, syslog and traps](docs/snmp.md) · [Topology and discovery](docs/topology.md) · [Passive routing](docs/routing-providers.md) · [ISP evidence timeline](docs/isp-evidence.md) · [Network intelligence notes](docs/network-intelligence-candidate.md) |
+| Enterprise | [Single sign-on](docs/sso.md) · [Multi-tenant for MSPs](docs/msp.md) · [NetFlow, IPFIX and sFlow](docs/flows.md) · [Alert correlation](docs/correlation.md) · [Ticket integrations](docs/tickets.md) |
+| Reference | [API](docs/api.md) · [Architecture](docs/architecture.md) · [Decisions](docs/DECISIONS.md) · [Security](docs/security.md) · [Threat model](docs/threat-model.md) · [Limitations](docs/limitations.md) |
+| Evidence | [Performance](docs/performance.md) · [Benchmark report](docs/BENCHMARK_REPORT.md) · [Phase A verification](docs/phase-a-verification.md) |
+| Project | [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Good first issues](docs/good-first-issues.md) · [Support](SUPPORT.md) |
 
 ## Roadmap
 
-0.3.0 adds probe agents, active discovery, high availability and syslog/trap intake on top of 0.2's read-only SNMP, passive BGP and RPKI, topology and ISP evidence. Next come alert rules on syslog and traps, SNMPv3 traps, closing open validation gates and incident correlation. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
+0.3.0 added probe agents, active discovery, high availability and syslog/trap intake on top of 0.2's read-only SNMP,
+passive BGP and RPKI, topology and ISP evidence. SSO, MSP tenancy, flow collection, alert correlation and ticketing are
+on `main` for the next release. Still to come: alert rules on syslog and traps, SNMPv3 traps and closing open
+validation gates. Each milestone requires its own evidence. [Roadmap](ROADMAP.md)
 
 ## Contributing
 
