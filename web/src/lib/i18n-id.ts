@@ -19,6 +19,7 @@ export const ID: Record<string, string> = {
   "Alert rules": "Aturan peringatan",
   "Notification channels": "Kanal notifikasi",
   "Maintenance windows": "Jadwal pemeliharaan",
+  "Alert correlation": "Korelasi peringatan",
   "Users & roles": "Pengguna & peran",
   "Single sign-on": "Single sign-on (SSO)",
   "API tokens": "Token API",

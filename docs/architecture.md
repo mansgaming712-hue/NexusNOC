@@ -19,7 +19,7 @@ Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 | `internal/enrich` | Optional ASN and owner lookup for public hop addresses, cached, never for private ranges |
 | `internal/policy` | Destination allow/deny decisions, also enforced at socket connect time |
 | `internal/stats` | Loss, min/avg/max, standard deviation, jitter, nearest-rank percentiles |
-| `internal/alert` | Rule evaluation, hysteresis, EWMA baseline, incidents, maintenance and dependency suppression |
+| `internal/alert` | Rule evaluation, hysteresis, EWMA baseline, incidents, maintenance, and dependency and topology alert correlation ([correlation.md](correlation.md)) |
 | `internal/notify` | Delivery queue with retries for webhook, Slack, Discord, Teams, Telegram, email |
 | `internal/hub` | In-memory publish/subscribe for live events, partitioned by tenant, drops slow subscribers |
 | `internal/secret` | AES-256-GCM sealing of stored credentials, key derived with HKDF-SHA256 |

@@ -202,3 +202,24 @@ func TestFlowListeners(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
+
+func TestCorrelationWindow(t *testing.T) {
+	t.Setenv("NEXUSNOC_DATA_DIR", t.TempDir())
+	c, err := Load()
+	if err != nil || c.CorrelationWindow.Seconds() != 120 {
+		t.Fatalf("default window: %v %v", c, err)
+	}
+	for v, want := range map[string]float64{"0": 0, "10": 10, "3600": 3600} {
+		t.Setenv("NEXUSNOC_CORRELATION_WINDOW_S", v)
+		c, err := Load()
+		if err != nil || c.CorrelationWindow.Seconds() != want {
+			t.Fatalf("%s: %v %v", v, c.CorrelationWindow, err)
+		}
+	}
+	for _, v := range []string{"1", "9", "3601", "-1", "2m", "abc"} {
+		t.Setenv("NEXUSNOC_CORRELATION_WINDOW_S", v)
+		if _, err := Load(); err == nil {
+			t.Errorf("NEXUSNOC_CORRELATION_WINDOW_S=%s accepted", v)
+		}
+	}
+}

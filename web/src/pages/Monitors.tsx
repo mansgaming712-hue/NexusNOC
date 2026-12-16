@@ -219,9 +219,13 @@ export function MonitorForm({ monitor, onClose, onSaved }: { monitor?: Monitor; 
             ))}
           </select>
         </Field>
-        <Field label="Depends on" help="Alerts are suppressed while this parent is down.">
-          <select value={d.options.depends_on ?? ""} onChange={(e) => setD({ ...d, options: { ...d.options, depends_on: e.target.value } })}>
-            <option value="">Nothing</option>
+        <Field label="Depends on" help="Upstream monitors. While every one of them is down, this monitor's alerts join the upstream incident instead of notifying on their own. Hold Ctrl or Cmd to choose several.">
+          <select
+            multiple
+            size={Math.min(6, Math.max(3, mons.data?.length ?? 0))}
+            value={(d.options.depends_on ?? "").split(",").filter(Boolean)}
+            onChange={(e) => setD({ ...d, options: { ...d.options, depends_on: Array.from(e.target.selectedOptions, (o) => o.value).join(",") } })}
+          >
             {mons.data
               ?.filter((m) => m.id !== monitor?.id)
               .map((m) => (

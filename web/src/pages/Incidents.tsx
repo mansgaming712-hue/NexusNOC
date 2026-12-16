@@ -5,41 +5,64 @@ import { useGet, useNow } from "../lib/hooks";
 import { navigate } from "../lib/router";
 import { useSession } from "../lib/session";
 import { dateTime, duration } from "../lib/format";
-import type { Incident, IncidentEvent, Monitor, User } from "../lib/types";
+import type { Incident, IncidentCorrelation, IncidentEvent, Monitor, User } from "../lib/types";
 import { Async, Card, Empty, PageHead, Pill, Seg } from "../components/ui";
 
 type Filter = "active" | "open" | "acknowledged" | "resolved" | "all";
 
+// CorrelationTag says how an incident relates to others: the cause of several
+// alerts, explained by another incident, or held while its upstream settles.
+function CorrelationTag({ i, count }: { i: Incident; count: number }) {
+  if (i.correlation === "child" && i.root_incident_id) return <span className="tag-corr">correlated to #{i.root_incident_id}</span>;
+  if (i.correlation === "pending" && i.status !== "resolved") return <span className="tag-corr">held</span>;
+  if (count > 0) return <span className="tag-corr root">root cause · {count} correlated</span>;
+  return null;
+}
+
 export function IncidentsPage() {
   const [f, setF] = useState<Filter>("active");
+  const [group, setGroup] = useState(true);
   const q = useGet<Incident[]>(`/api/v1/incidents?limit=500${f === "all" ? "" : `&status=${f}`}`, 8000);
   const mons = useGet<Monitor[]>("/api/v1/monitors");
   const names = useMemo(() => new Map((mons.data ?? []).map((m) => [m.id, m.name])), [mons.data]);
   const now = useNow(5000);
+  const kids = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const i of q.data ?? []) if (i.correlation === "child" && i.root_incident_id) out.set(i.root_incident_id, (out.get(i.root_incident_id) ?? 0) + 1);
+    return out;
+  }, [q.data]);
   return (
     <>
       <PageHead
         title="Incidents"
         sub="One incident per rule and monitor. Repeated alerts update it instead of opening new ones."
         actions={
-          <Seg
-            label="Status"
-            value={f}
-            onChange={setF}
-            options={[
-              { value: "active", label: "Active" },
-              { value: "open", label: "Open" },
-              { value: "acknowledged", label: "Acknowledged" },
-              { value: "resolved", label: "Resolved" },
-              { value: "all", label: "All" },
-            ]}
-          />
+          <>
+            <label className="check">
+              <input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group correlated alerts
+            </label>
+            <Seg
+              label="Status"
+              value={f}
+              onChange={setF}
+              options={[
+                { value: "active", label: "Active" },
+                { value: "open", label: "Open" },
+                { value: "acknowledged", label: "Acknowledged" },
+                { value: "resolved", label: "Resolved" },
+                { value: "all", label: "All" },
+              ]}
+            />
+          </>
         }
       />
       <Card flush>
         <Async q={q}>
-          {(list) =>
-            list.length === 0 ? (
+          {(all) => {
+            // A correlated alert is folded into its root only when the root is listed too.
+            const shown = new Set(all.map((i) => i.id));
+            const list = group ? all.filter((i) => !(i.correlation === "child" && i.root_incident_id && shown.has(i.root_incident_id))) : all;
+            return list.length === 0 ? (
               <Empty title={f === "active" ? "No active incidents" : "No incidents"}>Incidents open when an alert rule fires and resolve on their own when it recovers.</Empty>
             ) : (
               <Table label="Incidents">
@@ -65,7 +88,8 @@ export function IncidentsPage() {
                       <td className="name">
                         <a href={`#/incidents/${i.id}`} onClick={(e) => e.stopPropagation()} style={{ color: "var(--text)" }}>
                           {i.title}
-                        </a>
+                        </a>{" "}
+                        <CorrelationTag i={i} count={kids.get(i.id) ?? 0} />
                       </td>
                       <td>{i.monitor_id ? (names.get(i.monitor_id) ?? `#${i.monitor_id}`) : "—"}</td>
                       <td className="nowrap faint">{dateTime(i.opened_at)}</td>
@@ -74,8 +98,8 @@ export function IncidentsPage() {
                   ))}
                 </tbody>
               </Table>
-            )
-          }
+            );
+          }}
         </Async>
       </Card>
     </>
@@ -85,6 +109,7 @@ export function IncidentsPage() {
 export function IncidentDetail({ id }: { id: number }) {
   const s = useSession();
   const q = useGet<{ incident: Incident; events: IncidentEvent[] }>(`/api/v1/incidents/${id}`, 5000);
+  const corr = useGet<IncidentCorrelation>(`/api/v1/incidents/${id}/correlation`, 5000);
   const users = useGet<User[]>(s.can("users:manage") ? "/api/v1/users" : null);
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
@@ -98,6 +123,7 @@ export function IncidentDetail({ id }: { id: number }) {
     try {
       await post(`/api/v1/incidents/${id}/${path}`, body ?? {});
       q.reload();
+      corr.reload();
     } catch (e) {
       setErr((e as ApiError).message);
     } finally {
@@ -183,6 +209,7 @@ export function IncidentDetail({ id }: { id: number }) {
               )}
             </Card>
             <div className="stack">
+              {corr.data && <RootCauseCard c={corr.data} />}
               <Card title="Details">
                 <Table label="Incident timeline">
                   <tbody>
@@ -229,8 +256,114 @@ export function IncidentDetail({ id }: { id: number }) {
               )}
             </div>
           </div>
+          {corr.data && corr.data.children.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <CorrelatedChildren list={corr.data.children} now={now} />
+            </div>
+          )}
         </>
       )}
     </Async>
+  );
+}
+
+function nodeLink(n: { kind: string; id: number }) {
+  return n.kind === "monitor" ? `#/monitors/${n.id}` : `#/snmp/${n.id}`;
+}
+
+// RootCauseCard explains why this incident did or did not notify on its own.
+function RootCauseCard({ c }: { c: IncidentCorrelation }) {
+  const i = c.incident;
+  if (!i.correlation && !i.root_cause) return null;
+  const held = i.correlation === "pending" && i.status !== "resolved";
+  return (
+    <Card title="Root cause">
+      <Table label="Root cause">
+        <tbody>
+          <tr>
+            <td className="faint">Role</td>
+            <td>
+              {i.correlation === "root" && "Root cause of the correlated alerts below"}
+              {i.correlation === "child" && "Explained by an upstream failure"}
+              {held && "Held while an upstream node settles"}
+              {i.correlation === "pending" && !held && "Was held for an upstream node"}
+              {i.correlation === "released" && "Opened on its own after the upstream check"}
+            </td>
+          </tr>
+          {c.root && (
+            <tr>
+              <td className="faint">Root incident</td>
+              <td>
+                <a href={`#/incidents/${c.root.id}`}>
+                  #{c.root.id} {c.root.title}
+                </a>{" "}
+                <Pill status={c.root.status} />
+              </td>
+            </tr>
+          )}
+          {(c.root_node || i.root_cause) && (
+            <tr>
+              <td className="faint">Upstream node</td>
+              <td>
+                {c.root_node ? (
+                  <>
+                    <a href={nodeLink(c.root_node)}>{c.root_node.name}</a> <span className="faint small">({c.root_node.status})</span>
+                  </>
+                ) : (
+                  i.root_cause
+                )}
+              </td>
+            </tr>
+          )}
+          {held && i.hold_until ? (
+            <tr>
+              <td className="faint">Decided by</td>
+              <td>{dateTime(i.hold_until)}</td>
+            </tr>
+          ) : null}
+          <tr>
+            <td className="faint">Notified</td>
+            <td>{i.silent ? "No, covered by the root incident" : "Yes"}</td>
+          </tr>
+        </tbody>
+      </Table>
+    </Card>
+  );
+}
+
+function CorrelatedChildren({ list, now }: { list: Incident[]; now: number }) {
+  return (
+    <Card title={`Correlated alerts (${list.length})`} flush>
+      <Table label="Correlated alerts">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Status</th>
+            <th>Title</th>
+            <th>Opened</th>
+            <th className="num">Duration</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((c) => (
+            <tr key={c.id} className="click" onClick={() => navigate(`/incidents/${c.id}`)}>
+              <td>
+                <Pill status={c.severity} />
+              </td>
+              <td>
+                <Pill status={c.status} />
+              </td>
+              <td className="name">
+                <a href={`#/incidents/${c.id}`} onClick={(e) => e.stopPropagation()} style={{ color: "var(--text)" }}>
+                  {c.title}
+                </a>
+              </td>
+              <td className="nowrap faint">{dateTime(c.opened_at)}</td>
+              <td className="num">{duration(c.opened_at, c.resolved_at || now)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </Card>
   );
 }

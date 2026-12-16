@@ -293,6 +293,7 @@ func serve() error {
 	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
+	engine.CorrelationWindow = cfg.CorrelationWindow
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
 	sched.PolicyFor = policyFor
 	sched.RawRetention, sched.AggRetention = cfg.RawRetention, cfg.AggRetention
@@ -331,7 +332,7 @@ func serve() error {
 		}
 		return err
 	}
-	done := make(chan struct{}, 7)
+	done := make(chan struct{}, 8)
 	go func() {
 		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
 		done <- struct{}{}
@@ -342,6 +343,7 @@ func serve() error {
 	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
 	go func() { srv.DevLog.Run(ctx, syslogConn, trapConn); done <- struct{}{} }()
 	go func() { srv.Flows.Run(ctx, flowConns); done <- struct{}{} }()
+	go func() { engine.RunCorrelation(ctx); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -365,7 +367,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 7 {
+	for range 8 {
 		<-done
 	}
 	queue.Wait()

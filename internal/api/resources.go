@@ -114,15 +114,30 @@ func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tena
 		return false
 	}
 	m.SiteID = req.SiteID
-	if dep := m.Options["depends_on"]; dep != "" {
-		id, err := strconv.ParseInt(dep, 10, 64)
-		if err != nil || id == m.ID {
-			bad(w, "depends_on must be another monitor's id")
+	if dep, ok := m.Options["depends_on"]; ok {
+		ids, err := alert.ParseDependsOn(dep)
+		if err != nil {
+			bad(w, err.Error())
 			return false
 		}
-		if _, err := s.Store.GetMonitor(ctx, tenantID, id); err != nil {
-			bad(w, "depends_on monitor not found")
-			return false
+		for _, id := range ids {
+			if id == m.ID {
+				bad(w, "depends_on must list other monitors, not this one")
+				return false
+			}
+			if _, err := s.Store.GetMonitor(ctx, tenantID, id); err != nil {
+				bad(w, "depends_on monitor not found")
+				return false
+			}
+		}
+		if len(ids) == 0 {
+			delete(m.Options, "depends_on")
+		} else {
+			parts := make([]string, len(ids))
+			for i, id := range ids {
+				parts[i] = idStr(id)
+			}
+			m.Options["depends_on"] = strings.Join(parts, ",")
 		}
 	}
 	pol := s.policy(tenantID)
@@ -192,6 +207,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(p.TenantID)
 	s.audit(r, "monitor.create", "monitor:"+idStr(m.ID), "ok")
 	writeJSON(w, 201, m)
 }
@@ -248,6 +264,7 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(p.TenantID)
 	s.audit(r, "monitor.update", "monitor:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }
@@ -263,6 +280,7 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "monitor.delete", "monitor:"+idStr(id), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -700,7 +718,14 @@ func (s *Server) noteIncident(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolveIncident(w http.ResponseWriter, r *http.Request) {
 	s.incidentAction(w, r, "resolved", func(ctx context.Context, p *principal, id int64) (string, error) {
-		return "Resolved manually by " + p.User.Name, s.Store.ResolveIncident(ctx, p.TenantID, id)
+		if err := s.Store.ResolveIncident(ctx, p.TenantID, id); err != nil {
+			return "", err
+		}
+		// Alerts correlated to this incident are re-checked instead of staying hidden.
+		if s.Alerts != nil {
+			s.Alerts.RootResolved(context.WithoutCancel(ctx), p.TenantID, id)
+		}
+		return "Resolved manually by " + p.User.Name, nil
 	})
 }
 

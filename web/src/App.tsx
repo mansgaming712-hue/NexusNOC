@@ -21,6 +21,7 @@ import { MTRDetail, MTRPage } from "./pages/MTR";
 import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
 import { ReportsPage } from "./pages/Reports";
+import { CorrelationPage } from "./pages/Correlation";
 import { DeviceLogsPage } from "./pages/DeviceLogs";
 import { SSOPage } from "./pages/SSO";
 import { MSPPage } from "./pages/MSP";
@@ -52,6 +53,7 @@ const NAV: NavItem[] = [
   { path: "/rules", label: "Alert rules", icon: "rules", group: "Alerting" },
   { path: "/channels", label: "Notification channels", icon: "channels", group: "Alerting" },
   { path: "/maintenance", label: "Maintenance windows", icon: "maintenance", group: "Alerting" },
+  { path: "/correlation", label: "Alert correlation", icon: "topology", group: "Alerting" },
   { path: "/users", label: "Users & roles", icon: "users", perm: "users:manage", group: "Administer" },
   { path: "/sso", label: "Single sign-on", icon: "account", perm: "sso:manage", group: "Administer" },
   { path: "/tokens", label: "API tokens", icon: "tokens", perm: "tokens:manage", group: "Administer" },
@@ -220,6 +222,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/rules") return <RulesPage />;
   if (p === "/channels") return <ChannelsPage />;
   if (p === "/maintenance") return <MaintenancePage />;
+  if (p === "/correlation") return <CorrelationPage />;
   if (p === "/reports") return <ReportsPage path={path} />;
   if (p === "/sites") return <SitesPage />;
   if (p === "/users") return <UsersPage />;

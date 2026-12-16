@@ -99,7 +99,25 @@ type Message struct {
 	Incident int64     `json:"incident_id"`
 	At       time.Time `json:"at"`
 	Demo     bool      `json:"demo,omitempty"`
+	// Correlated lists alerts suppressed because this incident is their root cause.
+	Correlated []CorrelatedAlert `json:"correlated,omitempty"`
+	// CorrelatedTotal counts them when the list was cut to MaxCorrelatedListed.
+	CorrelatedTotal int `json:"correlated_total,omitempty"`
 }
+
+// CorrelatedAlert is one correlated child incident in a root notification.
+type CorrelatedAlert struct {
+	Incident int64  `json:"incident_id"`
+	Title    string `json:"title"`
+}
+
+// MaxCorrelatedListed bounds the children carried in one notification.
+const MaxCorrelatedListed = 50
+
+var oneLine = strings.NewReplacer("\r", " ", "\n", " ")
+
+// textChildren is how many children chat and mail messages name.
+const textChildren = 10
 
 // Sender delivers to one channel.
 type Sender struct {
@@ -182,6 +200,19 @@ func text(m Message) string {
 	}
 	if m.Body != "" {
 		t += "\n" + m.Body
+	}
+	if total := max(m.CorrelatedTotal, len(m.Correlated)); total > 0 {
+		names := make([]string, 0, textChildren)
+		for i, c := range m.Correlated {
+			if i == textChildren {
+				break
+			}
+			names = append(names, oneLine.Replace(c.Title))
+		}
+		t += fmt.Sprintf("\nCorrelated alerts (%d): %s", total, strings.Join(names, "; "))
+		if total > len(names) {
+			t += fmt.Sprintf(" and %d more", total-len(names))
+		}
 	}
 	return t
 }

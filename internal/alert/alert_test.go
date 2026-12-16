@@ -151,8 +151,28 @@ func TestMaintenanceAndDependencySuppress(t *testing.T) {
 	e.Observe(ctx, Observation{Monitor: m, Window: win(true)}) // parent now down twice in a row, opens its own incident
 	e.Observe(ctx, Observation{Monitor: child, Window: win(true)})
 	inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10)
-	if len(inc) != 1 || *inc[0].MonitorID != m.ID {
-		t.Fatalf("child alert not suppressed by parent: %+v", inc)
+	if len(inc) != 2 || len(c.msgs) != 1 {
+		t.Fatalf("incidents %d, notifications %d", len(inc), len(c.msgs))
+	}
+	for _, x := range inc {
+		if *x.MonitorID == child.ID && (x.Correlation != store.CorrelationChild || x.RootIncidentID == nil || !x.Silent) {
+			t.Fatalf("child alert not correlated to the parent: %+v", x)
+		}
+	}
+
+	// With correlation off, the dependency suppresses the child without an incident, as before.
+	off := store.CorrelationSettings{TenantID: m.TenantID, Enabled: false, WindowS: 60, UseTopology: true}
+	if err := st.SaveCorrelationSettings(ctx, &off); err != nil {
+		t.Fatal(err)
+	}
+	e.InvalidateCorrelation(m.TenantID)
+	other := store.Monitor{TenantID: m.TenantID, Name: "printer", Kind: "icmp", Target: "192.0.2.3", IntervalS: 1, TimeoutMS: 1000, Enabled: true,
+		Options: map[string]string{"depends_on": itoa(m.ID) + "," + itoa(child.ID)}}
+	_ = st.CreateMonitor(ctx, &other)
+	e.Observe(ctx, Observation{Monitor: child, Window: win(true)})
+	e.Observe(ctx, Observation{Monitor: other, Window: win(true)})
+	if inc, _ := st.ListIncidents(ctx, m.TenantID, "active", 10); len(inc) != 2 || len(c.msgs) != 1 {
+		t.Fatalf("legacy dependency suppression: %d incidents, %d notifications", len(inc), len(c.msgs))
 	}
 }
 

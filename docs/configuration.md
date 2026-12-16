@@ -29,6 +29,7 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 | `NEXUSNOC_WORKERS` | `128` | Probe worker pool size (1 to 4096) |
 | `NEXUSNOC_RETENTION_RAW_DAYS` | `7` | Days of raw samples (1 to 365) |
 | `NEXUSNOC_RETENTION_AGG_DAYS` | `90` | Days of one-minute rollups (1 to 3650) |
+| `NEXUSNOC_CORRELATION_WINDOW_S` | `120` | Default [alert correlation](correlation.md) window in seconds for tenants that have not saved their own: 10 to 3600, or `0` to turn correlation off by default |
 | `NEXUSNOC_DEMO` | `false` | Start the labelled demo: a local lab on loopback and a seeded demo tenant |
 | `NEXUSNOC_DEMO_PASSWORD` | random | Demo login password; printed once in the log when not set |
 | `NEXUSNOC_NEW_PASSWORD` | – | Only read by `nexusnoc reset-password` |

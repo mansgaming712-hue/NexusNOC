@@ -67,8 +67,10 @@ A rule watches one metric over the last `window` samples (1 to 1000) of one moni
 - **Cooldown:** repeat notifications for the same open incident wait `cooldown_s` seconds.
 - **Deduplication:** one open incident per rule and monitor.
 - **Maintenance windows** suppress notifications for the monitors they cover.
-- **Dependencies:** set `depends_on=<monitor id>` in a monitor's options. While the parent is down, the child's alerts
-  are suppressed and the incident says why.
+- **Dependencies and correlation:** set **Depends on** (the `depends_on` option, comma-separated monitor ids, up to 16)
+  on a monitor. While every parent is down, the child's alerts join the parent's incident as correlated alerts instead
+  of notifying on their own. Monitors pointed at an SNMP device's address and LLDP/CDP links between devices add
+  dependencies too. See [Alert correlation](correlation.md).
 - **Anomaly baseline:** an exponentially weighted mean and variance (weight 0.05 for the newest sample). It scores
   nothing until it has 30 samples. A metric with no data doesn't fire.
 

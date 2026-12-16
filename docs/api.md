@@ -67,8 +67,8 @@ permissions need a browser session. [Multi-tenant for MSPs](msp.md)
 | Monitors | `GET/POST /monitors`, `POST /monitors/test`, `GET/PUT/DELETE /monitors/{id}`, `GET /monitors/{id}/samples`, `/rollups`, `/sla` |
 | Public status | `GET/PUT/DELETE /monitors/{id}/publication` with an administrator session. `PUT` takes `{"label":"Customer portal"}`. `GET /status/{key}` is anonymous. |
 | MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
-| Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
-| Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
+| Incidents | `GET /incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/correlation`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
+| Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}`, `GET/PUT /correlation/settings`, `GET /correlation/graph` ([alert correlation](correlation.md)) |
 | Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs), `PUT /tenants/{id}/hierarchy` (super admin: MSP and customer tenants) |
 | MSP | `GET /auth/tenants`, `POST /auth/tenant` (switch tenant), `GET/POST /msp/customers`, `GET /msp/overview` ([Multi-tenant for MSPs](msp.md)) |
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |

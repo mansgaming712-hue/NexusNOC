@@ -77,6 +77,7 @@ func (s *Server) snmpEnroll(w http.ResponseWriter, r *http.Request) {
 		s.snmpError(w, err)
 		return
 	}
+	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "snmp.enroll", idStr(id), "success")
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
@@ -127,6 +128,7 @@ func (s *Server) snmpDelete(w http.ResponseWriter, r *http.Request) {
 		s.snmpError(w, err)
 		return
 	}
+	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "snmp.delete", idStr(id), "success")
 	w.WriteHeader(204)
 }
