@@ -280,6 +280,7 @@ func (e *Engine) Down(monitorID int64) bool {
 // Observe evaluates every rule that applies to the observed monitor.
 func (e *Engine) Observe(ctx context.Context, o Observation) {
 	m := o.Monitor
+	e.markStarted()
 	e.mu.Lock()
 	base := e.baselines[m.ID]
 	if base == nil {

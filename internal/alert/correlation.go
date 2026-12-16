@@ -47,6 +47,8 @@ const (
 	settingsTTL = 10 * time.Second
 	topologyTTL = 15 * time.Second
 	sweepBatch  = 500
+	// sweepPages bounds how many batches of roots or children one sweep walks.
+	sweepPages = 20
 )
 
 type correlationState struct {
@@ -54,10 +56,36 @@ type correlationState struct {
 	settings map[int64]cachedSettings
 	topology map[int64]cachedTopology
 	locks    map[int64]*sync.Mutex
+	// started is when this engine first saw a measurement or swept; monitor
+	// statuses live in memory, so until a window has passed since then a
+	// monitor that is not measured yet says nothing about an outage.
+	started time.Time
+	// rootUp is when a sweep first saw the node of an open rule root incident answering.
+	rootUp map[int64]time.Time
 }
 
 func newCorrelationState() correlationState {
-	return correlationState{settings: map[int64]cachedSettings{}, topology: map[int64]cachedTopology{}, locks: map[int64]*sync.Mutex{}}
+	return correlationState{settings: map[int64]cachedSettings{}, topology: map[int64]cachedTopology{}, locks: map[int64]*sync.Mutex{}, rootUp: map[int64]time.Time{}}
+}
+
+// markStarted records when the engine started gathering evidence.
+func (e *Engine) markStarted() {
+	now := e.Now()
+	e.corr.mu.Lock()
+	if e.corr.started.IsZero() {
+		e.corr.started = now
+	}
+	e.corr.mu.Unlock()
+}
+
+// warmingUp reports whether the engine has run for less than one correlation
+// window, so held alerts and inferred roots wait rather than be decided on
+// statuses that were lost with a restart.
+func (e *Engine) warmingUp(set store.CorrelationSettings) bool {
+	e.corr.mu.Lock()
+	started := e.corr.started
+	e.corr.mu.Unlock()
+	return started.IsZero() || e.Now().Sub(started) < time.Duration(set.WindowS)*time.Second
 }
 
 type cachedSettings struct {
@@ -575,17 +603,22 @@ func (e *Engine) rootResolved(ctx context.Context, tenantID, rootID int64) {
 	if err != nil {
 		return
 	}
-	hold := e.Now().UnixMilli() + e.windowMs(set)
 	for i := range children {
-		c := &children[i]
-		cause := fmt.Sprintf("Root cause incident #%d resolved; re-checking this alert", rootID)
-		if err := e.Store.SetIncidentCorrelation(ctx, tenantID, c.ID, store.CorrelationUpdate{Correlation: store.CorrelationPending, RootIncidentID: c.RootIncidentID,
-			RootNode: c.RootNode, RootCause: cause, HoldUntil: hold, Silent: c.Silent}); err != nil {
-			continue
-		}
-		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: c.ID, Kind: "reevaluating", Actor: "system",
-			Message: fmt.Sprintf("%s. If it is still failing after %ds it is notified on its own.", cause, set.WindowS)})
+		e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Root cause incident #%d resolved; re-checking this alert", rootID), set)
 	}
+}
+
+// reevaluate holds a correlated child for one window; the sweep then attaches
+// it to a root again or notifies it on its own.
+func (e *Engine) reevaluate(ctx context.Context, tenantID int64, c *store.Incident, cause string, set store.CorrelationSettings) bool {
+	hold := e.Now().UnixMilli() + e.windowMs(set)
+	if err := e.Store.SetIncidentCorrelation(ctx, tenantID, c.ID, store.CorrelationUpdate{Correlation: store.CorrelationPending, RootIncidentID: c.RootIncidentID,
+		RootNode: c.RootNode, RootCause: cause, HoldUntil: hold, Silent: c.Silent}); err != nil {
+		return false
+	}
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: c.ID, Kind: "reevaluating", Actor: "system",
+		Message: fmt.Sprintf("%s. If it is still failing after %ds it is notified on its own.", cause, set.WindowS)})
+	return true
 }
 
 // RunCorrelation re-checks held alerts and inferred roots until ctx ends.
@@ -602,9 +635,11 @@ func (e *Engine) RunCorrelation(ctx context.Context) {
 	}
 }
 
-// SweepCorrelation settles held alerts whose window ended and closes inferred
-// root incidents whose node answers again.
+// SweepCorrelation settles held alerts whose window ended, closes inferred
+// root incidents whose node answers again, and re-checks correlated children
+// whose root no longer explains them.
 func (e *Engine) SweepCorrelation(ctx context.Context) {
+	e.markStarted()
 	now := e.Now().UnixMilli()
 	due, err := e.Store.DueHeldIncidents(ctx, now, sweepBatch)
 	if err == nil {
@@ -612,11 +647,125 @@ func (e *Engine) SweepCorrelation(ctx context.Context) {
 			e.settleHeld(ctx, tenantID, list, now)
 		}
 	}
-	roots, err := e.Store.ActiveInferredRoots(ctx, sweepBatch)
-	if err == nil {
-		for tenantID, list := range byTenant(roots) {
-			e.checkInferred(ctx, tenantID, list)
+	pages(ctx, e.Store.ActiveInferredRoots, func(list []store.Incident) {
+		for tenantID, l := range byTenant(list) {
+			e.checkInferred(ctx, tenantID, l)
 		}
+	})
+	pages(ctx, e.Store.OrphanedChildren, func(list []store.Incident) {
+		for tenantID, l := range byTenant(list) {
+			e.recheckOrphans(ctx, tenantID, l)
+		}
+	})
+	seen := map[int64]bool{}
+	complete := pages(ctx, e.Store.ActiveRuleRoots, func(list []store.Incident) {
+		for _, x := range list {
+			seen[x.ID] = true
+		}
+		for tenantID, l := range byTenant(list) {
+			e.checkRuleRoots(ctx, tenantID, l)
+		}
+	})
+	if complete {
+		e.corr.mu.Lock()
+		for id := range e.corr.rootUp {
+			if !seen[id] {
+				delete(e.corr.rootUp, id)
+			}
+		}
+		e.corr.mu.Unlock()
+	}
+}
+
+// pages walks a cross-tenant list in id order, at most sweepPages batches. It
+// reports whether it reached the end.
+func pages(ctx context.Context, list func(context.Context, int64, int) ([]store.Incident, error), each func([]store.Incident)) bool {
+	var after int64
+	for range sweepPages {
+		batch, err := list(ctx, after, sweepBatch)
+		if err != nil {
+			return false
+		}
+		if len(batch) > 0 {
+			each(batch)
+			after = batch[len(batch)-1].ID
+		}
+		if len(batch) < sweepBatch {
+			return true
+		}
+	}
+	return false
+}
+
+// recheckOrphans re-checks children whose root resolved without re-checking
+// them, which happens when the root resolves while a child is attached to it.
+func (e *Engine) recheckOrphans(ctx context.Context, tenantID int64, list []store.Incident) {
+	lock := e.tenantLock(tenantID)
+	lock.Lock()
+	defer lock.Unlock()
+	set, _ := e.CorrelationSettings(ctx, tenantID)
+	for _, x := range list {
+		cur, err := e.Store.GetIncident(ctx, tenantID, x.ID)
+		if err != nil || cur.Status == store.IncidentResolved || cur.Correlation != store.CorrelationChild {
+			continue
+		}
+		cause := "Root cause incident is gone; re-checking this alert"
+		if cur.RootIncidentID != nil {
+			root, err := e.Store.GetIncident(ctx, tenantID, *cur.RootIncidentID)
+			if err == nil && root.Status != store.IncidentResolved {
+				continue
+			}
+			cause = fmt.Sprintf("Root cause incident #%d resolved; re-checking this alert", *cur.RootIncidentID)
+		}
+		e.reevaluate(ctx, tenantID, cur, cause, set)
+	}
+}
+
+// checkRuleRoots re-checks the children of rule root incidents whose node has
+// answered for a whole window while the incident stays open, for instance
+// because another metric of the same rule keeps it firing. Without this the
+// children would stay hidden for as long as that rule fires.
+func (e *Engine) checkRuleRoots(ctx context.Context, tenantID int64, list []store.Incident) {
+	lock := e.tenantLock(tenantID)
+	lock.Lock()
+	defer lock.Unlock()
+	set, _ := e.CorrelationSettings(ctx, tenantID)
+	g, err := e.graph(ctx, tenantID, set)
+	if err != nil {
+		return
+	}
+	now := e.Now()
+	window := time.Duration(set.WindowS) * time.Second
+	for _, x := range list {
+		n := g.Node(IncidentNode(&x))
+		e.corr.mu.Lock()
+		since, ok := e.corr.rootUp[x.ID]
+		switch {
+		case n != nil && n.Status != StatusUp:
+			delete(e.corr.rootUp, x.ID)
+		case !ok:
+			e.corr.rootUp[x.ID] = now
+		}
+		e.corr.mu.Unlock()
+		if (n != nil && n.Status != StatusUp) || !ok || now.Sub(since) < window {
+			continue
+		}
+		children, err := e.Store.ActiveChildren(ctx, tenantID, x.ID)
+		if err != nil || len(children) == 0 {
+			continue
+		}
+		name := nodeName(g, IncidentNode(&x))
+		moved := 0
+		for i := range children {
+			if e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Upstream %s answers again while root cause incident #%d stays open; re-checking this alert", name, x.ID), set) {
+				moved++
+			}
+		}
+		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: x.ID, Kind: "reevaluating", Actor: "system",
+			Message: fmt.Sprintf("%s answers again; %d correlated alerts are re-checked and notified on their own if still failing.", name, moved)})
+		e.corr.mu.Lock()
+		delete(e.corr.rootUp, x.ID)
+		e.corr.mu.Unlock()
 	}
 }
 
@@ -633,6 +782,9 @@ func (e *Engine) settleHeld(ctx context.Context, tenantID int64, list []store.In
 	lock.Lock()
 	defer lock.Unlock()
 	set, _ := e.CorrelationSettings(ctx, tenantID)
+	if set.Enabled && e.warmingUp(set) {
+		return
+	}
 	g, gerr := e.graph(ctx, tenantID, set)
 	for _, x := range list {
 		// Every change below is scoped to the incident's own tenant.
@@ -729,6 +881,9 @@ func (e *Engine) checkInferred(ctx context.Context, tenantID int64, list []store
 	lock.Lock()
 	defer lock.Unlock()
 	set, _ := e.CorrelationSettings(ctx, tenantID)
+	if e.warmingUp(set) {
+		return
+	}
 	g, err := e.graph(ctx, tenantID, set)
 	if err != nil {
 		return

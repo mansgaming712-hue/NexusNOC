@@ -12,6 +12,8 @@ ALTER TABLE incidents ADD COLUMN silent INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE incidents ADD COLUMN channel_ids TEXT NOT NULL DEFAULT '';
 CREATE INDEX incidents_root ON incidents(tenant_id, root_incident_id) WHERE root_incident_id IS NOT NULL;
 CREATE INDEX incidents_held ON incidents(hold_until) WHERE correlation = 'pending' AND status != 'resolved';
+CREATE INDEX incidents_children_active ON incidents(id) WHERE correlation = 'child' AND status != 'resolved';
+CREATE INDEX incidents_roots_active ON incidents(id) WHERE correlation = 'root' AND status != 'resolved';
 CREATE INDEX incidents_monitor_active ON incidents(tenant_id, monitor_id) WHERE monitor_id IS NOT NULL AND status != 'resolved';
 
 -- A root incident must belong to the same tenant and must not be the incident itself.

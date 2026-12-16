@@ -166,7 +166,7 @@ func TestCorrelationCandidatesAndHolds(t *testing.T) {
 	}
 
 	inferred := corrIncident(t, st, &Incident{TenantID: b.ID, Fingerprint: InferredRootPrefix + "m:1", Correlation: CorrelationRoot})
-	if list, _ := st.ActiveInferredRoots(ctx, 10); len(list) != 1 || list[0].ID != inferred.ID {
+	if list, _ := st.ActiveInferredRoots(ctx, 0, 10); len(list) != 1 || list[0].ID != inferred.ID {
 		t.Fatalf("inferred roots: %+v", list)
 	}
 

@@ -127,9 +127,24 @@ func (s *Store) DueHeldIncidents(ctx context.Context, now int64, limit int) ([]I
 const InferredRootPrefix = "corr:"
 
 // ActiveInferredRoots lists unresolved root incidents that correlation opened,
-// across tenants, for the background sweep.
-func (s *Store) ActiveInferredRoots(ctx context.Context, limit int) ([]Incident, error) {
-	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents WHERE rule_id IS NULL AND status != 'resolved' AND substr(fingerprint, 1, 5) = ? ORDER BY id LIMIT ?`, InferredRootPrefix, limit)
+// across tenants, for the background sweep, in pages of ids after afterID.
+func (s *Store) ActiveInferredRoots(ctx context.Context, afterID int64, limit int) ([]Incident, error) {
+	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents WHERE rule_id IS NULL AND status != 'resolved' AND substr(fingerprint, 1, 5) = ? AND id > ? ORDER BY id LIMIT ?`, InferredRootPrefix, afterID, limit)
+}
+
+// ActiveRuleRoots lists unresolved root incidents opened by a rule, across
+// tenants, for the background sweep, in pages of ids after afterID.
+func (s *Store) ActiveRuleRoots(ctx context.Context, afterID int64, limit int) ([]Incident, error) {
+	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents WHERE correlation = 'root' AND status != 'resolved' AND rule_id IS NOT NULL AND id > ? ORDER BY id LIMIT ?`, afterID, limit)
+}
+
+// OrphanedChildren lists unresolved correlated children, across tenants, whose
+// root incident is resolved or gone, in pages of ids after afterID. They are
+// left behind when a root resolves while a child is being attached to it.
+func (s *Store) OrphanedChildren(ctx context.Context, afterID int64, limit int) ([]Incident, error) {
+	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents AS c WHERE c.correlation = 'child' AND c.status != 'resolved' AND c.id > ?
+		AND NOT EXISTS (SELECT 1 FROM incidents AS r WHERE r.id = c.root_incident_id AND r.tenant_id = c.tenant_id AND r.status != 'resolved')
+		ORDER BY c.id LIMIT ?`, afterID, limit)
 }
 
 // SNMPDeviceState is the poll state of an enrolled device.

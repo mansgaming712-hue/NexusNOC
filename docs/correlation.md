@@ -78,6 +78,12 @@ alert that is still failing after its root came back is therefore notified on it
 meantime resolves without a notification. Correlated alerts that recover while their root is still down resolve
 quietly too, because they were never notified.
 
+Two safety nets keep a correlated alert from staying hidden. The background sweep (every 5 seconds) re-checks, in the
+same way, any correlated alert whose root incident is resolved or gone, for instance when the root resolved at the
+same moment the alert was attached to it. And when the node of a root rule incident has answered for a whole
+correlation window while the incident stays open (another condition of its rule keeps it firing), its correlated
+alerts are re-checked too; the root incident itself is left to its rule.
+
 Acknowledging or assigning a root incident does not change its correlated alerts.
 
 ### Maintenance and the old dependency rule
@@ -132,6 +138,9 @@ no notification has been sent for it because it was correlated).
 ## Limits
 
 - Monitor status is kept in memory, so after a restart a monitor counts as unknown until its next checks. Unknown
-  upstream nodes never explain an alert.
+  upstream nodes never explain an alert. For one correlation window after the server starts, held alerts are not
+  settled and inferred root incidents are not resolved, so a restart does not release every held alert, or close and
+  reopen an inferred root, before the monitors have been measured again. A held alert can therefore wait up to two
+  windows across a restart.
 - Host-name targets are not matched to SNMP devices; use `depends_on` for them.
 - Open and active incident counts include correlated alerts.
