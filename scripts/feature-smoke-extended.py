@@ -144,7 +144,11 @@ try:
     check("parent incident opens", wait(lambda: incs(parent["id"]), 40))
     time.sleep(8)
     check("maintenance suppresses incident", not incs(mm["id"]), incs(mm["id"]))
-    check("dependency suppresses child incident", not incs(child["id"]), incs(child["id"]))
+    # With alert correlation on (the default) the child's alert is kept as a silent child of the parent's
+    # incident instead of being dropped; either way it must not stand as an incident of its own.
+    roots = {i["id"] for i in incs(parent["id"])}
+    check("dependency suppresses child incident",
+          all(i.get("correlation") == "child" and i.get("root_incident_id") in roots for i in incs(child["id"])), incs(child["id"]))
 
     # tenants: B's admin can't see A's objects
     st, tb = a.call("POST", "/api/v1/tenants", {"name": "Tenant B"}); check("create tenant B", st in (200, 201), tb)
