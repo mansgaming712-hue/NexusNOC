@@ -64,8 +64,8 @@ a minute, two at a time per server.
 
 - The alert engine never waits for a ticket system. Changes go into a bounded in-memory queue (1,000 jobs, split over
   4 workers by incident so a ticket is always created before it is commented on or resolved). When the queue is full
-  the change is logged as **dropped** and picked up by the reconciler.
-- Each call is tried up to 4 times with exponential backoff (2 s, then doubling, up to 30 s) on network errors,
+  the change is logged as **dropped**; an opening that would have filed a ticket is picked up by the reconciler.
+- Each call is tried up to 4 times with exponential backoff (waits of 2 s, 6 s and 18 s; never more than 30 s) on network errors,
   timeouts, HTTP 408, 429 and 5xx. Other 4xx answers are not retried; fix the settings and the reconciler tries again.
 - Every 2 minutes a reconciler retries tickets that were never created for incidents still open, and resolves tickets
   whose incident resolved without the ticket being resolved (for example after a restart). It gives up after 10
