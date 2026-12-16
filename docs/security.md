@@ -140,6 +140,11 @@ shows the cryptography in use on a running instance.
   of its own tenant (composite foreign key).
 - UDP source addresses can be forged, so flow reports are only as trustworthy as the network between the exporters
   and the collector.
+- The server-wide caps (16,384 templates, 200,000 in-memory keys) are shared by all tenants. A few enrolled exporters
+  sending floods of templates or keys, or packets forged from their addresses, can fill them; other exporters then
+  keep the templates they already refresh, but new templates are refused and new keys of a minute go to the
+  per-interface totals until the flood stops (templates expire an hour after their last refresh). Watch
+  `nexusnoc_flow_templates_refused_total` and filter the collector port to your exporters.
 
 ## Input and output
 
