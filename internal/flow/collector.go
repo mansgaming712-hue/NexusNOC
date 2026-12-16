@@ -279,6 +279,9 @@ func (c *Collector) Handle(addr netip.Addr, pkt []byte) bool {
 	switch {
 	case errors.Is(err, ErrVersion):
 		c.M.Unsupported.Add(1)
+	case errors.Is(err, ErrPanic):
+		c.M.Malformed.Add(1)
+		c.Log.Warn("flows: decoder panic recovered", "exporter", e.ID, "protocol", proto, "error", err)
 	case err != nil:
 		c.M.Malformed.Add(1)
 	}

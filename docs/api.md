@@ -65,6 +65,7 @@ Browser sessions are required for session management and publication controls. D
 | Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
 | Device events | `GET /api/v1/device-events` with `kind` (`syslog` or `trap`), `device_id`, `max_severity` (0 to 7), `before_id` and `limit` (up to 500); newest first, plus which listeners are on |
+| Flows | `GET /flows/exporters`, `GET /flows/exporters/{id}/interfaces`, `GET /flows/top` with `by` (`src`, `dst`, `conversation`, `application`), `exporter_id` and `limit` (up to 100), `GET /flows/bandwidth` with `exporter_id`, `if_index` and `direction` (`in`, `out`); all take `from_ms` and `to_ms` (at most 31 days). `POST /flows/exporters`, `PUT/DELETE /flows/exporters/{id}` need `snmp:manage` and a browser session |
 | High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NEXUSNOC_HA_ROLE` is set |
 | Probe agents | `GET /agents`, `POST /agents` and `DELETE /agents/{id}` with an administrator session; agent side `POST /agent/enroll`, `GET /agent/assignments`, `POST /agent/results`. Monitors take `agent_id` to run from an agent. |
 | Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |

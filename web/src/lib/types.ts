@@ -273,3 +273,81 @@ export interface Agent {
   version: string;
   revoked: boolean;
 }
+
+export interface FlowLive {
+  protocol: string;
+  packets: number;
+  records: number;
+  dropped: number;
+  last_packet_ms: number;
+  templates: number;
+}
+
+export interface FlowExporter {
+  id: number;
+  name: string;
+  address: string;
+  sampling_rate: number;
+  created_ms: number;
+  last_seen_ms: number;
+  in_scope: boolean;
+  live: FlowLive | null;
+}
+
+export interface FlowExporters {
+  exporters: FlowExporter[];
+  listening: boolean;
+  top_n: number;
+  limit: number;
+}
+
+export type FlowBy = "src" | "dst" | "conversation" | "application";
+
+export interface FlowTopItem {
+  address?: string;
+  a?: string;
+  b?: string;
+  protocol?: number;
+  port?: number;
+  bytes: number;
+  packets: number;
+  flows: number;
+}
+
+export interface FlowTop {
+  by: FlowBy;
+  from_ms: number;
+  to_ms: number;
+  total_bytes: number;
+  total_packets: number;
+  other_bytes: number;
+  other_packets: number;
+  items: FlowTopItem[];
+}
+
+/** One bucket of a flow bandwidth series. */
+export interface FlowRatePoint {
+  ts_ms: number;
+  bytes: number;
+  packets: number;
+  minutes: number;
+  bps: number;
+  pps: number;
+}
+
+export interface FlowBandwidth {
+  from_ms: number;
+  to_ms: number;
+  step_ms: number;
+  exporter_id: number;
+  if_index: number;
+  direction: "in" | "out";
+  points: FlowRatePoint[];
+}
+
+export interface FlowInterface {
+  index: number;
+  name?: string;
+  in_bytes: number;
+  out_bytes: number;
+}

@@ -295,7 +295,6 @@ func readGeneratedKey(path string) (string, error) {
 	return key, nil
 }
 
-// udpAddr checks a host:port listen address with a numeric port.
 // flowListen checks the flow listener addresses: at most 8, each host:port,
 // none repeated or shared with the syslog and trap listeners.
 func flowListen(addrs []string, syslog, trap string) error {
@@ -315,6 +314,7 @@ func flowListen(addrs []string, syslog, trap string) error {
 	return nil
 }
 
+// udpAddr checks a host:port listen address with a numeric port.
 func udpAddr(name, v string) error {
 	if v == "" {
 		return nil

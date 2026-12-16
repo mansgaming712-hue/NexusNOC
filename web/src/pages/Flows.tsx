@@ -1,77 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Async, Card, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
 import { Table } from "../components/Table";
-import { BandwidthChart, type RatePoint } from "../components/charts";
+import { BandwidthChart } from "../components/charts";
 import { del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
 import { ago, byteCount, count, pct } from "../lib/format";
 import { t } from "../lib/i18n";
 import { useSession } from "../lib/session";
+import type { FlowBandwidth as Bandwidth, FlowBy as By, FlowExporter as Exporter, FlowExporters as Exporters, FlowInterface as Iface, FlowTop as Top, FlowTopItem as TopItem } from "../lib/types";
 
 const base = "/api/v1/flows";
 
-interface Live {
-  protocol: string;
-  packets: number;
-  records: number;
-  dropped: number;
-  last_packet_ms: number;
-  templates: number;
-}
-
-interface Exporter {
-  id: number;
-  name: string;
-  address: string;
-  sampling_rate: number;
-  created_ms: number;
-  last_seen_ms: number;
-  in_scope: boolean;
-  live: Live | null;
-}
-
-interface Exporters {
-  exporters: Exporter[];
-  listening: boolean;
-  top_n: number;
-  limit: number;
-}
-
-interface TopItem {
-  address?: string;
-  a?: string;
-  b?: string;
-  protocol?: number;
-  port?: number;
-  bytes: number;
-  packets: number;
-  flows: number;
-}
-
-interface Top {
-  by: By;
-  total_bytes: number;
-  total_packets: number;
-  other_bytes: number;
-  other_packets: number;
-  items: TopItem[];
-}
-
-interface Bandwidth {
-  from_ms: number;
-  to_ms: number;
-  step_ms: number;
-  points: (RatePoint & { bytes: number; packets: number; pps: number })[];
-}
-
-interface Iface {
-  index: number;
-  name?: string;
-  in_bytes: number;
-  out_bytes: number;
-}
-
-type By = "src" | "dst" | "conversation" | "application";
 type Range = "1h" | "6h" | "24h" | "7d";
 
 const RANGE_MS: Record<Range, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };

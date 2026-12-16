@@ -2,6 +2,8 @@ package flow
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -94,10 +96,22 @@ func (d *Decoder) setup() {
 	})
 }
 
-// Decode appends the records of one packet from exporter to out.
-func (d *Decoder) Decode(exporter int64, b []byte, out []Record, st *Stats) ([]Record, Protocol, error) {
-	p := Detect(b)
-	var err error
+// ErrPanic marks a packet whose decoding panicked. The decoders are fuzzed
+// and should never panic; the guard keeps a missed case from stopping the
+// listener.
+var ErrPanic = errors.New("flow: decoder panic")
+
+// Decode appends the records of one packet from exporter to out. A decoder
+// panic is recovered and reported as ErrPanic, with none of the packet's
+// records kept.
+func (d *Decoder) Decode(exporter int64, b []byte, out []Record, st *Stats) (recs []Record, p Protocol, err error) {
+	keep := len(out)
+	defer func() {
+		if v := recover(); v != nil {
+			recs, err = out[:keep], fmt.Errorf("%w: %v", ErrPanic, v)
+		}
+	}()
+	p = Detect(b)
 	switch p {
 	case NetFlow5:
 		out, err = DecodeV5(b, out, st)

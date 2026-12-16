@@ -258,6 +258,7 @@ func parseIPv6(h []byte) (packet, bool) {
 	}
 	p := packet{src: addr16(h[8:24]), dst: addr16(h[24:40])}
 	nh, off := h[6], 40
+headers:
 	for range 8 {
 		switch nh {
 		case 0, 43, 60: // hop-by-hop, routing, destination options
@@ -287,7 +288,7 @@ func parseIPv6(h []byte) (packet, bool) {
 			}
 			continue
 		}
-		break
+		break headers
 	}
 	p.proto = nh
 	if off < len(h) {

@@ -126,6 +126,21 @@ shows the cryptography in use on a running instance.
 - UDP source addresses can be forged by anyone on a path to the listener, so syslog content is only as trustworthy as
   that network.
 
+## NetFlow, IPFIX and sFlow
+
+- The collector is off by default. A packet is decoded only when its source address is an exporter enrolled by
+  exactly one tenant and still inside that tenant's scope; everything else is dropped before parsing and counted
+  (`TestCollectorAttributesAndIsolates`, `TestFlowsAPI`).
+- The NetFlow v5, v9, IPFIX and sFlow decoders bounds-check every read, never allocate from a length in the packet, cap
+  records per packet, templates per observation domain, domains per exporter and templates per server, and expire
+  templates not refreshed within an hour. They are fuzzed (`FuzzDecodeV5`, `FuzzDecodeV9`, `FuzzDecodeIPFIX`,
+  `FuzzDecodeSFlow`, `FuzzParseEthernet`, `FuzzDecode`) and run behind a panic guard.
+- Per-exporter packet rate limit, bounded keys per tenant and minute (top N plus per-interface totals), bounded open
+  windows, saturating counters. Buckets and every query are tenant-scoped, and a bucket can only reference an exporter
+  of its own tenant (composite foreign key).
+- UDP source addresses can be forged, so flow reports are only as trustworthy as the network between the exporters
+  and the collector.
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

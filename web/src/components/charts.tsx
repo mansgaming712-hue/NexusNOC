@@ -1,7 +1,7 @@
 // Charts drawn as plain SVG. A lost probe is a red tick on the baseline, a gap
 // with no data is a grey band. Nothing is interpolated across missing data.
 import { useMemo, useState } from "react";
-import type { Point, Rollup } from "../lib/types";
+import type { FlowRatePoint, Point, Rollup } from "../lib/types";
 import { bitRate, clockTime, ms, niceMax, pct } from "../lib/format";
 import { t } from "../lib/i18n";
 
@@ -175,18 +175,11 @@ export function AvailBar({ value, coverage }: { value: number | null; coverage: 
   );
 }
 
-/** One bucket of a flow bandwidth series, as the flows API returns it. */
-export interface RatePoint {
-  ts_ms: number;
-  bps: number;
-  minutes: number;
-}
-
 /**
  * Traffic rate over time. Buckets with no flow records are grey gaps, not
  * zeros: an exporter that stopped sending is not an idle link.
  */
-export function BandwidthChart({ points, from, to, stepMs, height = 180 }: { points: RatePoint[]; from: number; to: number; stepMs: number; height?: number }) {
+export function BandwidthChart({ points, from, to, stepMs, height = 180 }: { points: Pick<FlowRatePoint, "ts_ms" | "bps" | "minutes">[]; from: number; to: number; stepMs: number; height?: number }) {
   const W = 800;
   const H = height;
   const padL = 64;

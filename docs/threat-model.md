@@ -22,6 +22,7 @@ the end and are honest about what isn't covered.
 6. Primary ↔ standby (high availability; the snapshot is the whole database).
 7. Probe agent ↔ server (agents run on networks the server doesn't control).
 8. Network devices ↔ syslog and trap listeners (unauthenticated UDP).
+9. Flow exporters ↔ NetFlow, IPFIX and sFlow listeners (unauthenticated UDP).
 
 ## Threats and mitigations
 
@@ -50,6 +51,8 @@ the end and are honest about what isn't covered.
 | T22 | Tampering: split brain after a partition | Standby needs a fresh snapshot to take over; the primary stops when its peer is active and refuses to start beside one | `TestStandbyHandlerAndFence`, `TestStandbyNeverTakesOverWithoutData` |
 | T23 | Spoofing: forged syslog or traps written into another tenant | Kept only from an address enrolled by exactly one tenant and inside its scope; traps need the device's v2c community (constant time); v3 and informs dropped | `TestHandleAttribution`, `TestDeviceEvents` |
 | T24 | Denial of service: syslog or trap flood, malformed packets | Off by default; unknown sources dropped before parsing; 100 packets/s per source; bounded queue; size, variable and per-tenant row caps; decoder panic guard and fuzzing | `TestRateLimit`, `TestRunStoresAndIsolates`, `FuzzParseTrap`, `FuzzParseSyslog` |
+| T25 | Spoofing: forged flow records attributed to another tenant | Decoded only from an address enrolled by exactly one tenant and inside its scope; template caches keyed by exporter and observation domain; rows written only while the exporter exists in the row's tenant | `TestCollectorAttributesAndIsolates`, `TestCollectorDeletedExporterNotWritten`, `TestFlowsAPI` |
+| T26 | Denial of service: flow floods, template exhaustion, malformed packets | Off by default; unknown sources dropped before parsing; per-exporter rate limit; caps on records, templates, domains, samplers, keys and open windows; template expiry; decoder panic guard and fuzzing | `TestTemplateCaps`, `TestCollectorRateLimitAndErrors`, `TestAggregateKeyCapsAndTenants`, `FuzzDecode` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -75,6 +78,8 @@ the end and are honest about what isn't covered.
   alerts, until the agent is revoked. It gives no other API access.
 - **Syslog has no authentication.** Someone who can send UDP with an enrolled device's source address can add
   messages for that device. Keep the listeners on a management network.
+- **Flow export has no authentication.** Someone who can send UDP with an enrolled exporter's source address can add
+  traffic to that tenant's flow reports. Keep the collector on a management network. [Flows](flows.md)
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

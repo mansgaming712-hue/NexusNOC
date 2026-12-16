@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -122,7 +123,11 @@ func FuzzDecode(f *testing.F) {
 		d := &Decoder{Limits: Limits{TemplatesPerDomain: 4, DomainsPerExporter: 2, Templates: 6}}
 		var st Stats
 		for exp := range int64(3) {
-			recs, _, _ := d.Decode(exp, b, nil, &st)
+			recs, _, err := d.Decode(exp, b, nil, &st)
+			// The panic guard must never be what keeps a decoder alive.
+			if errors.Is(err, ErrPanic) {
+				t.Fatal(err)
+			}
 			checkRecords(t, recs)
 		}
 		if d.Total() > 6 {

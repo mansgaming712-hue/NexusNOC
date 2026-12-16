@@ -106,6 +106,17 @@ Both are off until set, and they must differ. Ports below 1024 need extra privil
 ports; forward 514 and 162 to them on the host or firewall if your devices can't change port. See
 [SNMP](snmp.md#syslog-and-traps) for what is accepted.
 
+## NetFlow, IPFIX and sFlow
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NEXUSNOC_FLOW_LISTEN` | off | Comma-separated UDP addresses for the flow collector, for example `:2055` or `:2055,:4739,:6343` (at most 8). Each port accepts NetFlow v5, NetFlow v9, IPFIX and sFlow v5 |
+| `NEXUSNOC_FLOW_TOP_N` | `200` | Keys (exporter, addresses, protocol, ports, interfaces) kept per tenant and minute, by bytes (10 to 5000). The rest is kept as totals per exporter and interface pair |
+
+The collector is off until `NEXUSNOC_FLOW_LISTEN` is set. Its addresses must differ from each other and from
+`NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR`. Only packets from enrolled exporters are decoded. Flow buckets follow
+`NEXUSNOC_RETENTION_RAW_DAYS`. See [NetFlow, IPFIX and sFlow](flows.md).
+
 ## High availability
 
 See [high-availability.md](high-availability.md) for `NEXUSNOC_HA_ROLE`, `NEXUSNOC_HA_PEER`, `NEXUSNOC_HA_TOKEN`,
