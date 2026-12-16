@@ -109,7 +109,17 @@ func (s *Server) cancelScan(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if err := s.Scans.Cancel(getP(r).TenantID, id); err != nil {
+	t := getP(r).TenantID
+	// Another tenant's scan, or none, is "not found"; only an own scan that has finished is a conflict.
+	if _, _, err := s.Scans.Get(r.Context(), t, id); err != nil {
+		if errors.Is(err, discovery.ErrNotFound) {
+			notFound(w)
+			return
+		}
+		storeErr(w, s, err)
+		return
+	}
+	if err := s.Scans.Cancel(t, id); err != nil {
 		fail(w, http.StatusConflict, "not_running", err.Error())
 		return
 	}

@@ -352,7 +352,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]any{"user": p.User, "tenant": t, "permissions": perms, "demo": s.Cfg.Demo, "version": version.Version,
-		"mfa_pending": p.Session != nil && !p.Session.MFAOK}
+		"mfa_pending": p.Session != nil && !p.Session.MFAOK, "home_tenant_id": p.User.TenantID, "switched": p.switched()}
 	if p.Session != nil {
 		out["csrf"] = p.Session.CSRF
 	}

@@ -26,19 +26,24 @@ Browser sessions are required for session management and publication controls. D
 
 ## Permissions by role
 
-| Permission | super_admin | tenant_admin | operator | auditor | viewer |
-|---|---|---|---|---|---|
-| `read` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `monitors:write` | ✓ | ✓ | ✓ | | |
-| `incidents:write` | ✓ | ✓ | ✓ | | |
-| `alerts:write` | ✓ | ✓ | ✓ | | |
-| `status:publish` | ✓ | ✓ | | | |
-| `users:manage` | ✓ | ✓ | | | |
-| `tokens:manage` | ✓ | ✓ | | | |
-| `audit:read` | ✓ | ✓ | | ✓ | |
-| `tenants:manage` | ✓ | | | | |
-| `settings:manage` | ✓ | | | | |
-| `sso:manage` | ✓ | ✓ | | | |
+| Permission | super_admin | msp_admin | msp_operator | tenant_admin | operator | auditor | viewer |
+|---|---|---|---|---|---|---|---|
+| `read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `monitors:write` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| `incidents:write` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| `alerts:write` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
+| `status:publish` | ✓ | ✓ | | ✓ | | | |
+| `users:manage` | ✓ | ✓ | | ✓ | | | |
+| `tokens:manage` | ✓ | ✓ | | ✓ | | | |
+| `audit:read` | ✓ | ✓ | | ✓ | | ✓ | |
+| `tenants:manage` | ✓ | | | | | | |
+| `settings:manage` | ✓ | | | | | | |
+| `sso:manage` | ✓ | ✓ | | ✓ | | | |
+| `msp:read` | ✓ | ✓ | ✓ | | | | |
+| `msp:manage` | ✓ | ✓ | | | | | |
+
+`msp_admin` and `msp_operator` exist only in an MSP tenant and act in its customer tenants after switching; the `msp:*`
+permissions need a browser session. [Multi-tenant for MSPs](msp.md)
 
 ## Conventions
 
@@ -64,7 +69,8 @@ Browser sessions are required for session management and publication controls. D
 | MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
-| Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
+| Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs), `PUT /tenants/{id}/hierarchy` (super admin: MSP and customer tenants) |
+| MSP | `GET /auth/tenants`, `POST /auth/tenant` (switch tenant), `GET/POST /msp/customers`, `GET /msp/overview` ([Multi-tenant for MSPs](msp.md)) |
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
 | Device events | `GET /api/v1/device-events` with `kind` (`syslog` or `trap`), `device_id`, `max_severity` (0 to 7), `before_id` and `limit` (up to 500); newest first, plus which listeners are on |
 | High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NEXUSNOC_HA_ROLE` is set |

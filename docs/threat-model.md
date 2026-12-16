@@ -33,7 +33,7 @@ the end and are honest about what isn't covered.
 | T4 | Tampering: cross-site request forgery | SameSite=Strict cookie, CSRF token header, Origin check | `TestCSRFAndOrigin` |
 | T5 | Tampering: malformed or oversized input | 1 MiB body limit, strict JSON, field validation | `TestStrictJSON`, `TestValidate` |
 | T6 | Repudiation: denied admin actions | Audit log with actor, address, action, target; CSV export for auditors | `TestAuditTrail` |
-| T7 | Information disclosure: other tenant's data | Tenant from the principal in every query; 404 for foreign objects; tenant-partitioned live events | `TestTenantIsolation` (store and API), `TestTenantPartitioning` |
+| T7 | Information disclosure: other tenant's data | Tenant from the principal in every query; 404 for foreign objects; tenant-partitioned live events | `TestTenantIsolation` (store and API), `TestTenantPartitioning`, `TestCrossTenantRouteMatrix` |
 | T8 | Information disclosure: credentials in the database | AES-256-GCM sealing bound to the row; token and session hashes only | `internal/secret` tests, `TestRecoveryCodesAndTokens` |
 | T9 | Information disclosure: XSS through device names or HTTP bodies | Text-only rendering in React, strict CSP, no inline scripts | `TestSecurityHeaders`, CSP in the UI smoke test |
 | T10 | Information disclosure: CSV injection | Formula-leading cells escaped | `TestCSVFormulaSafety` |
@@ -53,6 +53,7 @@ the end and are honest about what isn't covered.
 | T25 | Spoofing: forged, tampered, wrapped or replayed SAML response | crewjam/saml + goxmldsig verification against configured IdP certificates; issuer, audience, destination, validity and `InResponseTo` (sealed SameSite=Strict state cookie) checked; per-tenant replay store; SHA-1 and IdP-initiated refused | `TestSAMLRejections`, `TestSAMLTamperedAndWrapping`, `TestSAMLReplayRejected`, `TestSAMLSignInRefusals` |
 | T26 | Spoofing: LDAP filter injection or empty-password bind | RFC 4515 escaping of the username; exactly one match required; empty passwords never sent; ldaps or StartTLS with verified certificates | `TestLDAPFilterInjection`, `TestUserFilterEscapes`, `TestLDAPEmptyPasswordNeverSent`, `TestLDAPTLSVerification` |
 | T27 | Elevation: identity provider grants or reaches more than its tenant allows | Mappings capped at the configuring admin's role; sign-ins can't reach other tenants' accounts, higher accounts or local super admins; domains set only by super admins | `TestSSORoleMappingEscalation`, `TestSAMLTenantAdminConfigCeiling`, `TestSSODomainsOnlyBySuperAdmin`, `TestSSOConfigCrossTenant` |
+| T28 | Elevation: MSP staff reach a tenant that is not their customer | Switch only into children of their own MSP, re-checked in the database on every request; two-factor required; refused header answers 404; one-level hierarchy and role placement enforced by the API and by triggers; switches audited on both sides | `TestMSPSwitchOnlyIntoOwnCustomers`, `TestMSPRoleAndHierarchyRules`, `TestMSPHierarchyRules`, `TestCrossTenantRouteMatrix` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks

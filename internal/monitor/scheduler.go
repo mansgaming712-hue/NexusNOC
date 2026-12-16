@@ -276,7 +276,7 @@ func (s *Scheduler) remoteLoop(ctx context.Context, m store.Monitor) *loop {
 		live: Live{MonitorID: m.ID, TenantID: m.TenantID, Name: m.Name, Kind: m.Kind, Target: m.Target, Status: "pending", Demo: m.Demo, AgentID: m.AgentID}}
 	if s.Store != nil {
 		var ts sql.NullInt64
-		if err := s.Store.DB.QueryRowContext(ctx, `SELECT max(ts) FROM samples WHERE monitor_id = ?`, m.ID).Scan(&ts); err == nil && ts.Valid {
+		if err := s.Store.DB.QueryRowContext(ctx, `SELECT max(s.ts) FROM samples s JOIN monitors m ON m.id = s.monitor_id WHERE m.id = ? AND m.tenant_id = ?`, m.ID, m.TenantID).Scan(&ts); err == nil && ts.Valid {
 			l.lastTS = ts.Int64
 		}
 	}

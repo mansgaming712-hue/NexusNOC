@@ -37,6 +37,32 @@ type Tenant struct {
 	// TargetAllow lists the CIDRs this tenant may probe; empty means the
 	// server-wide policy alone decides.
 	TargetAllow []string `json:"target_allow"`
+	// ParentID is the MSP that manages this customer tenant (nil = none).
+	ParentID *int64 `json:"parent_tenant_id"`
+	// MSP marks a managed service provider, which may have customer tenants.
+	MSP bool `json:"msp"`
+}
+
+// tenantCols matches scanTenant.
+const tenantCols = `id, name, slug, created_at, target_allow, parent_tenant_id, is_msp`
+
+func scanTenant(sc interface{ Scan(...any) error }) (*Tenant, error) {
+	var t Tenant
+	var scope string
+	var parent sql.NullInt64
+	var msp int
+	err := sc.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope, &parent, &msp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.TargetAllow, t.MSP = splitScope(scope), msp == 1
+	if parent.Valid {
+		t.ParentID = &parent.Int64
+	}
+	return &t, nil
 }
 
 func splitScope(s string) []string {
@@ -70,33 +96,28 @@ func (s *Store) CreateTenant(ctx context.Context, name, slug string) (*Tenant, e
 }
 
 func (s *Store) ListTenants(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants ORDER BY id`)
+	return s.queryTenants(ctx, `SELECT `+tenantCols+` FROM tenants ORDER BY id`)
+}
+
+func (s *Store) queryTenants(ctx context.Context, q string, args ...any) ([]Tenant, error) {
+	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Tenant
 	for rows.Next() {
-		var t Tenant
-		var scope string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope); err != nil {
+		t, err := scanTenant(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.TargetAllow = splitScope(scope)
-		out = append(out, t)
+		out = append(out, *t)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) GetTenant(ctx context.Context, id int64) (*Tenant, error) {
-	var t Tenant
-	var scope string
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	t.TargetAllow = splitScope(scope)
-	return &t, err
+	return scanTenant(s.DB.QueryRowContext(ctx, `SELECT `+tenantCols+` FROM tenants WHERE id = ?`, id))
 }
 
 type User struct {
@@ -286,6 +307,8 @@ type Session struct {
 	LastSeen  int64  `json:"last_seen"`
 	IP        string `json:"ip"`
 	UserAgent string `json:"user_agent"`
+	// ActiveTenant is the tenant chosen with an explicit switch (0 = the user's own).
+	ActiveTenant int64 `json:"-"`
 }
 
 // CreateSession issues a session only for the credential state that was verified.
@@ -319,8 +342,8 @@ func (s *Store) ClearLoginFailures(ctx context.Context, id int64, at int64) erro
 func (s *Store) GetSession(ctx context.Context, idHash string) (*Session, error) {
 	var x Session
 	var mfa int
-	err := s.DB.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_ok, created_at, expires_at, last_seen, ip, user_agent FROM sessions WHERE id_hash = ?`, idHash).
-		Scan(&x.IDHash, &x.UserID, &x.CSRF, &mfa, &x.CreatedAt, &x.ExpiresAt, &x.LastSeen, &x.IP, &x.UserAgent)
+	err := s.DB.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_ok, created_at, expires_at, last_seen, ip, user_agent, active_tenant_id FROM sessions WHERE id_hash = ?`, idHash).
+		Scan(&x.IDHash, &x.UserID, &x.CSRF, &mfa, &x.CreatedAt, &x.ExpiresAt, &x.LastSeen, &x.IP, &x.UserAgent, &x.ActiveTenant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

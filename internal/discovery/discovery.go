@@ -228,8 +228,7 @@ func (r *Runner) Cancel(tenantID, id int64) error {
 
 func (r *Runner) run(ctx context.Context, tenantID int64, sc Scan, targets []netip.Addr, pol *policy.Policy) {
 	defer r.wg.Done()
-	defer func() {
-		r.mu.Lock()
+	release := func() { // with r.mu held; idempotent
 		if c := r.active[sc.ID]; c != nil {
 			c()
 		}
@@ -237,6 +236,10 @@ func (r *Runner) run(ctx context.Context, tenantID int64, sc Scan, targets []net
 		if r.byTenant[tenantID] == sc.ID {
 			delete(r.byTenant, tenantID)
 		}
+	}
+	defer func() {
+		r.mu.Lock()
+		release()
 		r.mu.Unlock()
 	}()
 	probeFn, rate, workers, timeout := r.Probe, r.Rate, r.Workers, r.Timeout
@@ -301,7 +304,7 @@ func (r *Runner) run(ctx context.Context, tenantID int64, sc Scan, targets []net
 			}
 		}
 		if probed%32 == 0 {
-			_, _ = r.DB.ExecContext(db, `UPDATE discovery_scans SET probed=?,found=? WHERE id=?`, probed, found, sc.ID)
+			_, _ = r.DB.ExecContext(db, `UPDATE discovery_scans SET probed=?,found=? WHERE id=? AND tenant_id=?`, probed, found, sc.ID, tenantID)
 		}
 	}
 	status := "done"
@@ -317,7 +320,12 @@ func (r *Runner) run(ctx context.Context, tenantID int64, sc Scan, targets []net
 			status = "interrupted"
 		}
 	}
-	_, _ = r.DB.ExecContext(db, `UPDATE discovery_scans SET probed=?,found=?,status=?,finished_ms=? WHERE id=?`, probed, found, status, time.Now().UnixMilli(), sc.ID)
+	// The final status and the tenant's free slot change together: once a reader sees the scan finished, the
+	// tenant can start the next one (no spurious "already running").
+	r.mu.Lock()
+	_, _ = r.DB.ExecContext(db, `UPDATE discovery_scans SET probed=?,found=?,status=?,finished_ms=? WHERE id=? AND tenant_id=?`, probed, found, status, time.Now().UnixMilli(), sc.ID, tenantID)
+	release()
+	r.mu.Unlock()
 }
 
 const scanCols = `id,cidr,ports,status,total,probed,skipped,found,started_ms,finished_ms`
@@ -362,7 +370,8 @@ func (r *Runner) Get(ctx context.Context, tenantID, id int64) (Scan, []Hit, erro
 	if err != nil {
 		return s, nil, err
 	}
-	rows, err := r.DB.QueryContext(ctx, `SELECT address,icmp_rtt_us,open_ports,refused FROM discovery_hits WHERE scan_id=?`, id)
+	rows, err := r.DB.QueryContext(ctx, `SELECT h.address,h.icmp_rtt_us,h.open_ports,h.refused FROM discovery_hits h
+		JOIN discovery_scans s ON s.id=h.scan_id WHERE s.tenant_id=? AND h.scan_id=?`, tenantID, id)
 	if err != nil {
 		return s, nil, err
 	}
