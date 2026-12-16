@@ -322,7 +322,16 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	done := make(chan struct{}, 6)
+	flowConns, err := listenFlows(cfg, log)
+	if err != nil {
+		for _, c := range []net.PacketConn{syslogConn, trapConn} {
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+		return err
+	}
+	done := make(chan struct{}, 7)
 	go func() {
 		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
 		done <- struct{}{}
@@ -332,6 +341,7 @@ func serve() error {
 	go func() { runner.Run(ctx); done <- struct{}{} }()
 	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
 	go func() { srv.DevLog.Run(ctx, syslogConn, trapConn); done <- struct{}{} }()
+	go func() { srv.Flows.Run(ctx, flowConns); done <- struct{}{} }()
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -355,7 +365,7 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 6 {
+	for range 7 {
 		<-done
 	}
 	queue.Wait()
@@ -449,6 +459,28 @@ func startHA(ctx context.Context, cfg *config.Config, webTLS *tls.Config, log *s
 	}
 	log.Warn("high availability: primary unreachable; taking over with the latest snapshot")
 	return ha.RolePromoted, nil
+}
+
+// listenFlows opens the optional UDP listeners for NetFlow, IPFIX and sFlow.
+// Each listener accepts all four formats.
+func listenFlows(cfg *config.Config, log *slog.Logger) ([]net.PacketConn, error) {
+	var conns []net.PacketConn
+	for _, addr := range cfg.FlowListen {
+		c, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			for _, o := range conns {
+				_ = o.Close()
+			}
+			return nil, fmt.Errorf("flow listener %s: %w", addr, err)
+		}
+		if u, ok := c.(*net.UDPConn); ok {
+			// Exporters send in bursts at the end of each active timeout.
+			_ = u.SetReadBuffer(4 << 20)
+		}
+		log.Info("flow listener", "addr", c.LocalAddr().String())
+		conns = append(conns, c)
+	}
+	return conns, nil
 }
 
 // listenDeviceEvents opens the optional UDP listeners for syslog and SNMP

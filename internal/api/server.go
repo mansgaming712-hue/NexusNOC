@@ -29,6 +29,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
 	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
 	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
+	"github.com/mansgaming712-hue/nexusnoc/internal/flow"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -71,6 +72,8 @@ type Server struct {
 	Scans *discovery.Runner
 	// DevLog receives syslog and SNMP traps; New creates one when nil.
 	DevLog *devlog.Receiver
+	// Flows collects NetFlow, IPFIX and sFlow; New creates one when nil.
+	Flows *flow.Collector
 
 	started   time.Time
 	trusted   []netip.Prefix
@@ -87,6 +90,7 @@ type Server struct {
 	spKeyGen        func(commonName string) (keyPEM, certPEM string, err error) // nil = sso.GenerateSPKeyPair
 	// liveRecheckSwitched overrides LiveRecheckSwitched (tests).
 	liveRecheckSwitched time.Duration
+	flowRate            *limiter
 }
 
 // Session lifetimes.
@@ -133,11 +137,17 @@ func New(s *Server) *Server {
 	s.ssoUserRate = newLimiter(10, 15*time.Minute)
 	s.ssoDiscoverRate = newLimiter(30, 5*time.Minute)
 	s.ssoTestRate = newLimiter(12, time.Minute)
+	s.flowRate = newLimiter(24, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
 	}
 	if s.DevLog == nil && s.Store != nil && s.SNMP != nil {
 		s.DevLog = &devlog.Receiver{DB: s.Store.DB, Sources: s.SNMP.Sources, Retention: s.Cfg.RawRetention, Log: s.Log}
+	}
+	if s.Flows == nil && s.Store != nil {
+		db := s.Store.DB
+		s.Flows = &flow.Collector{DB: db, Retention: s.Cfg.RawRetention, TopN: s.Cfg.FlowTopN, Log: s.Log,
+			Exporters: func(ctx context.Context) ([]flow.Exporter, error) { return flow.Enrolled(ctx, db, s.flowAllowed) }}
 	}
 	return s
 }
@@ -618,6 +628,13 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
 		{"GET", "/api/v1/device-events", auth.PermRead, false, s.deviceEvents, ""},
+		{"GET", "/api/v1/flows/exporters", auth.PermRead, false, s.flowExporters, ""},
+		{"POST", "/api/v1/flows/exporters", auth.PermSNMPManage, false, s.createFlowExporter, "session"},
+		{"PUT", "/api/v1/flows/exporters/{id}", auth.PermSNMPManage, false, s.updateFlowExporter, "session"},
+		{"DELETE", "/api/v1/flows/exporters/{id}", auth.PermSNMPManage, false, s.deleteFlowExporter, "session"},
+		{"GET", "/api/v1/flows/exporters/{id}/interfaces", auth.PermRead, false, s.flowInterfaces, ""},
+		{"GET", "/api/v1/flows/top", auth.PermRead, false, s.flowTop, ""},
+		{"GET", "/api/v1/flows/bandwidth", auth.PermRead, false, s.flowBandwidth, ""},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},

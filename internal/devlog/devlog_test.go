@@ -361,3 +361,14 @@ func TestRunStoresAndIsolates(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A directory loaded before the receiver was first used survives its setup.
+func TestReloadBeforeFirstUse(t *testing.T) {
+	r := &Receiver{Sources: func(context.Context) ([]snmp.Source, error) {
+		return []snmp.Source{{Tenant: 1, Device: 1, Address: "192.0.2.1"}}, nil
+	}}
+	r.Reload(context.Background())
+	if !r.Handle(KindSyslog, netip.MustParseAddr("192.0.2.1"), []byte("<12>link down")) {
+		t.Fatalf("enrolled source refused after reload: unknown=%d", r.M.Unknown.Load())
+	}
+}

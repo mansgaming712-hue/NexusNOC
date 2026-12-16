@@ -8,6 +8,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 - Single sign-on. Tenant and super admins can set up SAML 2.0 (service-provider initiated, signed responses or assertions checked for issuer, audience, destination, validity window, request ID and replay) and LDAP / Active Directory sign-in (ldaps or StartTLS, escaped user filter, empty passwords refused) under **Administer → Single sign-on**, with the new `sso:manage` permission. Directory groups map to roles no higher than the configuring administrator's, accounts can be created on first sign-in, and a tenant can require single sign-on while local super admins keep password sign-in as a break-glass path. The sign-in page gains **Sign in with SSO** and a directory username and password form. Every sign-in, provisioning, role change and configuration change is audited. Plain `ldap://` needs `NEXUSNOC_LDAP_ALLOW_PLAINTEXT=true`. [Single sign-on](docs/sso.md)
 - Multi-tenant for MSPs. A tenant can be a managed service provider with customer tenants (one level deep). New roles `msp_admin` and `msp_operator` work in their MSP tenant and switch into its customers, and no other tenant, from a browser session with two-factor authentication. **Administer → Customers** lists customers with monitor, device, incident and agent roll-ups, shows a cross-customer overview and creates customers; a top-bar switcher offers only the tenants the session may enter, and a banner shows while working in a customer. Switches are audited in both tenants. Migration 0014 adds the hierarchy. [Multi-tenant for MSPs](docs/msp.md)
+- NetFlow, IPFIX and sFlow. Set `NEXUSNOC_FLOW_LISTEN` (for example `:2055`) to collect NetFlow v5, NetFlow v9, IPFIX and sFlow v5 over UDP from exporters a tenant administrator enrolls under **Monitor → Flows**. Only packets from an address that one tenant has enrolled and still has in scope are decoded; others are dropped and counted. Flows are stored per tenant and minute (the top `NEXUSNOC_FLOW_TOP_N` keys by bytes, with the rest kept as per-interface totals), scaled by the sampling rate, and kept for the raw retention period. The page shows top sources, destinations, conversations and applications and bandwidth over time per exporter and interface. The decoders are bounds-checked, capped and fuzzed. [NetFlow, IPFIX and sFlow](docs/flows.md)
 
 ### Changed
 
@@ -16,6 +17,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 ### Fixed
 
 - Tenant isolation audit: incident events, agent heartbeats and background discovery and routing updates are now bound to the tenant, and reading rollups or MTR history for another tenant's id answers 404 instead of an empty list. A route-table-driven cross-tenant test now covers every tenant-scoped route.
+- The syslog and trap receiver no longer forgets its enrolled devices when the device list is reloaded before the receiver starts, which dropped their packets as unknown until the next 30-second refresh.
 
 ## [0.3.0] - 2026-12-14
 

@@ -22,6 +22,7 @@ the end and are honest about what isn't covered.
 6. Primary ↔ standby (high availability; the snapshot is the whole database).
 7. Probe agent ↔ server (agents run on networks the server doesn't control).
 8. Network devices ↔ syslog and trap listeners (unauthenticated UDP).
+9. Flow exporters ↔ NetFlow, IPFIX and sFlow listeners (unauthenticated UDP).
 
 ## Threats and mitigations
 
@@ -54,6 +55,8 @@ the end and are honest about what isn't covered.
 | T26 | Spoofing: LDAP filter injection or empty-password bind | RFC 4515 escaping of the username; exactly one match required; empty passwords never sent; ldaps or StartTLS with verified certificates | `TestLDAPFilterInjection`, `TestUserFilterEscapes`, `TestLDAPEmptyPasswordNeverSent`, `TestLDAPTLSVerification` |
 | T27 | Elevation: identity provider grants or reaches more than its tenant allows | Mappings capped at the configuring admin's role; sign-ins can't reach other tenants' accounts, higher accounts or local super admins; domains set only by super admins | `TestSSORoleMappingEscalation`, `TestSAMLTenantAdminConfigCeiling`, `TestSSODomainsOnlyBySuperAdmin`, `TestSSOConfigCrossTenant` |
 | T28 | Elevation: MSP staff reach a tenant that is not their customer | Switch only into children of their own MSP, re-checked in the database on every request; two-factor required; refused header answers 404; one-level hierarchy and role placement enforced by the API and by triggers; switches audited on both sides | `TestMSPSwitchOnlyIntoOwnCustomers`, `TestMSPRoleAndHierarchyRules`, `TestMSPHierarchyRules`, `TestCrossTenantRouteMatrix` |
+| T29 | Spoofing: forged flow records attributed to another tenant | Decoded only from an address enrolled by exactly one tenant and inside its scope; template caches keyed by exporter and observation domain; rows written only while the exporter exists in the row's tenant | `TestCollectorAttributesAndIsolates`, `TestCollectorDeletedExporterNotWritten`, `TestFlowsAPI` |
+| T30 | Denial of service: flow floods, template exhaustion, malformed packets | Off by default; unknown sources dropped before parsing; per-exporter rate limit; caps on records, templates, domains, samplers, keys and open windows; template expiry; decoder panic guard and fuzzing | `TestTemplateCaps`, `TestCollectorRateLimitAndErrors`, `TestAggregateKeyCapsAndTenants`, `FuzzDecode` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -79,6 +82,8 @@ the end and are honest about what isn't covered.
   alerts, until the agent is revoked. It gives no other API access.
 - **Syslog has no authentication.** Someone who can send UDP with an enrolled device's source address can add
   messages for that device. Keep the listeners on a management network.
+- **Flow export has no authentication.** Someone who can send UDP with an enrolled exporter's source address can add
+  traffic to that tenant's flow reports. Keep the collector on a management network. [Flows](flows.md)
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

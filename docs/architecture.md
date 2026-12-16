@@ -23,6 +23,7 @@ Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 | `internal/notify` | Delivery queue with retries for webhook, Slack, Discord, Teams, Telegram, email |
 | `internal/hub` | In-memory publish/subscribe for live events, partitioned by tenant, drops slow subscribers |
 | `internal/secret` | AES-256-GCM sealing of stored credentials, key derived with HKDF-SHA256 |
+| `internal/flow` | NetFlow v5/v9, IPFIX and sFlow v5 collector: decoders, template caches, per-minute top-N aggregation, flow queries |
 | `internal/store` | SQLite (pure Go, WAL mode), migrations, batched writes, rollups, retention |
 | `internal/demo` | Labelled demo: a local lab of simulated hosts on loopback and a seeded tenant |
 | `web/` | React + TypeScript UI built with Vite and embedded in the binary |

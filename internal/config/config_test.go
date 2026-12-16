@@ -170,3 +170,35 @@ func TestDeviceEventListeners(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
+
+func TestFlowListeners(t *testing.T) {
+	c, err := Load()
+	if err != nil || len(c.FlowListen) != 0 || c.FlowTopN != 200 {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	for _, env := range []map[string]string{
+		{"NEXUSNOC_FLOW_LISTEN": "2055"},
+		{"NEXUSNOC_FLOW_LISTEN": ":0"},
+		{"NEXUSNOC_FLOW_LISTEN": ":2055,:2055"},
+		{"NEXUSNOC_FLOW_LISTEN": ":5514", "NEXUSNOC_SYSLOG_ADDR": ":5514"},
+		{"NEXUSNOC_FLOW_LISTEN": ":1,:2,:3,:4,:5,:6,:7,:8,:9"},
+		{"NEXUSNOC_FLOW_TOP_N": "5"},
+		{"NEXUSNOC_FLOW_TOP_N": "many"},
+	} {
+		for k, v := range env {
+			t.Setenv(k, v)
+		}
+		if _, err := Load(); err == nil {
+			t.Errorf("%v accepted", env)
+		}
+		for k := range env {
+			t.Setenv(k, "")
+		}
+	}
+	t.Setenv("NEXUSNOC_FLOW_LISTEN", ":2055, 127.0.0.1:6343")
+	t.Setenv("NEXUSNOC_FLOW_TOP_N", "500")
+	c, err = Load()
+	if err != nil || len(c.FlowListen) != 2 || c.FlowListen[1] != "127.0.0.1:6343" || c.FlowTopN != 500 {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
