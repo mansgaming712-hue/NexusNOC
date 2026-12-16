@@ -20,6 +20,10 @@ Each tenant has one configuration, which can enable SAML, LDAP or both.
 - The role of whoever saved the configuration is stored with it. No sign-in through that configuration can grant a role
   above it, or sign in to an existing account that outranks it, even if a higher administrator's account is in the same
   tenant.
+- Roles must fit the tenant, as for local accounts: the MSP roles (`msp_admin`, `msp_operator`) can only be mapped in
+  a managed service provider tenant, only to a named group and never as the default role, and a customer tenant can't
+  map a group to super admin. An MSP administrator switched into a customer configures that customer's sign-in with the
+  customer's roles. A stored mapping that no longer fits the tenant refuses the sign-in (`no_role`) rather than grant it.
 - **Email domains** (below) can only be set by a super admin, because they route other people's sign-ins.
 
 ## Before you start

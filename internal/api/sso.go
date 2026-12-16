@@ -123,7 +123,7 @@ type ssoConfigOut struct {
 	AssignableRoles      []string `json:"assignable_roles"`
 }
 
-func (s *Server) ssoView(p *principal, c *store.SSOConfig, configured bool) ssoConfigOut {
+func (s *Server) ssoView(ctx context.Context, p *principal, c *store.SSOConfig, configured bool) ssoConfigOut {
 	out := ssoConfigOut{
 		Configured: configured,
 		SAML: ssoSAMLOut{Enabled: c.SAMLEnabled, IdPEntityID: c.SAMLIdPEntityID, IdPSSOURL: c.SAMLIdPSSOURL, IdPCerts: c.SAMLIdPCerts,
@@ -145,12 +145,29 @@ func (s *Server) ssoView(p *principal, c *store.SSOConfig, configured bool) ssoC
 	if s.Cfg.PublicURL != "" {
 		out.SAML.SPEntityID, out.SAML.SPACSURL = sso.SAMLPaths(s.Cfg.PublicURL, c.TenantID)
 	}
+	t, _ := s.Store.GetTenant(ctx, c.TenantID)
 	for _, r := range store.Roles {
-		if sso.CanGrant(p.User.Role, r) {
+		if sso.CanGrant(p.User.Role, r) && ssoRoleFits(t, r) == "" {
 			out.AssignableRoles = append(out.AssignableRoles, r)
 		}
 	}
 	return out
+}
+
+// ssoRoleFits applies the tenant's own role rules to a role that sign-ins of
+// tenant t receive, as for users created by hand: MSP roles only in an MSP
+// tenant, never a super admin in a customer tenant (its MSP could enter it).
+// It returns why the role does not fit, or "".
+func ssoRoleFits(t *store.Tenant, role string) string {
+	switch {
+	case t == nil:
+		return "unknown tenant"
+	case store.IsMSPRole(role) && !t.MSP:
+		return "MSP roles can only be given in a managed service provider tenant"
+	case role == store.RoleSuperAdmin && t.ParentID != nil:
+		return "a customer tenant cannot have super admins"
+	}
+	return ""
 }
 
 func (s *Server) ssoGet(w http.ResponseWriter, r *http.Request) {
@@ -164,7 +181,7 @@ func (s *Server) ssoGet(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, s.ssoView(p, c, configured))
+	writeJSON(w, 200, s.ssoView(r.Context(), p, c, configured))
 }
 
 // ssoText trims a configuration string and refuses control characters and oversized values.
@@ -293,8 +310,14 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 		c = &cp
 	}
 	target := "tenant:" + idStr(p.TenantID)
+	tenant, err := s.Store.GetTenant(ctx, p.TenantID)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
 
-	// Role mapping: nobody maps a role above their own.
+	// Role mapping: nobody maps a role above their own, and every role must be
+	// one this tenant may hold.
 	if len(in.GroupRoles) > sso.MaxGroupRoles {
 		bad(w, fmt.Sprintf("at most %d group mappings", sso.MaxGroupRoles))
 		return
@@ -311,6 +334,10 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusForbidden, "forbidden", "you cannot map a group to a role above your own")
 			return
 		}
+		if why := ssoRoleFits(tenant, m.Role); why != "" {
+			bad(w, why)
+			return
+		}
 		roles = append(roles, store.SSOGroupRole{Group: g, Role: m.Role})
 	}
 	if in.DefaultRole != "" {
@@ -321,6 +348,16 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 		if !sso.CanGrant(p.User.Role, in.DefaultRole) {
 			s.audit(r, "sso.config_update", target+" default:"+in.DefaultRole, "denied")
 			fail(w, http.StatusForbidden, "forbidden", "you cannot set a default role above your own")
+			return
+		}
+		if why := ssoRoleFits(tenant, in.DefaultRole); why != "" {
+			bad(w, why)
+			return
+		}
+		// MSP staff reach every customer, so nobody becomes MSP staff by
+		// default: only an explicit group mapping grants an MSP role.
+		if store.IsMSPRole(in.DefaultRole) {
+			bad(w, "the default role cannot be an MSP role; map a directory group to it instead")
 			return
 		}
 	}
@@ -433,7 +470,7 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, s.ssoView(p, saved, true))
+	writeJSON(w, 200, s.ssoView(ctx, p, saved, true))
 }
 
 func (s *Server) ssoDelete(w http.ResponseWriter, r *http.Request) {
@@ -896,6 +933,15 @@ func (s *Server) ssoSignIn(ctx context.Context, ip string, c *store.SSOConfig, i
 	}
 	if auth.RoleRank(role) > ceiling {
 		return deny(email, 0, "no_role", "mapped role above the configuring administrator's")
+	}
+	// The tenant may have changed since the mapping was saved (no longer an
+	// MSP, or moved under one): its role rules still hold.
+	tenant, err := s.Store.GetTenant(ctx, c.TenantID)
+	if err != nil {
+		return deny(email, 0, ssoDenied, "tenant: "+err.Error())
+	}
+	if why := ssoRoleFits(tenant, role); why != "" {
+		return deny(email, 0, "no_role", why)
 	}
 	subject := id.Subject
 	if len(subject) > 1024 {
