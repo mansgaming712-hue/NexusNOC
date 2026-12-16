@@ -153,30 +153,45 @@ type Analyzer struct {
 
 // Analyzer computes which nodes this server can reach through nodes that are not down.
 // With suspectDown, nodes that failed once count as down, to detect an outage early.
+//
+// A node is cut off when it is down, or when it is not measured up and every one
+// of its parents is cut off. Every other node is reachable. Only outages cut
+// nodes off: a group of unmeasured nodes that depend on each other in a cycle,
+// with no down node above them, stays reachable, so the graph's shape alone
+// never explains an alert. Each edge is followed at most once.
 func (g *Graph) Analyzer(suspectDown bool) *Analyzer {
 	a := &Analyzer{g: g, suspectDown: suspectDown, open: make(map[string]bool, len(g.nodes))}
+	cut := make(map[string]bool, len(g.nodes))
+	left := map[string]int{} // parents of a node not yet known to be cut off
 	queue := make([]string, 0, len(g.nodes))
 	for _, k := range g.order {
-		n := g.nodes[k]
-		if a.down(n) {
-			continue
-		}
-		// A measured-up node is reachable whatever the graph says. A node that
-		// depends on nothing is directly reachable unless it is itself down.
-		if n.Status == StatusUp || len(n.Parents) == 0 {
-			a.open[k] = true
+		if a.down(g.nodes[k]) {
+			cut[k] = true
 			queue = append(queue, k)
 		}
 	}
-	// Reachability flows to children that are not down. Each node enters the queue once.
 	for len(queue) > 0 {
 		k := queue[0]
 		queue = queue[1:]
 		for _, c := range g.nodes[k].children {
-			if !a.open[c] && !a.down(g.nodes[c]) {
-				a.open[c] = true
+			n := g.nodes[c]
+			// A measured-up node is reachable whatever the graph says.
+			if cut[c] || n.Status == StatusUp {
+				continue
+			}
+			if _, ok := left[c]; !ok {
+				left[c] = len(n.Parents)
+			}
+			left[c]--
+			if left[c] == 0 {
+				cut[c] = true
 				queue = append(queue, c)
 			}
+		}
+	}
+	for _, k := range g.order {
+		if !cut[k] {
+			a.open[k] = true
 		}
 	}
 	return a

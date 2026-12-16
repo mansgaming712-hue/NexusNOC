@@ -203,3 +203,23 @@ func TestTargetAddr(t *testing.T) {
 		t.Fatal("host names are not resolved")
 	}
 }
+
+func TestUnmeasuredCycleIsNotAnOutage(t *testing.T) {
+	// P2 and Q depend on each other, are not measured and have nothing down
+	// above them: they are not cut off, so X keeps a path through P2.
+	g := build(t, map[string]string{"X": StatusDown, "P1": StatusDown, "P2": StatusUnknown, "Q": StatusUnknown}, "X>P1", "X>P2", "P2>Q", "Q>P2")
+	an := g.Analyzer(false)
+	if !an.Reachable("P2") || !an.Reachable("Q") {
+		t.Fatal("an unmeasured cycle counted as an outage")
+	}
+	if a := an.Analyze("X"); a.Blocked {
+		t.Fatalf("X suppressed by the graph's shape: %+v", a)
+	}
+	// A cycle is only cut off when every way out of it is down. Here Q still
+	// lists P2, so correlation stays conservative and suppresses nothing.
+	g = build(t, map[string]string{"X": StatusDown, "P1": StatusDown, "P2": StatusUnknown, "Q": StatusUnknown, "R": StatusDown},
+		"X>P1", "X>P2", "P2>Q", "Q>P2", "Q>R")
+	if a := g.Analyzer(false).Analyze("X"); a.Blocked {
+		t.Fatalf("partly fed cycle swallowed X: %+v", a)
+	}
+}
