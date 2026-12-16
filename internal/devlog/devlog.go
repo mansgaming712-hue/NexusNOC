@@ -217,6 +217,9 @@ func (r *Receiver) read(ctx context.Context, conn net.PacketConn, kind string) {
 
 // Reload rebuilds the source directory. On error the previous one is kept.
 func (r *Receiver) Reload(ctx context.Context) {
+	// Setting up first keeps a later setup from replacing the directory
+	// built here with an empty one.
+	r.setup()
 	if r.Sources == nil {
 		return
 	}
