@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Added
+
+- Multi-tenant for MSPs. A tenant can be a managed service provider with customer tenants (one level deep). New roles `msp_admin` and `msp_operator` work in their MSP tenant and switch into its customers, and no other tenant, from a browser session with two-factor authentication. **Administer → Customers** lists customers with monitor, device, incident and agent roll-ups, shows a cross-customer overview and creates customers; a top-bar switcher offers only the tenants the session may enter, and a banner shows while working in a customer. Switches are audited in both tenants. Migration 0014 adds the hierarchy. [Multi-tenant for MSPs](docs/msp.md)
+
+### Changed
+
+- A tenant header (`X-NexusNOC-Tenant`) naming a tenant the caller may not enter now answers 404 instead of silently acting in the caller's own tenant.
+
+### Fixed
+
+- Tenant isolation audit: incident events, agent heartbeats and background discovery and routing updates are now bound to the tenant, and reading rollups or MTR history for another tenant's id answers 404 instead of an empty list. A route-table-driven cross-tenant test now covers every tenant-scoped route.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

@@ -71,7 +71,7 @@ shows the cryptography in use on a running instance.
 
 ## Authorisation and tenancy
 
-- Five roles with fixed permissions (see [api.md](api.md#permissions-by-role)). Every route declares its permission in
+- Seven roles with fixed permissions (see [api.md](api.md#permissions-by-role)). Every route declares its permission in
   one table, and `TestOpenAPICoversRoutes` checks the table and the documentation agree.
 - API tokens are scoped, can expire, are shown once and stored as hashes. Effective rights are the token's scopes
   intersected with the owner's current role (`TestAPITokenScopes`). A super admin who has switched into another
@@ -80,6 +80,16 @@ shows the cryptography in use on a running instance.
   (`TestTenantIsolation`, in both the store and the API). Live events are partitioned by tenant in the hub, with
   at most 2,000 open live streams per server and 250 per tenant (`TestSubscribeLimitedCaps`).
 - Every change is written to the audit log with actor, address, action and target (`TestAuditTrail`).
+- MSP staff (`msp_admin`, `msp_operator`) can act only in their own MSP tenant's customer tenants, and only from a
+  browser session whose user has two-factor authentication on and verified. The target tenant is re-checked in the
+  database on every request; a tenant header naming any other tenant answers 404 and nothing runs in the caller's own
+  tenant instead. Database triggers keep the hierarchy one level deep, MSP roles inside MSP tenants and super admins
+  out of customer tenants (`TestMSPSwitchOnlyIntoOwnCustomers`, `TestMSPRoleAndHierarchyRules`,
+  `TestMSPHierarchyRules`). [Multi-tenant for MSPs](msp.md)
+- `TestCrossTenantRouteMatrix` is generated from the route table: every tenant-scoped route is called with another
+  tenant's ids as a different tenant's admin and token, a sibling customer and another MSP, and must answer 404 or 403
+  with none of the owner's data and its rows unchanged. A new route fails the test until it is covered or allowlisted
+  with a reason.
 
 ## Probe agents
 
