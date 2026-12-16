@@ -356,6 +356,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if p.Session != nil {
 		out["csrf"] = p.Session.CSRF
 	}
+	// Where the account signs in, so the interface can hide the password
+	// form from accounts that only sign in through single sign-on.
+	src, _, err := s.Store.UserAuthSource(r.Context(), p.User.TenantID, p.User.ID)
+	if err != nil || src == "" {
+		src = "local"
+	}
+	out["auth_source"], out["password_login"] = src, p.User.PasswordHash != ""
 	writeJSON(w, 200, out)
 }
 
@@ -470,7 +477,13 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if ok, _ := auth.VerifyPassword(req.Password, p.User.PasswordHash); !ok || !s.checkSecondFactor(ctx, p.User, req.Code) {
+	// An account created by directory (LDAP) sign-in has no local password;
+	// for it the second factor alone confirms the change.
+	passwordOK := p.User.PasswordHash == ""
+	if !passwordOK {
+		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
+	}
+	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
 		s.audit(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return

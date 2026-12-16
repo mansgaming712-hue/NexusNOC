@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/sso"
 	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
@@ -78,9 +80,9 @@ func hasAudit(list []store.AuditEntry, target, outcome string) bool {
 
 func samlConfig(idp *ssotest.IdP) map[string]any {
 	return map[string]any{
-		"saml":        map[string]any{"enabled": true, "idp_metadata_xml": idp.Metadata()},
-		"ldap":        map[string]any{},
-		"group_roles": []map[string]string{{"group": "noc-ops", "role": "operator"}},
+		"saml":         map[string]any{"enabled": true, "idp_metadata_xml": idp.Metadata()},
+		"ldap":         map[string]any{},
+		"group_roles":  []map[string]string{{"group": "noc-ops", "role": "operator"}},
 		"default_role": "viewer", "jit": true,
 	}
 }
@@ -492,6 +494,12 @@ func TestSAMLSignInEndToEnd(t *testing.T) {
 	user := me["user"].(map[string]any)
 	if user["email"] != "alice@a.example" || user["role"] != "operator" || me["mfa_pending"] != false || int64(user["tenant_id"].(float64)) != se.aID {
 		t.Fatalf("me %v", me)
+	}
+	if me["auth_source"] != "saml" || me["password_login"] != false {
+		t.Fatalf("me auth source %v %v", me["auth_source"], me["password_login"])
+	}
+	if _, am, _ := se.a.do("GET", "/api/v1/auth/me", nil); am["auth_source"] != "local" || am["password_login"] != true {
+		t.Fatalf("admin auth source %v %v", am["auth_source"], am["password_login"])
 	}
 	if !hasAudit(se.audit(t, se.aID, "sso.provision"), "role:operator", "ok") || !hasAudit(se.audit(t, se.aID, "sso.login"), "saml", "ok") {
 		t.Fatal("provision/login not audited")
@@ -941,4 +949,54 @@ func mustUser(t *testing.T, st *store.Store, email string) *store.User {
 		t.Fatal(err)
 	}
 	return u
+}
+
+// An account created by LDAP sign-in has no local password: it can turn local
+// two-factor on and, with a valid code alone, off again. A local account
+// still needs its password as well.
+func TestPasswordlessAccountMFA(t *testing.T) {
+	se := newSSOEnv(t)
+	se.api.PolicyFor = func(int64) *policy.Policy { return policy.AllowAll() }
+	kp, _ := ssotest.NewKeyPair("ldap", "127.0.0.1")
+	dir, err := ssotest.NewLDAPServer(&kp.TLS, false,
+		ssotest.Entry{DN: "cn=svc,dc=a,dc=example", Password: "svc-secret"},
+		ssotest.Entry{DN: "uid=bob,dc=a,dc=example", Password: "bob-secret", Attrs: map[string][]string{"uid": {"bob"}, "mail": {"bob@a.example"}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dir.Close)
+	code, b, _ := se.a.do("PUT", "/api/v1/sso", map[string]any{"saml": map[string]any{},
+		"ldap": map[string]any{"enabled": true, "url": "ldap://" + dir.Addr, "start_tls": true, "ca_cert": kp.CertPEM, "bind_dn": "cn=svc,dc=a,dc=example",
+			"bind_password": "svc-secret", "base_dn": "dc=a,dc=example", "user_filter": "(uid={username})"},
+		"default_role": "viewer", "jit": true})
+	must(t, code, 200, b)
+	c := se.client()
+	code, b, _ = c.do("POST", "/api/v1/sso/ldap/login", map[string]any{"tenant_id": se.aID, "username": "bob", "password": "bob-secret"})
+	must(t, code, 200, b)
+	c.csrf = b["csrf"].(string)
+	code, me, _ := c.do("GET", "/api/v1/auth/me", nil)
+	must(t, code, 200, me)
+	if me["auth_source"] != "ldap" || me["password_login"] != false {
+		t.Fatalf("me %v", me)
+	}
+	code, b, _ = c.do("POST", "/api/v1/auth/mfa/setup", map[string]any{})
+	must(t, code, 200, b)
+	sec := b["secret"].(string)
+	step := time.Now().Unix() / 30
+	prev, _ := auth.TOTPCode(sec, step-1)
+	code, b, _ = c.do("POST", "/api/v1/auth/mfa/enable", map[string]string{"code": prev})
+	must(t, code, 200, b)
+	// A wrong code is refused even without a password.
+	if code, b, _ := c.do("POST", "/api/v1/auth/mfa/disable", map[string]string{"code": "000000"}); code != 403 {
+		t.Fatalf("wrong code accepted: %d %v", code, b)
+	}
+	cur, _ := auth.TOTPCode(sec, step)
+	code, b, _ = c.do("POST", "/api/v1/auth/mfa/disable", map[string]string{"code": cur})
+	if code != 204 {
+		t.Fatalf("disable: %d %v", code, b)
+	}
+	if u := mustUser(t, se.st, "bob@a.example"); u.MFAEnabled {
+		t.Fatal("MFA still on")
+	}
 }
