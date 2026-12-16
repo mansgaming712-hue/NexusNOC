@@ -35,7 +35,7 @@ from the one server.
 | F · Quality | Browser, accessibility and security regressions, mixed-workload measurements, deployment and project documentation | Publish reproducible methods, tested environments and limits |
 | G · Release candidate | Reviewed changes, verified deployment and upgrade paths, release notes and artifacts | Publish a prerelease only after review and passing quality gates |
 
-Probe agents, active discovery, an active/passive high-availability pair and syslog/trap intake arrived in 0.3. Flows, SSO and streaming telemetry remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
+Probe agents, active discovery, an active/passive high-availability pair and syslog/trap intake arrived in 0.3. SSO (SAML, LDAP/AD), MSP tenancy, flow analytics, alert correlation and Jira/ServiceNow tickets are on main and not yet released. Streaming telemetry, OIDC and SCIM remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
 
 ## Not planned
 

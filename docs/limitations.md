@@ -1,17 +1,16 @@
 # Limitations
 
-This page lists what NexusNOC 0.2.0 doesn't do and what hasn't been tested, so nobody relies on something that doesn't
+This page lists what NexusNOC (main, after 0.3.0) doesn't do and what hasn't been tested, so nobody relies on something that doesn't
 exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 ## Not implemented
 
 | Area | Notes |
 |---|---|
-| Flow analytics (NetFlow, IPFIX, sFlow) | Planned |
 | Streaming telemetry (gNMI) | Exploring |
 | Server and infrastructure agents | Not planned for 0.x yet |
 | Automation and runbooks | Not started |
-| SSO (OIDC, SAML), SCIM | Local accounts with TOTP only |
+| OIDC sign-in, SCIM provisioning | SAML 2.0 and LDAP/AD sign-in exist. [SSO](sso.md) |
 | Configurable retention in the UI | Environment variables only |
 
 ## Partly implemented
@@ -46,7 +45,13 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 - **ISP intelligence:** availability, loss periods, incidents, route changes, ASN owners, and an evidence timeline that
   can include SNMP interface samples and RIPEstat routing observations. No speed tests, no per-ISP comparisons across
   customers, no automatic fault attribution. [ISP evidence](isp-evidence.md)
-- **Analytics:** an EWMA anomaly score per monitor. No seasonality, forecasting or correlation across monitors.
+- **Analytics:** an EWMA anomaly score per monitor. No seasonality or forecasting. Alerts are correlated only through
+  configured dependencies and topology, not statistically. [Correlation](correlation.md)
+- **Flow analytics:** NetFlow v5/v9, IPFIX and sFlow v5 with top talkers and per-interface bandwidth; see the
+  limits listed there. [Flows](flows.md)
+- **SSO:** SAML 2.0 and LDAP/AD, without encrypted assertions, single logout or IdP-initiated sign-in. [SSO](sso.md)
+- **MSP tenancy:** one level of parent and customer tenants. [MSP](msp.md)
+- **Ticketing:** Jira and ServiceNow, one-way from NexusNOC; tested against in-process fakes only. [Tickets](tickets.md)
 - **Service monitoring:** HTTP, TLS, DNS, NTP, TCP. No multi-step browser transactions, no database or mail protocol
   checks beyond a TCP connect.
 - **NOC command centre:** overview, live updates, incident board and a full-screen wallboard. No custom dashboards or
