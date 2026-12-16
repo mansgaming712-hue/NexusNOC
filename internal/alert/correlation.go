@@ -584,6 +584,7 @@ func (e *Engine) supersedeInferred(ctx context.Context, tenantID int64, inc *sto
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: old.TenantID, IncidentID: old.ID, Kind: "superseded", Actor: "system", Message: fmt.Sprintf("Replaced by rule incident #%d for the same node; its correlated alerts moved there.", inc.ID)})
 		old.Status = store.IncidentResolved
 		e.publish(tenantID, "incident.resolved", old)
+		e.hook(tenantID, old.ID, "resolved", fmt.Sprintf("Replaced by rule incident #%d for the same node.", inc.ID))
 	}
 }
 
@@ -820,6 +821,7 @@ func (e *Engine) release(ctx context.Context, tenantID int64, x *store.Incident,
 		Message: "Still alerting after the correlation window and " + why + "; notified on its own."})
 	x.Correlation, x.Silent, x.HoldUntil = store.CorrelationReleased, false, 0
 	e.publish(tenantID, "incident.opened", x)
+	e.hook(tenantID, x.ID, "opened", "")
 	var channels []int64
 	if x.RuleID != nil {
 		if r, err := e.Store.GetRule(ctx, tenantID, *x.RuleID); err == nil {
@@ -869,6 +871,7 @@ func (e *Engine) openInferredRoot(ctx context.Context, tenantID int64, g *Graph,
 	}
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: inc.RootCause})
 	e.publish(tenantID, "incident.opened", inc)
+	e.hook(tenantID, inc.ID, "opened", "")
 	e.adopt(ctx, tenantID, inc, rootKey, g, set)
 	children, _ := e.Store.ActiveChildren(ctx, tenantID, inc.ID)
 	e.send(ctx, tenantID, channels, inc.ID, withChildren(notify.Message{Event: "incident.opened", Title: inc.Title, Severity: inc.Severity, Status: store.IncidentOpen,
@@ -904,6 +907,7 @@ func (e *Engine) checkInferred(ctx context.Context, tenantID int64, list []store
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: cur.TenantID, IncidentID: cur.ID, Kind: "resolved", Actor: "system", Message: msg})
 		cur.Status = store.IncidentResolved
 		e.publish(tenantID, "incident.resolved", cur)
+		e.hook(tenantID, cur.ID, "resolved", msg)
 		children, _ := e.Store.ActiveChildren(ctx, tenantID, cur.ID)
 		title := strings.TrimSuffix(cur.Title, ": root cause of correlated alerts")
 		if n != nil {

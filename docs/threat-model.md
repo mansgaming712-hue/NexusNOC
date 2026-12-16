@@ -57,6 +57,8 @@ the end and are honest about what isn't covered.
 | T28 | Elevation: MSP staff reach a tenant that is not their customer | Switch only into children of their own MSP, re-checked in the database on every request; two-factor required; refused header answers 404; one-level hierarchy and role placement enforced by the API and by triggers; switches audited on both sides | `TestMSPSwitchOnlyIntoOwnCustomers`, `TestMSPRoleAndHierarchyRules`, `TestMSPHierarchyRules`, `TestCrossTenantRouteMatrix` |
 | T29 | Spoofing: forged flow records attributed to another tenant | Decoded only from an address enrolled by exactly one tenant and inside its scope; template caches keyed by exporter and observation domain; rows written only while the exporter exists in the row's tenant | `TestCollectorAttributesAndIsolates`, `TestCollectorDeletedExporterNotWritten`, `TestFlowsAPI` |
 | T30 | Denial of service: flow floods, template exhaustion, malformed packets | Off by default; unknown sources dropped before parsing; per-exporter rate limit; caps on records, templates, domains, samplers, keys and open windows; template expiry; decoder panic guard and fuzzing | `TestTemplateCaps`, `TestCollectorRateLimitAndErrors`, `TestAggregateKeyCapsAndTenants`, `FuzzDecode` |
+| T31 | Information disclosure: ticket credentials redirected to an attacker's server, or ticket requests used for SSRF | Credentials sealed and write-only; a new base URL or auth mode needs the credentials again; server credentials only to their configured URL and only by a super admin; connect-time destination policy with metadata hard-denied, no proxy, no redirects, https by default; errors reported by kind | `TestTicketCredentialsCannotBeRedirected`, `TestTicketServerCredentials`, `TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused` |
+| T32 | Denial of service: alert storm floods a ticket system or blocks alerting | Bounded asynchronous queue that never blocks the engine; 30 creates a minute per tenant; correlation key prevents duplicates on retry; retries capped | `TestRetryAndIdempotency`, `TestDroppedJobsAreReconciled`, `TestCreateRateLimit` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -84,6 +86,9 @@ the end and are honest about what isn't covered.
   messages for that device. Keep the listeners on a management network.
 - **Flow export has no authentication.** Someone who can send UDP with an enrolled exporter's source address can add
   traffic to that tenant's flow reports. Keep the collector on a management network. [Flows](flows.md)
+- **Ticket systems receive incident data.** Titles, rule details and a link to NexusNOC are sent to the configured
+  Jira or ServiceNow; anyone who can read those tickets sees them. The ticket queue is in memory, so pending comments
+  are lost on restart (creates and resolves are reconciled). [Ticket integrations](tickets.md)
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

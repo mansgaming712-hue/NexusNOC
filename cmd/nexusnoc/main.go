@@ -32,6 +32,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 	"github.com/mansgaming712-hue/nexusnoc/internal/version"
 	"github.com/mansgaming712-hue/nexusnoc/web"
 )
@@ -294,6 +295,13 @@ func serve() error {
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
 	engine.CorrelationWindow = cfg.CorrelationWindow
+	tickets := &ticket.Worker{Store: st, Box: box, Policy: pol, PolicyFor: policyFor, AllowHTTP: cfg.Tickets.AllowHTTP,
+		Env: ticket.EnvCredentials{JiraURL: cfg.Tickets.JiraURL, JiraUser: cfg.Tickets.JiraUser, JiraToken: cfg.Tickets.JiraToken,
+			ServiceNowURL: cfg.Tickets.ServiceNowURL, ServiceNowUser: cfg.Tickets.ServiceNowUser,
+			ServiceNowPassword: cfg.Tickets.ServiceNowPassword, ServiceNowToken: cfg.Tickets.ServiceNowToken},
+		CorrelationKey: ticket.InstallationKey(cfg.SecretKey), PublicURL: cfg.PublicURL, Demo: cfg.Demo, Log: log, Retention: cfg.AggRetention}
+	tickets.Start(ctx, 4)
+	engine.Hook = tickets
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
 	sched.PolicyFor = policyFor
 	sched.RawRetention, sched.AggRetention = cfg.RawRetention, cfg.AggRetention
@@ -305,7 +313,7 @@ func serve() error {
 	}
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
-		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
+		Alerts: engine, Queue: queue, Tickets: tickets, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
 	var fenced error
 	if haRole == ha.RolePrimary {
 		go ha.Fence(ctx, ha.Client(10*time.Second), cfg.HAPeer, cfg.HAToken, cfg.HACheck, func(p ha.Status) {
@@ -332,18 +340,21 @@ func serve() error {
 		}
 		return err
 	}
-	done := make(chan struct{}, 8)
-	go func() {
-		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
-		done <- struct{}{}
-	}()
-	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
-	go func() { sched.Run(ctx); done <- struct{}{} }()
-	go func() { runner.Run(ctx); done <- struct{}{} }()
-	go func() { srv.Scans.Run(ctx); done <- struct{}{} }()
-	go func() { srv.DevLog.Run(ctx, syslogConn, trapConn); done <- struct{}{} }()
-	go func() { srv.Flows.Run(ctx, flowConns); done <- struct{}{} }()
-	go func() { engine.RunCorrelation(ctx); done <- struct{}{} }()
+	// Every background worker reports on done when it has stopped; shutdown waits for all of them.
+	done := make(chan struct{}, 16)
+	workers := 0
+	start := func(run func()) {
+		workers++
+		go func() { run(); done <- struct{}{} }()
+	}
+	start(func() { srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) }) })
+	start(func() { srv.SNMP.Run(ctx) })
+	start(func() { sched.Run(ctx) })
+	start(func() { runner.Run(ctx) })
+	start(func() { srv.Scans.Run(ctx) })
+	start(func() { srv.DevLog.Run(ctx, syslogConn, trapConn) })
+	start(func() { srv.Flows.Run(ctx, flowConns) })
+	start(func() { engine.RunCorrelation(ctx) })
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -367,10 +378,11 @@ func serve() error {
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 8 {
+	for range workers {
 		<-done
 	}
 	queue.Wait()
+	tickets.Wait()
 	if fenced != nil {
 		return fenced
 	}

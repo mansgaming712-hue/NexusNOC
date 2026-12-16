@@ -129,18 +129,34 @@ type Sender struct {
 	SMTPInsecure bool
 }
 
-func (s *Sender) client() *http.Client {
+func (s *Sender) client() *http.Client { return Client(s.Policy, s.Timeout) }
+
+// Client returns an HTTP client for user-supplied destinations: every socket
+// it opens is checked against p at connect time (so DNS rebinding and cloud
+// metadata addresses are refused), environment proxies are ignored, redirects
+// are not followed and hybrid post-quantum key exchange is offered first.
+func Client(p *policy.Policy, timeout time.Duration) *http.Client {
+	if p == nil {
+		p = deny
+	}
 	return &http.Client{
-		Timeout: s.Timeout,
+		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy:             nil,
-			DialContext:       (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext,
+			DialContext:       (&net.Dialer{Timeout: timeout, Control: p.Control}).DialContext,
 			TLSClientConfig:   pqtls.Client(tls.VersionTLS12),
 			DisableKeepAlives: true,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are not followed") },
 	}
 }
+
+// deny refuses every address; it stands in for a missing policy so a nil
+// policy can never mean "no checks".
+var deny = func() *policy.Policy {
+	p, _ := policy.New(policy.Config{Allow: []string{"255.255.255.255/32"}})
+	return p
+}()
 
 func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers map[string]string) error {
 	b, err := json.Marshal(body)

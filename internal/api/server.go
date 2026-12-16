@@ -37,6 +37,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 )
 
 // Server wires the API to the rest of the system.
@@ -74,6 +75,8 @@ type Server struct {
 	DevLog *devlog.Receiver
 	// Flows collects NetFlow, IPFIX and sFlow; New creates one when nil.
 	Flows *flow.Collector
+	// Tickets files Jira and ServiceNow tickets for incidents (nil = off).
+	Tickets *ticket.Worker
 
 	started   time.Time
 	trusted   []netip.Prefix
@@ -91,6 +94,11 @@ type Server struct {
 	// liveRecheckSwitched overrides LiveRecheckSwitched (tests).
 	liveRecheckSwitched time.Duration
 	flowRate            *limiter
+	// ticketRate bounds connection tests per tenant.
+	ticketRate *limiter
+	// ticketReqRate bounds manual ticket requests per tenant, so a token
+	// can't keep the shared ticket queue full and crowd out other tenants.
+	ticketReqRate *limiter
 }
 
 // Session lifetimes.
@@ -138,6 +146,8 @@ func New(s *Server) *Server {
 	s.ssoDiscoverRate = newLimiter(30, 5*time.Minute)
 	s.ssoTestRate = newLimiter(12, time.Minute)
 	s.flowRate = newLimiter(24, time.Minute)
+	s.ticketRate = newLimiter(10, time.Minute)
+	s.ticketReqRate = newLimiter(30, time.Minute)
 	if s.Scans == nil && s.Store != nil {
 		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
 	}
@@ -710,6 +720,15 @@ func (s *Server) table() []route {
 		{"DELETE", "/api/v1/channels/{id}", auth.PermAlertsWrite, false, s.deleteChannel, ""},
 		{"POST", "/api/v1/channels/{id}/test", auth.PermAlertsWrite, false, s.testChannel, ""},
 		{"GET", "/api/v1/deliveries", auth.PermRead, false, s.listDeliveries, ""},
+		{"GET", "/api/v1/ticket-integrations", auth.PermRead, false, s.listTicketIntegrations, ""},
+		{"POST", "/api/v1/ticket-integrations", auth.PermAlertsWrite, false, s.createTicketIntegration, "session"},
+		{"GET", "/api/v1/ticket-integrations/{id}", auth.PermRead, false, s.getTicketIntegration, ""},
+		{"PUT", "/api/v1/ticket-integrations/{id}", auth.PermAlertsWrite, false, s.updateTicketIntegration, "session"},
+		{"DELETE", "/api/v1/ticket-integrations/{id}", auth.PermAlertsWrite, false, s.deleteTicketIntegration, "session"},
+		{"POST", "/api/v1/ticket-integrations/{id}/test", auth.PermAlertsWrite, false, s.testTicketIntegration, "session"},
+		{"GET", "/api/v1/ticket-deliveries", auth.PermRead, false, s.listTicketDeliveries, ""},
+		{"GET", "/api/v1/incidents/{id}/tickets", auth.PermRead, false, s.incidentTickets, ""},
+		{"POST", "/api/v1/incidents/{id}/tickets", auth.PermIncidentsWrite, false, s.requestIncidentTicket, ""},
 		{"GET", "/api/v1/maintenance", auth.PermRead, false, s.listMaintenance, ""},
 		{"POST", "/api/v1/maintenance", auth.PermAlertsWrite, false, s.createMaintenance, ""},
 		{"DELETE", "/api/v1/maintenance/{id}", auth.PermAlertsWrite, false, s.deleteMaintenance, ""},

@@ -194,6 +194,12 @@ func (b *Baseline) Add(x float64) {
 	b.n++
 }
 
+// IncidentHook is told when the engine opens or resolves an incident, so
+// ticket integrations can follow. Implementations must not block.
+type IncidentHook interface {
+	IncidentChanged(tenantID, incidentID int64, kind, actor, message string)
+}
+
 // Dispatcher sends notifications asynchronously.
 type Dispatcher interface {
 	Dispatch(tenantID int64, channelIDs []int64, incidentID *int64, m notify.Message)
@@ -209,7 +215,9 @@ type Engine struct {
 	Store    *store.Store
 	Notifier Dispatcher
 	Hub      *hub.Hub
-	Now      func() time.Time
+	// Hook follows incident openings and resolutions (nil = none).
+	Hook IncidentHook
+	Now  func() time.Time
 	// Demo marks notifications as demo data.
 	Demo bool
 
@@ -424,6 +432,16 @@ func (e *Engine) newIncident(r store.Rule, m subject, v float64, fp string) *sto
 func (e *Engine) opened(ctx context.Context, r store.Rule, m subject, inc *store.Incident) {
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + inc.Title + " · " + m.Description})
 	e.publish(m.TenantID, "incident.opened", inc)
+	e.hook(m.TenantID, inc.ID, "opened", "")
+}
+
+// hook tells the ticket integrations about an incident that was notified on
+// its own (a standalone or root incident, or a held alert released) or resolved.
+// Correlated children and held alerts stay silent, so they never open a ticket.
+func (e *Engine) hook(tenantID, incidentID int64, kind, msg string) {
+	if e.Hook != nil {
+		e.Hook.IncidentChanged(tenantID, incidentID, kind, "system", msg)
+	}
 }
 
 // notifyOpened sends the opening notification of a root or standalone incident,
@@ -458,10 +476,12 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 	if inc.Silent {
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg + ". No notification: this alert was correlated and never notified on its own."})
 		e.publish(m.TenantID, "incident.resolved", inc)
+		e.hook(m.TenantID, inc.ID, "resolved", msg) // resolves a ticket requested by hand; a no-op otherwise
 		return
 	}
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
 	e.publish(m.TenantID, "incident.resolved", inc)
+	e.hook(m.TenantID, inc.ID, "resolved", msg)
 	children, _ := e.Store.ActiveChildren(ctx, m.TenantID, inc.ID)
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, withChildren(notify.Message{Event: "incident.resolved", Title: m.Name + ": recovered", Severity: r.Severity,
 		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo}, children))

@@ -61,6 +61,22 @@ type Config struct {
 	// CorrelationWindow is the alert correlation window of tenants without
 	// their own setting; 0 turns correlation off for them.
 	CorrelationWindow time.Duration
+	// Ticket integrations (see docs/tickets.md).
+	Tickets TicketEnv
+}
+
+// TicketEnv holds server-wide ticket-system credentials and switches. A
+// super admin can let an integration use these instead of stored credentials;
+// they are only ever sent to the URL configured next to them.
+type TicketEnv struct {
+	AllowHTTP          bool
+	JiraURL            string
+	JiraUser           string
+	JiraToken          string `json:"-"`
+	ServiceNowURL      string
+	ServiceNowUser     string
+	ServiceNowPassword string `json:"-"`
+	ServiceNowToken    string `json:"-"`
 }
 
 func env(k, def string) string {
@@ -213,6 +229,7 @@ func Load() (*Config, error) {
 	default:
 		add(errors.New("NEXUSNOC_HA_ROLE must be primary or standby"))
 	}
+	add(c.loadTickets())
 	c.Transport, err = WebTransport(c.PublicURL)
 	add(err)
 	secure := strings.HasPrefix(c.PublicURL, "https://")
@@ -231,6 +248,41 @@ func Load() (*Config, error) {
 		return nil, errors.Join(errs...)
 	}
 	return c, nil
+}
+
+func (c *Config) loadTickets() error {
+	var errs []error
+	t := &c.Tickets
+	var err error
+	t.AllowHTTP, err = envBool("NEXUSNOC_TICKETS_ALLOW_HTTP", false)
+	errs = append(errs, err)
+	t.JiraURL = strings.TrimRight(env("NEXUSNOC_JIRA_URL", ""), "/")
+	t.JiraUser = env("NEXUSNOC_JIRA_USER", "")
+	t.JiraToken, err = secretFrom("NEXUSNOC_JIRA_TOKEN")
+	errs = append(errs, err)
+	t.ServiceNowURL = strings.TrimRight(env("NEXUSNOC_SERVICENOW_URL", ""), "/")
+	t.ServiceNowUser = env("NEXUSNOC_SERVICENOW_USER", "")
+	t.ServiceNowPassword, err = secretFrom("NEXUSNOC_SERVICENOW_PASSWORD")
+	errs = append(errs, err)
+	t.ServiceNowToken, err = secretFrom("NEXUSNOC_SERVICENOW_TOKEN")
+	errs = append(errs, err)
+	for _, kv := range [][2]string{{"NEXUSNOC_JIRA_URL", t.JiraURL}, {"NEXUSNOC_SERVICENOW_URL", t.ServiceNowURL}} {
+		name, v := kv[0], kv[1]
+		if v == "" {
+			continue
+		}
+		u, perr := url.Parse(v)
+		if perr != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && !(t.AllowHTTP && u.Scheme == "http")) {
+			errs = append(errs, fmt.Errorf("%s must be an https URL without credentials, query or fragment", name))
+		}
+	}
+	if t.JiraToken != "" && t.JiraURL == "" {
+		errs = append(errs, errors.New("NEXUSNOC_JIRA_TOKEN needs NEXUSNOC_JIRA_URL"))
+	}
+	if (t.ServiceNowPassword != "" || t.ServiceNowToken != "") && t.ServiceNowURL == "" {
+		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_PASSWORD and NEXUSNOC_SERVICENOW_TOKEN need NEXUSNOC_SERVICENOW_URL"))
+	}
+	return errors.Join(errs...)
 }
 
 // EnsureSecret makes sure a secret key exists. If none was configured it
