@@ -50,6 +50,8 @@ the end and are honest about what isn't covered.
 | T22 | Tampering: split brain after a partition | Standby needs a fresh snapshot to take over; the primary stops when its peer is active and refuses to start beside one | `TestStandbyHandlerAndFence`, `TestStandbyNeverTakesOverWithoutData` |
 | T23 | Spoofing: forged syslog or traps written into another tenant | Kept only from an address enrolled by exactly one tenant and inside its scope; traps need the device's v2c community (constant time); v3 and informs dropped | `TestHandleAttribution`, `TestDeviceEvents` |
 | T24 | Denial of service: syslog or trap flood, malformed packets | Off by default; unknown sources dropped before parsing; 100 packets/s per source; bounded queue; size, variable and per-tenant row caps; decoder panic guard and fuzzing | `TestRateLimit`, `TestRunStoresAndIsolates`, `FuzzParseTrap`, `FuzzParseSyslog` |
+| T25 | Information disclosure: ticket credentials redirected to an attacker's server, or ticket requests used for SSRF | Credentials sealed and write-only; a new base URL or auth mode needs the credentials again; server credentials only to their configured URL and only by a super admin; connect-time destination policy with metadata hard-denied, no proxy, no redirects, https by default; errors reported by kind | `TestTicketCredentialsCannotBeRedirected`, `TestTicketServerCredentials`, `TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused` |
+| T26 | Denial of service: alert storm floods a ticket system or blocks alerting | Bounded asynchronous queue that never blocks the engine; 30 creates a minute per tenant; correlation key prevents duplicates on retry; retries capped | `TestRetryAndIdempotency`, `TestDroppedJobsAreReconciled`, `TestCreateRateLimit` |
 | T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
@@ -75,6 +77,9 @@ the end and are honest about what isn't covered.
   alerts, until the agent is revoked. It gives no other API access.
 - **Syslog has no authentication.** Someone who can send UDP with an enrolled device's source address can add
   messages for that device. Keep the listeners on a management network.
+- **Ticket systems receive incident data.** Titles, rule details and a link to NexusNOC are sent to the configured
+  Jira or ServiceNow; anyone who can read those tickets sees them. The ticket queue is in memory, so pending comments
+  are lost on restart (creates and resolves are reconciled). [Ticket integrations](tickets.md)
 - **No SSO**, so password policy and MFA enforcement depend on each user.
 
 ## Publication and deferred work

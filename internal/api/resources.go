@@ -638,6 +638,9 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request, kind str
 		return
 	}
 	_ = s.Store.AddIncidentEvent(r.Context(), store.IncidentEvent{IncidentID: id, Kind: kind, Actor: p.actor(), Message: msg})
+	if s.Tickets != nil {
+		s.Tickets.IncidentChanged(p.TenantID, id, kind, p.User.Name, msg)
+	}
 	inc, _ := s.Store.GetIncident(r.Context(), p.TenantID, id)
 	s.Hub.Publish(hubEvent(p.TenantID, "incident.updated", inc))
 	s.audit(r, "incident."+kind, "incident:"+idStr(id), "ok")

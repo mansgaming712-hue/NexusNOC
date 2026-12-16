@@ -273,3 +273,58 @@ export interface Agent {
   version: string;
   revoked: boolean;
 }
+
+export interface TicketSettings {
+  base_url: string;
+  auth: string;
+  username?: string;
+  project_key?: string;
+  issue_type?: string;
+  resolve_transition?: string;
+  assignment_group?: string;
+  close_code?: string;
+  resolved_state?: string;
+  priority?: Record<string, string>;
+  min_severity: string;
+  skip_comments?: boolean;
+}
+
+export interface TicketIntegration {
+  id: number;
+  tenant_id: number;
+  name: string;
+  kind: "jira" | "servicenow";
+  enabled: boolean;
+  use_env: boolean;
+  settings: TicketSettings;
+  credentials_configured: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TicketLink {
+  id: number;
+  integration_id: number;
+  incident_id: number;
+  integration_name: string;
+  kind: string;
+  external_key: string;
+  external_id: string;
+  url: string;
+  state: "pending" | "open" | "resolved" | "failed";
+  attempts: number;
+  last_error: string;
+  updated_at: number;
+}
+
+export interface TicketDelivery {
+  id: number;
+  integration_id: number;
+  incident_id: number | null;
+  ts: number;
+  action: string;
+  status: string;
+  attempts: number;
+  external_key: string;
+  error: string;
+}

@@ -7,6 +7,7 @@ import { useSession } from "../lib/session";
 import { dateTime, duration } from "../lib/format";
 import type { Incident, IncidentEvent, Monitor, User } from "../lib/types";
 import { Async, Card, Empty, PageHead, Pill, Seg } from "../components/ui";
+import { IncidentTickets } from "./Tickets";
 
 type Filter = "active" | "open" | "acknowledged" | "resolved" | "all";
 
@@ -209,6 +210,7 @@ export function IncidentDetail({ id }: { id: number }) {
                   </tbody>
                 </Table>
               </Card>
+              <IncidentTickets incidentId={i.id} resolved={i.status === "resolved"} />
               {write && users.data && i.status !== "resolved" && (
                 <Card title="Assign">
                   <select

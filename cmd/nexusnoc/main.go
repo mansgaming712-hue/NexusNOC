@@ -32,6 +32,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 	"github.com/mansgaming712-hue/nexusnoc/internal/version"
 	"github.com/mansgaming712-hue/nexusnoc/web"
 )
@@ -293,6 +294,13 @@ func serve() error {
 	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
+	tickets := &ticket.Worker{Store: st, Box: box, Policy: pol, PolicyFor: policyFor, AllowHTTP: cfg.Tickets.AllowHTTP,
+		Env: ticket.EnvCredentials{JiraURL: cfg.Tickets.JiraURL, JiraUser: cfg.Tickets.JiraUser, JiraToken: cfg.Tickets.JiraToken,
+			ServiceNowURL: cfg.Tickets.ServiceNowURL, ServiceNowUser: cfg.Tickets.ServiceNowUser,
+			ServiceNowPassword: cfg.Tickets.ServiceNowPassword, ServiceNowToken: cfg.Tickets.ServiceNowToken},
+		CorrelationKey: ticket.InstallationKey(cfg.SecretKey), PublicURL: cfg.PublicURL, Demo: cfg.Demo, Log: log, Retention: cfg.AggRetention}
+	tickets.Start(ctx, 4)
+	engine.Hook = tickets
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
 	sched.PolicyFor = policyFor
 	sched.RawRetention, sched.AggRetention = cfg.RawRetention, cfg.AggRetention
@@ -304,7 +312,7 @@ func serve() error {
 	}
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
-		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
+		Alerts: engine, Queue: queue, Tickets: tickets, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
 	var fenced error
 	if haRole == ha.RolePrimary {
 		go ha.Fence(ctx, ha.Client(10*time.Second), cfg.HAPeer, cfg.HAToken, cfg.HACheck, func(p ha.Status) {
@@ -359,6 +367,7 @@ func serve() error {
 		<-done
 	}
 	queue.Wait()
+	tickets.Wait()
 	if fenced != nil {
 		return fenced
 	}

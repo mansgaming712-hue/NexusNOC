@@ -126,6 +126,26 @@ shows the cryptography in use on a running instance.
 - UDP source addresses can be forged by anyone on a path to the listener, so syslog content is only as trustworthy as
   that network.
 
+## Ticket integrations
+
+- Jira and ServiceNow credentials are sealed with the integration's id as additional data, never returned (the API
+  shows `credentials_configured`), never logged, and removed from stored and displayed errors, including the encoded
+  Basic header (`TestPermanentFailureIsNotRetriedAndHidesSecrets`, `TestTicketIntegrationLifecycle`).
+- Requests use the notification dialer: the destination policy is applied to every resolved address at connect time,
+  cloud metadata is always refused, no environment proxy, no redirects, `https` required unless
+  `NEXUSNOC_TICKETS_ALLOW_HTTP` is set (`TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused`, `TestValidate`).
+- A changed base URL, authentication mode or credential source requires the credentials again, so a tenant user can't
+  send stored secrets to a server of their choosing; server credentials from the environment go only to the URL
+  configured with them and only a super admin can assign them (`TestTicketCredentialsCannotBeRedirected`,
+  `TestTicketServerCredentials`, `TestEnvCredentials`).
+- Managing integrations needs `alerts:write` and a browser session; everything is tenant-scoped with 404 for other
+  tenants' objects, including at the database level for ticket links (`TestTicketPermissions`,
+  `TestTicketTenantIsolation`, `TestTicketIntegrationsAndLinks`).
+- Settings that end up in JQL or ServiceNow queries are validated against strict patterns (project key, numeric
+  state, impact 1 to 3), and text sent to the ticket system is stripped of control and bidirectional characters and
+  made inert for each system's markup. Ticket creation is limited to 30 a minute per tenant; connection tests to 10 a
+  minute per tenant and two at a time per server.
+
 ## Input and output
 
 - JSON bodies are limited to 1 MiB; unknown fields are refused (`TestStrictJSON`).

@@ -194,6 +194,12 @@ func (b *Baseline) Add(x float64) {
 	b.n++
 }
 
+// IncidentHook is told when the engine opens or resolves an incident, so
+// ticket integrations can follow. Implementations must not block.
+type IncidentHook interface {
+	IncidentChanged(tenantID, incidentID int64, kind, actor, message string)
+}
+
 // Dispatcher sends notifications asynchronously.
 type Dispatcher interface {
 	Dispatch(tenantID int64, channelIDs []int64, incidentID *int64, m notify.Message)
@@ -209,7 +215,9 @@ type Engine struct {
 	Store    *store.Store
 	Notifier Dispatcher
 	Hub      *hub.Hub
-	Now      func() time.Time
+	// Hook follows incident openings and resolutions (nil = none).
+	Hook IncidentHook
+	Now  func() time.Time
 	// Demo marks notifications as demo data.
 	Demo bool
 
@@ -382,6 +390,9 @@ func (e *Engine) fire(ctx context.Context, r store.Rule, m subject, v float64, f
 	}
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule " + r.Name + " fired: " + title + " · " + m.Description})
 	e.publish(m.TenantID, "incident.opened", inc)
+	if e.Hook != nil {
+		e.Hook.IncidentChanged(m.TenantID, inc.ID, "opened", "system", "")
+	}
 
 	e.mu.Lock()
 	cool := r.CooldownS > 0 && !st.lastNotified.IsZero() && e.Now().Sub(st.lastNotified) < time.Duration(r.CooldownS)*time.Second
@@ -409,6 +420,9 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
 	inc.Status = store.IncidentResolved
 	e.publish(m.TenantID, "incident.resolved", inc)
+	if e.Hook != nil {
+		e.Hook.IncidentChanged(m.TenantID, inc.ID, "resolved", "system", msg)
+	}
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.resolved", Title: m.Name + ": recovered", Severity: r.Severity,
 		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo})
 }

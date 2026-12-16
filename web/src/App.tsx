@@ -20,6 +20,7 @@ import { MonitorDetail, MonitorsPage } from "./pages/Monitors";
 import { MTRDetail, MTRPage } from "./pages/MTR";
 import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
+import { TicketIntegrationsPage } from "./pages/Tickets";
 import { ReportsPage } from "./pages/Reports";
 import { DeviceLogsPage } from "./pages/DeviceLogs";
 import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
@@ -47,6 +48,7 @@ const NAV: NavItem[] = [
   { path: "/rules", label: "Alert rules", icon: "rules", group: "Alerting" },
   { path: "/channels", label: "Notification channels", icon: "channels", group: "Alerting" },
   { path: "/maintenance", label: "Maintenance windows", icon: "maintenance", group: "Alerting" },
+  { path: "/integrations", label: "Ticket integrations", icon: "channels", group: "Alerting" },
   { path: "/users", label: "Users & roles", icon: "users", perm: "users:manage", group: "Administer" },
   { path: "/tokens", label: "API tokens", icon: "tokens", perm: "tokens:manage", group: "Administer" },
   { path: "/agents", label: "Probe agents", icon: "sites", perm: "tokens:manage", group: "Administer" },
@@ -209,6 +211,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/rules") return <RulesPage />;
   if (p === "/channels") return <ChannelsPage />;
   if (p === "/maintenance") return <MaintenancePage />;
+  if (p === "/integrations") return <TicketIntegrationsPage />;
   if (p === "/reports") return <ReportsPage path={path} />;
   if (p === "/sites") return <SitesPage />;
   if (p === "/users") return <UsersPage />;

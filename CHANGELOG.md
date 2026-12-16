@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ## [Unreleased]
 
+### Added
+
+- Jira and ServiceNow tickets for incidents. Under **Alerting → Ticket integrations** a tenant connects Jira Cloud (email and API token), Jira Server/Data Center (personal access token) or ServiceNow (basic auth or OAuth token). An incident at or above the chosen severity opens a ticket with a priority from its severity; acknowledgements, assignments and notes become comments or work notes; resolving the incident resolves the ticket (Jira transition by id or name, ServiceNow state and close code). The ticket's key and link show on the incident page, which also has **Create ticket**. Delivery runs in the background with retries and backoff, a reconciler, a per-tenant creation limit and an activity log, and a correlation key stored in the ticket stops retries from filing duplicates. **Test connection** checks the settings. Credentials are encrypted and write-only; optional server-wide credentials come from `NEXUSNOC_JIRA_*` and `NEXUSNOC_SERVICENOW_*`. Migration 0017. [Ticket integrations](docs/tickets.md)
+
+### Security
+
+- Ticket system requests go through the destination policy at connect time (cloud metadata always refused), don't use an environment proxy or follow redirects, and need `https` unless `NEXUSNOC_TICKETS_ALLOW_HTTP` is set. Changing an integration's URL or authentication requires its credentials again, and server credentials are only sent to their configured URL and can only be assigned by a super admin.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

@@ -62,6 +62,7 @@ Browser sessions are required for session management and publication controls. D
 | MTR | `GET/POST /mtr`, `GET/DELETE /mtr/{id}`, `GET /mtr/{id}/history`, `/changes` |
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `POST /incidents/{id}/ack`, `/assign`, `/note`, `/resolve` |
 | Alerting | `GET/POST /rules`, `PUT/DELETE /rules/{id}`, `GET/POST /channels`, `PUT/DELETE /channels/{id}`, `POST /channels/{id}/test`, `GET /deliveries`, `GET/POST /maintenance`, `DELETE /maintenance/{id}` |
+| Ticket integrations | `GET /ticket-integrations`, `GET /ticket-integrations/{id}`; with a browser session and `alerts:write`: `POST /ticket-integrations`, `PUT/DELETE /ticket-integrations/{id}`, `POST /ticket-integrations/{id}/test`; `GET /ticket-deliveries`; `GET /incidents/{id}/tickets`, `POST /incidents/{id}/tickets` (`incidents:write`). See [tickets.md](tickets.md#api) |
 | Admin | `GET/POST /users`, `PUT /users/{id}`, `GET /roles`, `GET/POST /tokens`, `DELETE /tokens/{id}`, `GET /audit`, `GET/POST /tenants`, `PUT /tenants/{id}/targets` (super admin: limit a tenant to CIDRs) |
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
 | Device events | `GET /api/v1/device-events` with `kind` (`syslog` or `trap`), `device_id`, `max_severity` (0 to 7), `before_id` and `limit` (up to 500); newest first, plus which listeners are on |
