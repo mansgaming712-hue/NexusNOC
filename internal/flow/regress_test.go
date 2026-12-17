@@ -79,3 +79,39 @@ func TestReloadConcurrentKeepsNewest(t *testing.T) {
 		t.Fatal("a removed exporter is still accepted")
 	}
 }
+
+// An exporter that redefines a template id with a template the collector
+// refuses no longer uses the old layout; decoding its new records with the
+// old template would count garbage as traffic.
+func TestRefusedRedefinitionForgetsOldTemplate(t *testing.T) {
+	d := &Decoder{Limits: Limits{Fields: 10}}
+	var st Stats
+	rec := v4Data("10.0.0.1", "10.0.0.2", 6, 1, 2, 3, 4, 100, 1)
+	out, err := d.DecodeV9(1, v9(1, set(0, v9Template(256, v4Fields...), true), set(256, rec, true)), nil, &st)
+	if err != nil || len(out) != 1 {
+		t.Fatalf("v9 baseline: %v %v", out, err)
+	}
+	// Two leading fields push the template past the 10-field cap.
+	wide := append([]uint16{210, 4, 210, 4}, v4Fields...)
+	newRec := append([]byte{0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa}, rec...)
+	st = Stats{}
+	out, err = d.DecodeV9(1, v9(1, set(0, v9Template(256, wide...), true), set(256, newRec, true)), nil, &st)
+	if err != nil || len(out) != 0 || st.TemplatesRefused != 1 || st.NoTemplate != 1 {
+		t.Fatalf("v9 refused redefinition still decoded with the old layout: %+v %+v %v", out, st, err)
+	}
+
+	// IPFIX: a redefinition with a zero-length field is refused.
+	fields := []ipfixField{{8, 4, 0}, {12, 4, 0}, {1, 4, 0}, {2, 4, 0}}
+	data := (&pb{}).addr("10.0.0.1").addr("10.0.0.2").u32(100).u32(1).b
+	st = Stats{}
+	out, err = d.DecodeIPFIX(1, ipfix(1, set(2, ipfixTemplate(300, 0, fields...), false), set(300, data, false)), nil, &st)
+	if err != nil || len(out) != 1 {
+		t.Fatalf("ipfix baseline: %v %v", out, err)
+	}
+	zero := append([]ipfixField{{210, 0, 0}}, fields[1:]...)
+	st = Stats{}
+	out, err = d.DecodeIPFIX(1, ipfix(1, set(2, ipfixTemplate(300, 0, zero...), false), set(300, data, false)), nil, &st)
+	if err != nil || len(out) != 0 || st.TemplatesRefused != 1 || st.NoTemplate != 1 {
+		t.Fatalf("ipfix refused redefinition still decoded with the old layout: %+v %+v %v", out, st, err)
+	}
+}
