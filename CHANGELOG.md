@@ -33,9 +33,12 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A standby no longer waits up to 30 minutes on a hung snapshot download before taking over from a failed primary.
 - Probe agents append an acknowledgement to their buffer file instead of rewriting the whole file after every send.
 - When the discovery scan slots are full, a tenant that was refused gets the next free slot ahead of a tenant that just finished a scan.
+- A password sign-in attempt to a disabled account was written to no tenant's audit log; it is now recorded as a failed `auth.login` in the account's own tenant.
+- The password rule that refuses one character repeated did not catch characters that take several bytes in UTF-8 (for example `é` or `密` repeated), so such passwords were accepted.
 
 ### Security
 
+- A refused SAML sign-in (a local super admin, or an account that outranks the administrator who configured the identity provider) no longer lifts that account's lockout. Before, whoever controlled a tenant's identity provider could keep resetting the lockout of such an account and go on guessing its password.
 - Ticket system requests go through the destination policy at connect time (cloud metadata always refused), don't use an environment proxy or follow redirects, and need `https` unless `NEXUSNOC_TICKETS_ALLOW_HTTP` is set. Changing an integration's URL or authentication requires its credentials again, and server credentials are only sent to their configured URL and can only be assigned by a super admin.
 - First-run setup is refused unless it is opened through the `NEXUSNOC_PUBLIC_URL` host, localhost or an IP address, so a DNS rebinding page can't create the first super admin. With `NEXUSNOC_PUBLIC_URL` set, cookie-authenticated writes from any other DNS name are refused as cross-origin too.
 - A tenant admin can no longer list or revoke API tokens owned by a higher role, such as a super admin's in the same tenant.

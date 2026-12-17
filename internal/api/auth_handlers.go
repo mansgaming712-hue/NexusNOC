@@ -168,7 +168,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Store.UserByEmail(ctx, req.Email)
 	if err != nil || u.Disabled {
 		auth.VerifyDummy(req.Password) // equalise timing for unknown accounts
-		s.auditAnon(ctx, 0, req.Email, "auth.login", ip, "failed")
+		tenant := int64(0)
+		if err == nil {
+			tenant = u.TenantID // a disabled account: its administrators see the attempt
+		}
+		s.auditAnon(ctx, tenant, req.Email, "auth.login", ip, "failed")
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}

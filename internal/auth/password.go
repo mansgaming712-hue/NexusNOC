@@ -111,7 +111,7 @@ func PasswordPolicy(pw, email string) error {
 		return errors.New("password must not contain your email name")
 	}
 	first, _ := utf8.DecodeRuneInString(pw)
-	if strings.Count(pw, string(first)) == len(pw) {
+	if strings.Count(pw, string(first)) == n {
 		return errors.New("password must not be one repeated character")
 	}
 	return nil
