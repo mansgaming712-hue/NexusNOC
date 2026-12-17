@@ -9,7 +9,7 @@ success or failure, the round-trip time if a reply came, and an error class if n
 |---|---|---|---|
 | `icmp` | IP or hostname | `ipv6=true` to force IPv6 | Echo round-trip time; a missing reply is loss |
 | `tcp` | IP or hostname, plus port | `ipv6=true` | Time to complete the TCP handshake |
-| `http` | `http://` or `https://` URL | `method=HEAD`, `expect_status` (e.g. `200` or `200-299`), `keyword` the body must contain, `insecure=true` to skip certificate checks | Time to the response; fails on wrong status, missing keyword or bad certificate |
+| `http` | `http://` or `https://` URL | `method=HEAD`, `expect_status` (e.g. `200` or `200-299`), `keyword` the body must contain (not with `method=HEAD`, which has no body), `insecure=true` to skip certificate checks | Time to the response; fails on wrong status, missing keyword or bad certificate |
 | `tls` | Hostname, port (default 443) | `server_name`, `allow_untrusted=true` | Handshake time, certificate validity, hostname match, days until expiry |
 | `dns` | Name to resolve | `type` (A, AAAA, MX, TXT, …), `server`, `expect` value, `tcp=true` | Query time; fails on error, empty answer or unexpected value |
 | `ntp` | NTP server | – | Request time and clock offset |
@@ -30,8 +30,10 @@ Computed from samples only, in `internal/stats`:
   smoothing.
 - **Percentiles** use the nearest-rank method.
 
-Raw samples are rolled up every minute (count sent, count received, min, average, max, p95). The UI reads rollups for
-long ranges and raw samples for short ones.
+Raw samples are rolled up every minute (count sent, count received, min, average, max, p95). Each run rebuilds the
+last 30 minutes, plus older buckets that received samples since the previous run (an agent's buffered results, writes
+retried after a database outage) and the buckets a restart left unbuilt. The UI reads rollups for long ranges and raw
+samples for short ones.
 
 ## MTR
 
@@ -72,7 +74,8 @@ A rule watches one metric over the last `window` samples (1 to 1000) of one moni
   of notifying on their own. Monitors pointed at an SNMP device's address and LLDP/CDP links between devices add
   dependencies too. See [Alert correlation](correlation.md).
 - **Anomaly baseline:** an exponentially weighted mean and variance (weight 0.05 for the newest sample). It scores
-  nothing until it has 30 samples. A metric with no data doesn't fire.
+  nothing until it has 30 samples, and starts again when the monitor's kind, target, port, agent or probe options
+  change. A metric with no data doesn't fire.
 
 ## Incidents
 
@@ -93,7 +96,7 @@ in the delivery log (**Alerting → Channels**). **Send test** sends a real test
 
 ## SLA and ISP reports
 
-- **Availability** = successful attempts / expected attempts. A period with no measurement counts as unavailable.
+- **Availability** = successful attempts / expected attempts. A period with no measurement counts as unavailable. Expected attempts end at the time of the report: a range that ends in the future counts only the part that has passed.
 - **Measured uptime** = successful attempts / attempts actually made.
 - **Coverage** = attempts made / expected attempts.
 

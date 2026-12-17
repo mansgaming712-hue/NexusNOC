@@ -63,6 +63,9 @@ func NewHTTP(raw string, timeout time.Duration, opt map[string]string, pol *poli
 		p.ExpectMin, p.ExpectMax = lo, hi
 	}
 	p.Keyword = opt["keyword"]
+	if p.Keyword != "" && p.Method == http.MethodHead {
+		return nil, errors.New("keyword needs method GET: a HEAD response has no body")
+	}
 	p.Insecure = opt["insecure"] == "true"
 	tr := &http.Transport{
 		Proxy:                  nil,

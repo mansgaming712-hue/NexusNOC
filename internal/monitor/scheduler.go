@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
@@ -157,6 +158,8 @@ type Scheduler struct {
 	// window had passed it, so the next rollup run covers that bucket too.
 	lateMu sync.Mutex
 	late   map[int64]int64
+	// rolledTo is the bucket start rollups are built up to (Unix ms); only Run's goroutine uses it.
+	rolledTo int64
 }
 
 // New creates a scheduler with at most workers concurrent probe attempts.
@@ -180,6 +183,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	writerDone := make(chan struct{})
 	go func() { s.writer(writerCtx); close(writerDone) }()
 
+	s.initRollups(ctx)
 	s.Reconcile(ctx)
 	reconcile := time.NewTicker(5 * time.Second)
 	rollup := time.NewTicker(time.Minute)
@@ -208,7 +212,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 		case <-s.wake:
 			s.Reconcile(ctx)
 		case <-rollup.C:
-			s.rollup(ctx)
+			if err := s.rollup(ctx, time.Now()); err != nil && s.Log != nil {
+				s.Log.Warn("rollup failed", "err", err)
+			}
 		case <-retention.C:
 			s.retention(ctx)
 		}
@@ -220,28 +226,57 @@ func (s *Scheduler) Run(ctx context.Context) {
 // rows held back by a database outage) are tracked in late instead.
 const RollupWindow = 30 * time.Minute
 
-func (s *Scheduler) rollup(ctx context.Context) {
-	now := time.Now().UnixMilli()
-	if n, err := s.Store.BuildRollups(ctx, now-RollupWindow.Milliseconds(), now); err == nil {
+// initRollups resumes after the newest stored rollup, so the buckets a stopped
+// server left unbuilt are built on the first run even after a long stop.
+func (s *Scheduler) initRollups(ctx context.Context) {
+	var b sql.NullInt64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT max(bucket) FROM rollups`).Scan(&b); err == nil && b.Valid {
+		s.rolledTo = b.Int64
+	}
+}
+
+// rollup builds the complete 5-minute buckets of the last RollupWindow, the
+// older ones a restart left unbuilt, and those of monitors that got late
+// samples. Buckets whose raw samples retention may already have thinned out
+// are left as they are.
+func (s *Scheduler) rollup(ctx context.Context, now time.Time) error {
+	to := now.UnixMilli()
+	from := to - RollupWindow.Milliseconds()
+	if s.rolledTo > 0 && s.rolledTo < from {
+		from = s.rolledTo
+	}
+	if s.RawRetention > 0 {
+		kept := to - s.RawRetention.Milliseconds()
+		from = max(from, kept+(store.RollupBucketMS-kept%store.RollupBucketMS)%store.RollupBucketMS)
+	}
+	var err error
+	for start := from; start < to; start += RollupWindow.Milliseconds() {
+		n, e := s.Store.BuildRollups(ctx, start, min(start+RollupWindow.Milliseconds(), to))
+		if e != nil {
+			err = e
+			break
+		}
 		s.M.RollupRows.Add(int64(n))
-	} else if s.Log != nil {
-		s.Log.Warn("rollup failed", "err", err)
+	}
+	if err == nil {
+		s.rolledTo = to - to%store.RollupBucketMS
 	}
 	s.lateMu.Lock()
 	late := s.late
 	s.late = nil
 	s.lateMu.Unlock()
 	for id, from := range late {
-		n, err := s.Store.BuildMonitorRollups(ctx, id, from, now)
-		if err != nil {
+		n, e := s.Store.BuildMonitorRollups(ctx, id, from, to)
+		if e != nil {
 			s.markLate(id, from) // try again next run
 			if s.Log != nil {
-				s.Log.Warn("late rollup failed", "monitor_id", id, "err", err)
+				s.Log.Warn("late rollup failed", "monitor_id", id, "err", e)
 			}
 			continue
 		}
 		s.M.RollupRows.Add(int64(n))
 	}
+	return err
 }
 
 // markLate notes that monitor id has samples from ts on that the regular
@@ -768,8 +803,8 @@ func runOnce(ctx context.Context, m store.Monitor, pol *policy.Policy) (probe.Re
 
 // Validate checks a monitor's user-supplied fields.
 func Validate(m *store.Monitor, pol *policy.Policy) error {
-	if m.Name == "" || len(m.Name) > 120 {
-		return fmt.Errorf("name is required (max 120 characters)")
+	if m.Name == "" || utf8.RuneCountInString(m.Name) > 120 || strings.ContainsAny(m.Name, "\x00\r\n") {
+		return fmt.Errorf("name is required (max 120 characters, no line breaks)")
 	}
 	if m.IntervalS < int(MinInterval/time.Second) || m.IntervalS > int(MaxInterval/time.Second) {
 		return fmt.Errorf("interval_s must be 1-86400")

@@ -9,6 +9,7 @@ package alert
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -163,6 +164,20 @@ type Baseline struct {
 	n    int
 	mean float64
 	vari float64
+	path string // what was measured (see measuredPath); a change starts a new baseline
+}
+
+// measuredPath identifies what a monitor measures: its kind, target, port, agent and probe options. Name,
+// schedule and dependencies do not change the measured RTT.
+func measuredPath(m store.Monitor) string {
+	opts := make(map[string]string, len(m.Options))
+	for k, v := range m.Options {
+		if k != "depends_on" {
+			opts[k] = v
+		}
+	}
+	b, _ := json.Marshal([]any{m.Kind, m.Target, m.Port, m.AgentID, opts})
+	return string(b)
 }
 
 // BaselineAlpha weights the newest sample.
@@ -290,10 +305,11 @@ func (e *Engine) Down(monitorID int64) bool {
 func (e *Engine) Observe(ctx context.Context, o Observation) {
 	m := o.Monitor
 	e.markStarted()
+	path := measuredPath(m)
 	e.mu.Lock()
 	base := e.baselines[m.ID]
-	if base == nil {
-		base = &Baseline{}
+	if base == nil || base.path != path {
+		base = &Baseline{path: path}
 		e.baselines[m.ID] = base
 	}
 	var last stats.Sample

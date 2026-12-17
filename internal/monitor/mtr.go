@@ -222,7 +222,7 @@ func (r *MTRRunner) trace(ctx context.Context, t store.MTRTarget, l *mtrLoop, ip
 	tick := time.NewTicker(iv)
 	defer tick.Stop()
 	lastSave := time.Time{}
-	savedChanges := 0
+	var savedUpTo time.Time // newest route change stored
 	for {
 		if ctx.Err() != nil {
 			return
@@ -250,10 +250,7 @@ func (r *MTRRunner) trace(ctx context.Context, t store.MTRTarget, l *mtrLoop, ip
 			if r.Hub != nil {
 				r.Hub.Publish(hub.Event{TenantID: t.TenantID, Type: "mtr", Data: st})
 			}
-			for _, c := range snap.Changes[min(savedChanges, len(snap.Changes)):] {
-				_ = r.Store.SaveRouteChange(ctx, t.TenantID, t.ID, c.At.UnixMilli(), c.TTL, c.Before, c.After, c.Reason)
-			}
-			savedChanges = len(snap.Changes)
+			savedUpTo = r.saveChanges(ctx, t, snap.Changes, savedUpTo)
 			if time.Since(lastSave) >= r.SnapshotEvery {
 				if b, err := json.Marshal(snap); err == nil {
 					_ = r.Store.SaveMTRSnapshot(ctx, t.TenantID, t.ID, time.Now().UnixMilli(), b)
@@ -267,6 +264,20 @@ func (r *MTRRunner) trace(ctx context.Context, t store.MTRTarget, l *mtrLoop, ip
 		case <-tick.C:
 		}
 	}
+}
+
+// saveChanges stores the route changes newer than savedUpTo and returns the newest one stored. The session keeps
+// only its latest changes, so they are matched by time, not by position. A round records all its changes at once,
+// with one timestamp.
+func (r *MTRRunner) saveChanges(ctx context.Context, t store.MTRTarget, changes []mtr.RouteChange, savedUpTo time.Time) time.Time {
+	for _, c := range changes {
+		if !c.At.After(savedUpTo) {
+			continue
+		}
+		_ = r.Store.SaveRouteChange(ctx, t.TenantID, t.ID, c.At.UnixMilli(), c.TTL, c.Before, c.After, c.Reason)
+		savedUpTo = c.At
+	}
+	return savedUpTo
 }
 
 func minDur(a, b time.Duration) time.Duration {

@@ -136,12 +136,12 @@ func TestLateSamplesAreRolledUp(t *testing.T) {
 	if _, err := st.InsertSamples(ctx, rows); err != nil {
 		t.Fatal(err)
 	}
-	s.rollup(ctx)
+	s.rollup(ctx, time.Now())
 	if got, _ := st.Rollups(ctx, tid, m.ID, bucket, bucket+1); len(got) != 0 {
 		t.Fatal("regular rollup reached three hours back")
 	}
 	s.noteWritten(rows)
-	s.rollup(ctx)
+	s.rollup(ctx, time.Now())
 	got, err := st.Rollups(ctx, tid, m.ID, bucket, bucket+1)
 	if err != nil || len(got) != 1 || got[0].Sent != 2 || got[0].Recv != 1 {
 		t.Fatalf("late bucket: %+v %v", got, err)
