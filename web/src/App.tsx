@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, get, onTenantLost, onUnauthorized, pinTenant, post, setCSRF } from "./lib/api";
 import { match, navigate, usePath } from "./lib/router";
-import { Session, useSession, type SessionCtx } from "./lib/session";
+import { Session, useSession, worksInMSP, type SessionCtx } from "./lib/session";
 import type { Me } from "./lib/types";
 import { applyTheme, loadTheme, type Theme } from "./lib/theme";
 import { getLang, setLang, t, useLang } from "./lib/i18n";
@@ -74,8 +74,8 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
   const [palette, setPalette] = useState(false);
   const [theme, setTheme] = useState<Theme>(loadTheme());
   const lang = useLang();
-  // The customer list belongs to the MSP's own tenant, so it is hidden while working inside a customer.
-  const items = NAV.filter((n) => (!n.perm || s.can(n.perm)) && !(n.path === "/msp" && s.me.switched));
+  // The customer list belongs to an MSP tenant, so it shows only while the session works in one.
+  const items = NAV.filter((n) => (!n.perm || s.can(n.perm)) && (n.path !== "/msp" || worksInMSP(s.me.tenant)));
   const groups = [...new Set(items.map((i) => i.group))];
   const commands: Command[] = useMemo(
     () => [
