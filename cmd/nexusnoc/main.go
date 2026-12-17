@@ -326,6 +326,7 @@ func serve() error {
 	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	httpSrv.RegisterOnShutdown(srv.CloseStreams)
 
 	syslogConn, trapConn, err := listenDeviceEvents(cfg, log)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
 )
@@ -72,5 +73,43 @@ func TestHAEndpoints(t *testing.T) {
 	}
 	if !limited {
 		t.Fatal("HA token guesses not rate limited")
+	}
+}
+
+// Shutting the server down ends open live-update streams at once, so a
+// graceful shutdown with a browser open does not wait out its whole timeout.
+func TestShutdownEndsLiveStreams(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/v1/events", nil)
+	resp, err := admin.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("stream: %d", resp.StatusCode)
+	}
+	ended := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, resp.Body); close(ended) }()
+	start := time.Now()
+	e.api.CloseStreams()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatalf("live stream still open %v after CloseStreams", time.Since(start))
+	}
+	// A stream opened afterwards ends at once too.
+	req, _ = http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/v1/events", nil)
+	if resp, err = admin.hc.Do(req); err == nil {
+		done := make(chan struct{})
+		go func() { _, _ = io.Copy(io.Discard, resp.Body); resp.Body.Close(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("stream opened after shutdown stays open")
+		}
 	}
 }

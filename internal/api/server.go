@@ -99,6 +99,10 @@ type Server struct {
 	// ticketReqRate bounds manual ticket requests per tenant, so a token
 	// can't keep the shared ticket queue full and crowd out other tenants.
 	ticketReqRate *limiter
+
+	// streamsDone is closed by CloseStreams when the server shuts down.
+	streamsDone  chan struct{}
+	closeStreams sync.Once
 }
 
 // Session lifetimes.
@@ -114,6 +118,7 @@ const (
 // New builds a server.
 func New(s *Server) *Server {
 	s.started = time.Now()
+	s.streamsDone = make(chan struct{})
 	if s.Routing == nil {
 		s.Routing = routing.New(routing.NewRIPE())
 	}
@@ -815,4 +820,12 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	// SPA fallback for client-side routes.
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFileFS(w, r, s.Static, "index.html")
+}
+
+// CloseStreams ends every open live-update stream and refuses new ones. Call
+// it when the HTTP server shuts down (http.Server.RegisterOnShutdown):
+// Shutdown waits for open requests, and a stream otherwise stays open until
+// the shutdown timeout runs out.
+func (s *Server) CloseStreams() {
+	s.closeStreams.Do(func() { close(s.streamsDone) })
 }
