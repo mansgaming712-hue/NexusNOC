@@ -1,6 +1,8 @@
 package ticket
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -61,5 +63,32 @@ func TestCorrelatedIncidentsGetNoTicket(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("no ticket event on the root's timeline: %+v", ev)
+	}
+}
+
+// A held alert that correlation released has no "opened" event: the rule that
+// fired is recorded on its "held" (or "correlated") event. Its ticket still
+// carries those rule details, as a ticket for any other incident does.
+func TestReleasedAlertTicketHasRuleDetails(t *testing.T) {
+	h := newHarness(t, policy.Config{AllowLoopback: true}, true)
+	fj := newFakeJira(t)
+	h.integration(h.tenant, KindJira, jiraSettings(fj.srv.URL, AuthJiraDataCenter), Credentials{Token: "tok-123456"})
+	v := 1.0
+	for i, kind := range []string{"held", "correlated"} {
+		inc, _, err := h.st.OpenIncident(h.ctx, &store.Incident{TenantID: h.tenant, Fingerprint: "r9:m" + kind, Title: "leaf: down >= 1 (now 1)", Severity: "critical", LastValue: &v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = h.st.AddIncidentEvent(h.ctx, store.IncidentEvent{TenantID: h.tenant, IncidentID: inc.ID, Kind: kind, Actor: "system",
+			Message: "Rule leaf down fired: leaf: down >= 1 (now 1) · Monitor leaf (tcp 192.0.2.7). Upstream gw is down"})
+		_ = h.st.AddIncidentEvent(h.ctx, store.IncidentEvent{TenantID: h.tenant, IncidentID: inc.ID, Kind: "released", Actor: "system", Message: "Still alerting after the correlation window"})
+		h.w.process(h.ctx, job{tenantID: h.tenant, incidentID: inc.ID, action: ActionOpened, actor: "system"})
+		if fj.count() != i+1 {
+			t.Fatalf("%s: no ticket", kind)
+		}
+		desc := fmt.Sprint(fj.issue(fmt.Sprintf("OPS-%d", i+1)).Fields["description"])
+		if !strings.Contains(desc, "Monitor leaf (tcp 192.0.2.7)") {
+			t.Fatalf("%s: ticket for a released alert lacks the rule details: %q", kind, desc)
+		}
 	}
 }

@@ -288,6 +288,14 @@ func (e *Engine) monitorStatus(id int64, enabled bool) string {
 	return StatusUp
 }
 
+// measured reports whether the engine has seen a check of the monitor since it started.
+func (e *Engine) measured(id int64) bool {
+	e.mu.Lock()
+	_, seen := e.failRun[id]
+	e.mu.Unlock()
+	return seen
+}
+
 func deviceStatus(state string, failures int) string {
 	switch state {
 	case "available":
@@ -324,7 +332,7 @@ func (e *Engine) graph(ctx context.Context, tenantID int64, set store.Correlatio
 	}
 	g := NewGraph()
 	for _, m := range topo.monitors {
-		g.AddNode(GraphNode{Key: MonitorKey(m.id), Kind: "monitor", ID: m.id, Name: m.name, Status: e.monitorStatus(m.id, m.enabled)})
+		g.AddNode(GraphNode{Key: MonitorKey(m.id), Kind: "monitor", ID: m.id, Name: m.name, Status: e.monitorStatus(m.id, m.enabled), awaiting: m.enabled && !e.measured(m.id)})
 	}
 	for _, d := range topo.devices {
 		s := stateOf[d.id]
@@ -739,31 +747,39 @@ func (e *Engine) checkRuleRoots(ctx context.Context, tenantID int64, list []stor
 	window := time.Duration(set.WindowS) * time.Second
 	for _, x := range list {
 		n := g.Node(IncidentNode(&x))
+		// A node that answers, or no longer explains anything (a disabled
+		// monitor, a device that can't be polled), counts the same: alerts
+		// behind it are not suppressed any more. A monitor not checked since
+		// a restart is not known either way yet.
+		explains := n != nil && (n.Status == StatusDown || n.Status == StatusSuspect || n.awaiting)
 		e.corr.mu.Lock()
 		since, ok := e.corr.rootUp[x.ID]
 		switch {
-		case n != nil && n.Status != StatusUp:
+		case explains:
 			delete(e.corr.rootUp, x.ID)
 		case !ok:
 			e.corr.rootUp[x.ID] = now
 		}
 		e.corr.mu.Unlock()
-		if (n != nil && n.Status != StatusUp) || !ok || now.Sub(since) < window {
+		if explains || !ok || now.Sub(since) < window {
 			continue
 		}
 		children, err := e.Store.ActiveChildren(ctx, tenantID, x.ID)
 		if err != nil || len(children) == 0 {
 			continue
 		}
-		name := nodeName(g, IncidentNode(&x))
+		name, state := nodeName(g, IncidentNode(&x)), "answers again"
+		if n != nil && n.Status != StatusUp {
+			state = "is " + n.Status + " and no longer explains its alerts"
+		}
 		moved := 0
 		for i := range children {
-			if e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Upstream %s answers again while root cause incident #%d stays open; re-checking this alert", name, x.ID), set) {
+			if e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Upstream %s %s while root cause incident #%d stays open; re-checking this alert", name, state, x.ID), set) {
 				moved++
 			}
 		}
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: x.TenantID, IncidentID: x.ID, Kind: "reevaluating", Actor: "system",
-			Message: fmt.Sprintf("%s answers again; %d correlated alerts are re-checked and notified on their own if still failing.", name, moved)})
+			Message: fmt.Sprintf("%s %s; %d correlated alerts are re-checked and notified on their own if still failing.", name, state, moved)})
 		e.corr.mu.Lock()
 		delete(e.corr.rootUp, x.ID)
 		e.corr.mu.Unlock()
@@ -794,6 +810,11 @@ func (e *Engine) settleHeld(ctx context.Context, tenantID int64, list []store.In
 			continue
 		}
 		key := IncidentNode(cur)
+		// A node in a maintenance window notifies nothing, so neither does
+		// the alert held on it: it waits for the window to end.
+		if e.holdForMaintenance(ctx, tenantID, g, cur, key, set) {
+			continue
+		}
 		if !set.Enabled || key == "" || gerr != nil {
 			e.release(ctx, tenantID, cur, "correlation is off or the node no longer exists")
 			continue
@@ -807,8 +828,50 @@ func (e *Engine) settleHeld(ctx context.Context, tenantID int64, list []store.In
 			e.attach(ctx, tenantID, cur, root, g)
 			continue
 		}
+		// An upstream in maintenance opens no incident of its own, so no
+		// inferred root is opened (and notified) for it either.
+		if e.holdForMaintenance(ctx, tenantID, g, cur, a.Roots[0], set) {
+			continue
+		}
 		e.openInferredRoot(ctx, tenantID, g, a.Roots[0], cur, set)
 	}
+}
+
+// keyInMaintenance reports whether a graph node is covered by a maintenance
+// window the way its own alerts are: a monitor by a window that lists it or
+// covers the whole tenant, an SNMP device only by a whole-tenant window.
+func (e *Engine) keyInMaintenance(ctx context.Context, tenantID int64, key string) bool {
+	var monitorID int64
+	if rest, ok := strings.CutPrefix(key, "m:"); ok {
+		monitorID, _ = strconv.ParseInt(rest, 10, 64)
+	} else if !strings.HasPrefix(key, "d:") {
+		return false
+	}
+	in, _ := e.Store.InMaintenance(ctx, tenantID, monitorID, e.Now().UnixMilli())
+	return in
+}
+
+// holdForMaintenance keeps x held for another window while node (its own or
+// its upstream) is in a maintenance window. The timeline gets one line per
+// maintenance, not one per window.
+func (e *Engine) holdForMaintenance(ctx context.Context, tenantID int64, g *Graph, x *store.Incident, node string, set store.CorrelationSettings) bool {
+	if node == "" || !e.keyInMaintenance(ctx, tenantID, node) {
+		return false
+	}
+	name := node
+	if g != nil {
+		name = nodeName(g, node)
+	}
+	cause := name + " is in a maintenance window"
+	if err := e.Store.SetIncidentCorrelation(ctx, tenantID, x.ID, store.CorrelationUpdate{Correlation: store.CorrelationPending, RootIncidentID: x.RootIncidentID,
+		RootNode: x.RootNode, RootCause: cause, HoldUntil: e.Now().UnixMilli() + e.windowMs(set), Silent: x.Silent}); err != nil {
+		return true
+	}
+	if x.RootCause != cause {
+		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: x.TenantID, IncidentID: x.ID, Kind: "held", Actor: "system",
+			Message: cause + "; notification held until the maintenance window ends."})
+	}
+	return true
 }
 
 // release notifies a held alert on its own.
@@ -893,7 +956,9 @@ func (e *Engine) checkInferred(ctx context.Context, tenantID int64, list []store
 	}
 	for _, x := range list {
 		n := g.Node(IncidentNode(&x))
-		if n != nil && (n.Status == StatusDown || n.Status == StatusSuspect) {
+		// A monitor not checked since a restart is not known to answer again:
+		// its first check can come later than the warm-up window.
+		if n != nil && (n.Status == StatusDown || n.Status == StatusSuspect || n.awaiting) {
 			continue
 		}
 		cur, err := e.Store.GetIncident(ctx, tenantID, x.ID)

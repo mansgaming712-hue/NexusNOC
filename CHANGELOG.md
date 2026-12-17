@@ -40,6 +40,12 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - After a tenant switch in one browser tab, the other open tabs (a customer's wallboard, a half-filled form) kept showing the previous customer under its banner while reading and writing the new one, so a change could land in the wrong customer. Each tab now acts in the tenant it shows and reloads when the session switches elsewhere or the server ends the switch.
 - Moving an existing tenant under an MSP (`PUT /tenants/{id}/hierarchy`) ignored the 500-customer cap. It now answers 409 `quota`.
 
+- Alert correlation followed maintenance windows only for rule incidents: an upstream node in a maintenance window got an inferred root incident, with a notification and a ticket, once the alerts behind it were held, and a held alert whose own monitor went into maintenance was released and notified. Both now wait for the window to end. A root incident whose rule was deleted no longer keeps its correlated alerts hidden after its node answers again.
+- After a restart, an inferred root incident on a monitor with a check interval longer than the correlation window was resolved, with a recovery notification, before that monitor had been checked again, and opened again at its first check. It now stays open until then.
+- A ticket filed for an alert that correlation held and later released lacked the rule and monitor details that other tickets carry.
+- A correlated alert stayed hidden, with no notification or ticket, for as long as its root incident stayed open after the root's monitor was disabled, although the dependency graph no longer counted it as explained. It is now re-checked after one correlation window, like the alerts of a root whose node answers again.
+- A server stopping while an incident's ticket was being filed in one ticket integration dropped the same incident's ticket in the integrations not reached yet, without a trace, so it was never filed after the restart. They are now recorded as dropped and filed by the reconciler.
+
 ### Security
 
 - A refused SAML sign-in (a local super admin, or an account that outranks the administrator who configured the identity provider) no longer lifts that account's lockout. Before, whoever controlled a tenant's identity provider could keep resetting the lockout of such an account and go on guessing its password.

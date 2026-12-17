@@ -80,17 +80,20 @@ quietly too, because they were never notified.
 
 Two safety nets keep a correlated alert from staying hidden. The background sweep (every 5 seconds) re-checks, in the
 same way, any correlated alert whose root incident is resolved or gone, for instance when the root resolved at the
-same moment the alert was attached to it. And when the node of a root rule incident has answered for a whole
-correlation window while the incident stays open (another condition of its rule keeps it firing), its correlated
-alerts are re-checked too; the root incident itself is left to its rule.
+same moment the alert was attached to it. And when the node of a root rule incident has answered, or no longer
+explains anything (its monitor was disabled, its device can't be polled), for a whole correlation window while the
+incident stays open (another condition of its rule keeps it firing), its correlated alerts are re-checked too; the
+root incident itself is left to its rule.
 
 Acknowledging or assigning a root incident does not change its correlated alerts.
 
 ### Maintenance and the old dependency rule
 
-Maintenance windows still apply first: an alert on a monitor in maintenance opens no incident. When correlation is
-turned off for a tenant, NexusNOC falls back to the previous behaviour: a monitor's alerts are suppressed, with no
-incident, while every monitor in its `depends_on` list is down.
+Maintenance windows still apply first: an alert on a monitor in maintenance opens no incident. Correlation follows
+them too: no inferred root incident is opened for an upstream node in a maintenance window, and a held alert whose own
+node or upstream is in one is not notified; it stays held until the window ends and is then settled as in step 2.
+When correlation is turned off for a tenant, NexusNOC falls back to the previous behaviour: a monitor's alerts are
+suppressed, with no incident, while every monitor in its `depends_on` list is down.
 
 ## Settings
 
@@ -133,7 +136,8 @@ no notification has been sent for it because it was correlated).
 - No secret is used, stored or returned. Notifications go through the existing channels and destination policy.
 - Correlated alerts are kept, not dropped: they stay in the incident list (the **Group correlated alerts** switch
   folds them under their root when the root is listed), in the root's timeline and in the API. An alert is only held
-  for at most one window before it is notified on its own or through a root.
+  for at most one window before it is notified on its own or through a root, except while its node or upstream is in
+  a maintenance window.
 
 ## Limits
 
@@ -141,6 +145,7 @@ no notification has been sent for it because it was correlated).
   upstream nodes never explain an alert. For one correlation window after the server starts, held alerts are not
   settled and inferred root incidents are not resolved, so a restart does not release every held alert, or close and
   reopen an inferred root, before the monitors have been measured again. A held alert can therefore wait up to two
-  windows across a restart.
+  windows across a restart. An inferred root on a monitor that has not been checked since the start stays open
+  until that monitor's first check, which can come later than one window for a monitor with a long interval.
 - Host-name targets are not matched to SNMP devices; use `depends_on` for them.
 - Open and active incident counts include correlated alerts.

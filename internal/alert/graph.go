@@ -41,6 +41,9 @@ type GraphNode struct {
 	Parents []string `json:"parents"`
 
 	children []string
+	// awaiting: an enabled monitor not checked since this server started, so
+	// its status says nothing yet about an outage it was part of.
+	awaiting bool
 }
 
 // GraphEdge says Child depends on Parent: Parent is upstream, closer to this server.

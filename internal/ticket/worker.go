@@ -368,7 +368,14 @@ func (w *Worker) process(ctx context.Context, j job) {
 			continue
 		}
 		if ctx.Err() != nil {
-			return
+			// Stopped while an earlier integration was being called: the
+			// rest is recorded like a job still queued, so a ticket owed
+			// here is filed after the restart instead of being lost.
+			one := j
+			one.integrationID = g.ID
+			w.Dropped.Add(1)
+			w.recordDrop(one, "server shutting down")
+			continue
 		}
 		w.handle(ctx, g, inc, j)
 	}
@@ -682,7 +689,9 @@ func (w *Worker) issue(ctx context.Context, inc *store.Incident, correlation str
 	}
 	if evs, err := w.Store.IncidentEvents(ctx, inc.TenantID, inc.ID); err == nil {
 		for _, e := range evs {
-			if e.Kind == "opened" && e.Message != "" {
+			// An alert that correlation held or attached first, and released
+			// later, records the rule that fired on that event instead.
+			if (e.Kind == "opened" || e.Kind == "held" || e.Kind == "correlated") && e.Message != "" {
 				fmt.Fprintf(&b, "Details: %s\n", Truncate(OneLine(e.Message), descriptionDetail))
 				break
 			}
