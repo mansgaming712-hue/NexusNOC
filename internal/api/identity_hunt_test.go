@@ -66,3 +66,66 @@ func TestPasswordChangeGuessesCountTowardLockout(t *testing.T) {
 	code, b, _ := owner.do("GET", "/api/v1/auth/me", nil)
 	must(t, code, 200, b)
 }
+
+// A SAML sign-in that is refused must not lift the account's lockout: otherwise whoever controls a tenant's identity
+// provider could keep resetting the lockout of a local super admin, or of an account that outranks the administrator
+// who configured it, and go on guessing its password.
+func TestRefusedSAMLSignInKeepsLockout(t *testing.T) {
+	se := newSSOEnv(t)
+	ctx := context.Background()
+	lock := func(email string) {
+		t.Helper()
+		for i := 0; i < LockAfter; i++ {
+			c := se.client()
+			c.do("POST", "/api/v1/auth/login", map[string]string{"email": email, "password": "wrong-password-" + idStr(int64(i))})
+		}
+		se.api.loginIP = newLimiter(1000, time.Minute)
+		if u, _ := se.st.UserByEmail(ctx, email); u.LockedUntil <= store.Now() {
+			t.Fatalf("%s not locked: %+v", email, u)
+		}
+	}
+	se.api.loginIP = newLimiter(1000, time.Minute)
+
+	// The owner is a local super admin; its own IdP (saved by a super admin) still can't sign it in.
+	idp := se.configureSAML(t, se.owner)
+	lock("owner@example.com")
+	c := se.browser()
+	reqID := se.startSAML(t, c, 1)
+	resp, _ := idp.Response(se.assertion(1, reqID, "owner@example.com"))
+	if loc := se.finishSAML(t, c, 1, resp); loc != "/#/login?sso_error="+ssoDenied {
+		t.Fatalf("local super admin: %s", loc)
+	}
+	if u, _ := se.st.UserByEmail(ctx, "owner@example.com"); u.LockedUntil <= store.Now() {
+		t.Fatalf("refused SAML sign-in lifted the super admin's lockout: %+v", u)
+	}
+
+	// A super admin in tenant A outranks the tenant admin who configured A's IdP.
+	code, b, _ := se.owner.do("POST", "/api/v1/users", map[string]string{"email": "boss@a.example", "name": "Boss", "role": "super_admin", "password": testPassword},
+		"X-NexusNOC-Tenant", idStr(se.aID))
+	must(t, code, 201, b)
+	idpA := se.configureSAML(t, se.a)
+	lock("boss@a.example")
+	c = se.browser()
+	reqID = se.startSAML(t, c, se.aID)
+	resp, _ = idpA.Response(se.assertion(se.aID, reqID, "boss@a.example"))
+	if loc := se.finishSAML(t, c, se.aID, resp); loc != "/#/login?sso_error="+ssoDenied {
+		t.Fatalf("outranking account: %s", loc)
+	}
+	if u, _ := se.st.UserByEmail(ctx, "boss@a.example"); u.LockedUntil <= store.Now() {
+		t.Fatalf("refused SAML sign-in lifted an outranking account's lockout: %+v", u)
+	}
+
+	// An account the IdP may reach is unlocked by its SAML sign-in, as documented.
+	code, b, _ = se.a.do("POST", "/api/v1/users", map[string]string{"email": "op@a.example", "name": "Op", "role": "operator", "password": testPassword})
+	must(t, code, 201, b)
+	lock("op@a.example")
+	c = se.browser()
+	reqID = se.startSAML(t, c, se.aID)
+	resp, _ = idpA.Response(se.assertion(se.aID, reqID, "op@a.example", "noc-ops"))
+	if loc := se.finishSAML(t, c, se.aID, resp); loc != "/#/" {
+		t.Fatalf("allowed account: %s", loc)
+	}
+	if u, _ := se.st.UserByEmail(ctx, "op@a.example"); u.LockedUntil != 0 || u.FailedLogins != 0 {
+		t.Fatalf("allowed SAML sign-in did not lift the lockout: %+v", u)
+	}
+}

@@ -988,16 +988,13 @@ func (s *Server) ssoSignIn(ctx context.Context, ip string, c *store.SSOConfig, i
 	if u.Disabled {
 		return deny(email, u.ID, ssoDenied, "account disabled")
 	}
-	if u.LockedUntil > store.Now() {
-		// A lockout guards the local password and second factor. LDAP sign-in
-		// can lead to the local second factor, so it respects the lockout; a
-		// SAML sign-in uses neither, so it lifts it.
-		if source != "saml" {
-			return deny(email, u.ID, ssoDenied, "account locked")
-		}
-		if err := s.Store.ClearLoginFailures(ctx, u.ID, store.Now()); err != nil {
-			return deny(email, u.ID, ssoDenied, "unlock: "+err.Error())
-		}
+	// A lockout guards the local password and second factor. LDAP sign-in
+	// can lead to the local second factor, so it respects the lockout; a
+	// SAML sign-in uses neither, so it lifts it, but only once every check
+	// below has passed: a refused sign-in must not reset the lockout.
+	locked := u.LockedUntil > store.Now()
+	if locked && source != "saml" {
+		return deny(email, u.ID, ssoDenied, "account locked")
 	}
 	if auth.RoleRank(u.Role) > ceiling {
 		return deny(email, u.ID, ssoDenied, "account outranks the configuring administrator")
@@ -1008,6 +1005,11 @@ func (s *Server) ssoSignIn(ctx context.Context, ip string, c *store.SSOConfig, i
 	}
 	if u.Role == store.RoleSuperAdmin && src == "local" {
 		return deny(email, u.ID, ssoDenied, "local super admin accounts sign in with their password")
+	}
+	if locked {
+		if err := s.Store.ClearLoginFailures(ctx, u.ID, store.Now()); err != nil {
+			return deny(email, u.ID, ssoDenied, "unlock: "+err.Error())
+		}
 	}
 	if err := s.Store.LinkSSOUser(ctx, c.TenantID, u.ID, source, subject, role); err != nil {
 		return deny(email, u.ID, ssoDenied, "link: "+err.Error())
