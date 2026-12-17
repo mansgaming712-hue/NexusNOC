@@ -35,6 +35,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - When the discovery scan slots are full, a tenant that was refused gets the next free slot ahead of a tenant that just finished a scan.
 - A password sign-in attempt to a disabled account was written to no tenant's audit log; it is now recorded as a failed `auth.login` in the account's own tenant.
 - The password rule that refuses one character repeated did not catch characters that take several bytes in UTF-8 (for example `é` or `密` repeated), so such passwords were accepted.
+- Changes to a switched MSP user's own account (password, two-factor authentication, sessions, sign-out) were written to the customer's audit log instead of the MSP's. They now go to the user's own tenant.
+- A tenant admin of an MSP tenant could lock the MSP admins and operators out by requiring single sign-on through an identity provider that may not sign them in. The requirement now leaves accounts that outrank the configuring administrator their password.
+- After a tenant switch in one browser tab, the other open tabs (a customer's wallboard, a half-filled form) kept showing the previous customer under its banner while reading and writing the new one, so a change could land in the wrong customer. Each tab now acts in the tenant it shows and reloads when the session switches elsewhere or the server ends the switch.
+- Moving an existing tenant under an MSP (`PUT /tenants/{id}/hierarchy`) ignored the 500-customer cap. It now answers 409 `quota`.
 
 ### Security
 

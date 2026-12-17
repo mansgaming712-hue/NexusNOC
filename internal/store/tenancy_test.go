@@ -251,6 +251,22 @@ func TestChildTenantLimit(t *testing.T) {
 	if _, err := st.CreateChildTenant(ctx, m.ID, "one more", "one-more"); !errors.Is(err, ErrChildLimit) {
 		t.Fatalf("limit: %v", err)
 	}
+	// Moving an existing tenant under the full MSP is refused the same way.
+	plain := mustTenant(t)(st.CreateTenant(ctx, "Plain", "plain"))
+	if err := st.SetTenantHierarchy(ctx, plain.ID, false, &m.ID); !errors.Is(err, ErrChildLimit) {
+		t.Fatalf("move under a full MSP: %v", err)
+	}
+	if got, _ := st.GetTenant(ctx, plain.ID); got.ParentID != nil {
+		t.Fatalf("moved anyway: %+v", got)
+	}
+	// A customer already there keeps its place when its other fields are rewritten.
+	var kid int64
+	if err := st.DB.QueryRowContext(ctx, `SELECT id FROM tenants WHERE parent_tenant_id = ? LIMIT 1`, m.ID).Scan(&kid); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTenantHierarchy(ctx, kid, false, &m.ID); err != nil {
+		t.Fatalf("unchanged parent: %v", err)
+	}
 }
 
 func TestIncidentEventsAndSessionSwitchAreTenantBound(t *testing.T) {

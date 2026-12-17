@@ -6,9 +6,18 @@ import { navigate } from "../lib/router";
 import { useSession } from "../lib/session";
 import type { SwitchableTenants } from "../lib/types";
 
+/** localStorage key written on every switch; the other tabs of the session reload when it changes. */
+export const TENANT_SWITCH_KEY = "nexusnoc.tenant-switch";
+
 /** Moves this browser session into another tenant (or back home), then reloads so no page keeps the old tenant's data. */
 export async function enterTenant(id: number, then = "/overview") {
   await post("/api/v1/auth/tenant", { tenant_id: id });
+  try {
+    // The switch is the whole session's: tell the other tabs, which still show the old tenant.
+    localStorage.setItem(TENANT_SWITCH_KEY, String(Date.now()));
+  } catch {
+    /* storage unavailable: those tabs keep acting in their own tenant (see pinTenant) */
+  }
   navigate(then);
   window.location.reload();
 }

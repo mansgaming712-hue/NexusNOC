@@ -38,8 +38,10 @@ could otherwise act as one). The server refuses both, and database triggers refu
    type **Customer of …** (`POST /api/v1/tenants` with `parent_tenant_id`), or move a standalone tenant under an MSP
    with `PUT /api/v1/tenants/{id}/hierarchy`.
 5. **Work in a customer.** Pick it in the top-bar switcher or press **Open tenant** on the customer list. Every page
-   then shows a banner naming the customer, with **Back to your tenant**. Customers can still have their own users
-   (for example their own `tenant_admin` or `viewer`), who see only their tenant.
+   then shows a banner naming the customer, with **Back to your tenant**. The switch applies to the whole browser
+   session: other open tabs reload into the same tenant, and until they do, each keeps acting only in the tenant its
+   banner names. Customers can still have their own users (for example their own `tenant_admin` or `viewer`), who see
+   only their tenant.
 
 A new customer starts with its MSP's monitoring target scope (the CIDRs set with `PUT /tenants/{id}/targets`), so an
 MSP can't escape its own scope by creating customers. A super admin can change a customer's scope afterwards; later
@@ -61,7 +63,7 @@ Paths are relative to `/api/v1`. All of these need a browser session; API tokens
 | `GET /msp/customers` | `msp:read` | The MSP's customers with roll-up counts: monitors (total, paused, up, down, degraded, pending), SNMP devices (total, available, failed, pending), unresolved incidents (open, acknowledged, critical) and agents. |
 | `POST /msp/customers` | `msp:manage` | `{"name": "…"}` (1 to 120 characters, one line) creates a customer under the caller's MSP. 409 `quota` at 500 customers. |
 | `GET /msp/overview` | `msp:read` | Totals across the customers, the customers that need attention (something down, failing or open), and the newest unresolved incidents across them with the customer's name (`limit` 1 to 100, default 50). |
-| `PUT /tenants/{id}/hierarchy` | `tenants:manage` | Super admin: `{"msp": bool, "parent_tenant_id": n or null}` replaces both fields. Refused with 400 or 409 when it would break the one-level hierarchy, leave MSP users in a non-MSP tenant, or put super admins in a customer. |
+| `PUT /tenants/{id}/hierarchy` | `tenants:manage` | Super admin: `{"msp": bool, "parent_tenant_id": n or null}` replaces both fields. Refused with 400 or 409 when it would break the one-level hierarchy, leave MSP users in a non-MSP tenant, or put super admins in a customer; 409 `quota` when the new parent already has 500 customers. |
 
 `POST /tenants` also accepts `"msp": true` or `"parent_tenant_id": n` (not both). The MSP endpoints answer 404
 `not_msp` when the session works in a tenant that is not an MSP (for example while switched into a customer), and 403

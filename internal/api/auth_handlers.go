@@ -207,7 +207,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// for super admins (the break-glass accounts). This is checked only after
 	// the password, so it reveals nothing about accounts to a guesser.
 	if u.Role != store.RoleSuperAdmin {
-		required, err := s.Store.SSORequired(ctx, u.TenantID)
+		required, err := s.ssoRequiredFor(ctx, u)
 		if err != nil {
 			internal(w, s, err)
 			return
@@ -343,7 +343,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
 		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	s.audit(r, "auth.logout", "", "ok")
+	s.auditAccount(r, "auth.logout", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -395,7 +395,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok, _ := auth.VerifyPassword(req.Current, p.User.PasswordHash); !ok {
 		s.passwordFailed(r, p)
-		s.audit(r, "auth.password_change", "", "failed")
+		s.auditAccount(r, "auth.password_change", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "current password is wrong")
 		return
 	}
@@ -414,7 +414,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.password_change", "", "ok")
+	s.auditAccount(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -436,7 +436,7 @@ func (s *Server) passwordFailed(r *http.Request, p *principal) {
 	ctx := r.Context()
 	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
 		_ = s.Store.SetLock(ctx, p.User.ID, store.Now()+LockFor.Milliseconds())
-		s.audit(r, "auth.lockout", "", "locked")
+		s.auditAccount(r, "auth.lockout", "", "locked")
 	}
 }
 
@@ -493,7 +493,7 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_enable", "", "ok")
+	s.auditAccount(r, "auth.mfa_enable", "", "ok")
 	writeJSON(w, 200, map[string]any{"recovery_codes": codes})
 }
 
@@ -524,7 +524,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
 		s.passwordFailed(r, p)
-		s.audit(r, "auth.mfa_disable", "", "failed")
+		s.auditAccount(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
@@ -534,7 +534,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_disable", "", "ok")
+	s.auditAccount(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -571,6 +571,6 @@ func (s *Server) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.sessions_revoke", "", "ok")
+	s.auditAccount(r, "auth.sessions_revoke", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

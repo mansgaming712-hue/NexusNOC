@@ -177,6 +177,35 @@ func (s *Server) auditIn(r *http.Request, tenantID int64, action, target, outcom
 	_ = s.Store.Audit(context.WithoutCancel(r.Context()), e)
 }
 
+// auditAccount records a change to the caller's own account (password, second factor, sessions, sign-out) in the
+// user's own tenant, not in the tenant a switched session happens to work in: it is about the person, and the
+// customer must not see an MSP user's account events.
+func (s *Server) auditAccount(r *http.Request, action, target, outcome string) {
+	p := getP(r)
+	if p == nil || p.User == nil {
+		s.audit(r, action, target, outcome)
+		return
+	}
+	s.auditIn(r, p.User.TenantID, action, target, outcome)
+}
+
+// ssoRequiredFor reports whether u's tenant requires single sign-on for u. An account that outranks the
+// administrator who saved the configuration (an MSP admin, under a requirement set by the MSP tenant's tenant admin)
+// can never be signed in by that identity provider, so the requirement does not take its password away: a lower
+// role must not be able to lock a higher one out.
+func (s *Server) ssoRequiredFor(ctx context.Context, u *store.User) (bool, error) {
+	required, err := s.Store.SSORequired(ctx, u.TenantID)
+	if err != nil || !required {
+		return false, err
+	}
+	c, err := s.Store.SSOConfig(ctx, u.TenantID)
+	if err != nil {
+		return false, err
+	}
+	ceiling := auth.RoleRank(c.MaxRole)
+	return ceiling == 0 || auth.RoleRank(u.Role) <= ceiling, nil
+}
+
 // mspProvider returns the MSP tenant the caller acts for: the tenant it is working in, which must be a top-level
 // MSP. MSP staff also need two-factor authentication turned on.
 func (s *Server) mspProvider(w http.ResponseWriter, r *http.Request) (*store.Tenant, bool) {
@@ -432,6 +461,10 @@ func (s *Server) setTenantHierarchy(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.SetTenantHierarchy(ctx, id, req.MSP, req.ParentID); err != nil {
 		if errors.Is(err, store.ErrHierarchy) {
 			fail(w, http.StatusConflict, "conflict", "this change would break the MSP hierarchy")
+			return
+		}
+		if errors.Is(err, store.ErrChildLimit) {
+			fail(w, http.StatusConflict, "quota", "customer tenant limit reached ("+strconv.Itoa(store.MaxChildTenants)+")")
 			return
 		}
 		storeErr(w, s, err)

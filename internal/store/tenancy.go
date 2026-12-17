@@ -102,9 +102,18 @@ func (s *Store) CountTenantUsers(ctx context.Context, tenantID int64, roles ...s
 
 // SetTenantHierarchy sets whether a tenant is an MSP and which MSP manages it
 // (nil = none). The triggers of migration 0014 refuse a change that would break
-// the rules; that comes back as ErrHierarchy.
+// the rules; that comes back as ErrHierarchy. Moving a tenant under an MSP that already has MaxChildTenants
+// customers returns ErrChildLimit; the cap is checked in the same statement.
 func (s *Store) SetTenantHierarchy(ctx context.Context, id int64, msp bool, parent *int64) error {
-	return hierarchyErr(affected(s.DB.ExecContext(ctx, `UPDATE tenants SET is_msp = ?, parent_tenant_id = ? WHERE id = ?`, b2i(msp), parent, id)))
+	err := hierarchyErr(affected(s.DB.ExecContext(ctx, `UPDATE tenants SET is_msp = ?1, parent_tenant_id = ?2 WHERE id = ?3
+		AND (?2 IS NULL OR parent_tenant_id IS ?2 OR (SELECT COUNT(*) FROM tenants c WHERE c.parent_tenant_id = ?2) < ?4)`,
+		b2i(msp), parent, id, MaxChildTenants)))
+	if errors.Is(err, ErrNotFound) && parent != nil {
+		if _, gerr := s.GetTenant(ctx, id); gerr == nil {
+			return ErrChildLimit
+		}
+	}
+	return err
 }
 
 // TenantRollup summarises one customer tenant for its MSP. Counts only; no
