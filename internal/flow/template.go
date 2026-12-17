@@ -228,6 +228,16 @@ func (d *Decoder) withdraw(dom *domain, id uint16) {
 	}
 }
 
+// refuse counts a refused template and forgets any template already held
+// under its id: the exporter has stopped using that layout, and decoding its
+// new records with the old one would count garbage as traffic.
+func (d *Decoder) refuse(k domainKey, id uint16, now time.Time, st *Stats) {
+	st.TemplatesRefused++
+	if dom := d.domainFor(k, false, now, st); dom != nil {
+		d.withdraw(dom, id)
+	}
+}
+
 func (d *Decoder) withdrawAll(dom *domain, options bool) {
 	for id, t := range dom.templates {
 		if t.options == options {
@@ -290,7 +300,7 @@ func (d *Decoder) v9Templates(k domainKey, body []byte, now time.Time, st *Stats
 			return ErrMalformed
 		}
 		if n > d.Limits.Fields {
-			st.TemplatesRefused++
+			d.refuse(k, id, now, st)
 			continue
 		}
 		t := &template{fields: make([]field, n), seen: now}
@@ -325,7 +335,7 @@ func (d *Decoder) v9Options(k domainKey, body []byte, now time.Time, st *Stats) 
 		}
 		n := (sl + ol) / 4
 		if n > d.Limits.Fields {
-			st.TemplatesRefused++
+			d.refuse(k, id, now, st)
 			continue
 		}
 		t := &template{fields: make([]field, n), options: true, seen: now}
@@ -454,7 +464,7 @@ func (d *Decoder) ipfixTemplates(k domainKey, body []byte, options bool, now tim
 		// A zero-length field carries nothing and would let a tiny record
 		// cost a full pass over the template, so such templates are refused.
 		if !keep || zero {
-			st.TemplatesRefused++
+			d.refuse(k, id, now, st)
 			continue
 		}
 		if dom := d.domainFor(k, true, now, st); dom != nil {

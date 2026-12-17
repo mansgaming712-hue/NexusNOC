@@ -62,6 +62,7 @@ type Collector struct {
 	init    sync.Once
 	dec     Decoder
 	agg     Aggregator
+	rmu     sync.Mutex // one Reload at a time, so an older read never replaces a newer one
 	mu      sync.RWMutex
 	dir     map[netip.Addr][]Exporter
 	bmu     sync.Mutex
@@ -192,6 +193,8 @@ func (c *Collector) Reload(ctx context.Context) {
 	if c.Exporters == nil {
 		return
 	}
+	c.rmu.Lock()
+	defer c.rmu.Unlock()
 	list, err := c.Exporters(ctx)
 	if err != nil {
 		if ctx.Err() == nil {

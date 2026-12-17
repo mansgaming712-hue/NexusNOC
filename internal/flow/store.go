@@ -120,31 +120,22 @@ func Get(ctx context.Context, db *sql.DB, tenant, id int64) (Exporter, error) {
 // Create enrolls an exporter. The caller has checked name, address, rate
 // and that the address is inside the tenant's managed scope.
 func Create(ctx context.Context, db *sql.DB, tenant int64, name string, addr netip.Addr, rate int64, nowMS int64) (int64, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var mine, all int
-	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM flow_exporters WHERE tenant_id=?), (SELECT COUNT(*) FROM flow_exporters)`, tenant).Scan(&mine, &all); err != nil {
-		return 0, err
-	}
-	if mine >= MaxExportersPerTenant || all >= MaxExporters {
+	// One statement checks the caps and inserts, so concurrent enrolments
+	// take SQLite's write lock up front (waiting on busy_timeout) instead of
+	// failing to upgrade a read transaction, and can't pass the caps together.
+	var id int64
+	err := db.QueryRowContext(ctx, `INSERT INTO flow_exporters(tenant_id,name,address,sampling_rate,created_ms)
+		SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM flow_exporters WHERE tenant_id=?)<? AND (SELECT COUNT(*) FROM flow_exporters)<? RETURNING id`,
+		tenant, name, addr.String(), rate, nowMS, tenant, MaxExportersPerTenant, MaxExporters).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return 0, ErrCapacity
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO flow_exporters(tenant_id,name,address,sampling_rate,created_ms) VALUES(?,?,?,?,?)`,
-		tenant, name, addr.String(), rate, nowMS)
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint") {
-			return 0, ErrDuplicate
-		}
+	case err != nil && strings.Contains(err.Error(), "UNIQUE constraint"):
+		return 0, ErrDuplicate
+	case err != nil:
 		return 0, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // Update renames an exporter and sets its sampling rate override.
