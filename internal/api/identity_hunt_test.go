@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,4 +153,38 @@ func TestDisabledAccountLoginAuditedInItsTenant(t *testing.T) {
 		}
 	}
 	t.Fatalf("sign-in to the disabled account is not in its tenant's audit log: %+v", list)
+}
+
+// Every role, signed in with a browser session, gets the permission refusal from the route guard exactly on the
+// routes whose permission its role lacks (internal/auth/rbac.go, docs/api.md), and never on the others.
+func TestRoleRouteMatrix(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	e.api.apiRate = newLimiter(1<<20, time.Minute)
+	m, err := e.st.CreateMSP(context.Background(), "MSP", "msp-matrix")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]int64{"tenant_admin": 1, "operator": 1, "auditor": 1, "viewer": 1, "msp_admin": m.ID, "msp_operator": m.ID}
+	for role, tenant := range roles {
+		email := strings.ReplaceAll(role, "_", "") + "@example.com"
+		code, b, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": email, "name": role, "role": role, "password": testPassword},
+			"X-NexusNOC-Tenant", idStr(tenant))
+		must(t, code, 201, b)
+		c, lb := e.login(email, testPassword)
+		if lb["_status"] != float64(200) {
+			t.Fatalf("%s login: %v", role, lb)
+		}
+		for _, rt := range e.api.table() {
+			if rt.Perm == "" || rt.Path == "/api/v1/events" || (rt.Auth != "" && rt.Auth != "session") {
+				continue
+			}
+			path := strings.NewReplacer("{id}", "999999", "{index}", "1", "{kind}", "asn").Replace(rt.Path)
+			code, b, _ := c.do(rt.Method, path, map[string]any{})
+			denied := code == 403 && b["error"] == "you do not have permission for this action"
+			if want := !auth.RoleHas(role, rt.Perm); denied != want {
+				t.Errorf("%s %s %s: %d %v (permission refusal expected: %v)", role, rt.Method, rt.Path, code, b, want)
+			}
+		}
+	}
 }
