@@ -27,6 +27,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Alert correlation followed maintenance windows only for rule incidents: an upstream node in a maintenance window got an inferred root incident, with a notification and a ticket, once the alerts behind it were held, and a held alert whose own monitor went into maintenance was released and notified. Both now wait for the window to end. A root incident whose rule was deleted no longer keeps its correlated alerts hidden after its node answers again.
 - After a restart, an inferred root incident on a monitor with a check interval longer than the correlation window was resolved, with a recovery notification, before that monitor had been checked again, and opened again at its first check. It now stays open until then.
 - A ticket filed for an alert that correlation held and later released lacked the rule and monitor details that other tickets carry.
+- A correlated alert stayed hidden, with no notification or ticket, for as long as its root incident stayed open after the root's monitor was disabled, although the dependency graph no longer counted it as explained. It is now re-checked after one correlation window, like the alerts of a root whose node answers again.
 
 ### Security
 

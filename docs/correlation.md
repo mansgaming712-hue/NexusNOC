@@ -80,9 +80,10 @@ quietly too, because they were never notified.
 
 Two safety nets keep a correlated alert from staying hidden. The background sweep (every 5 seconds) re-checks, in the
 same way, any correlated alert whose root incident is resolved or gone, for instance when the root resolved at the
-same moment the alert was attached to it. And when the node of a root rule incident has answered for a whole
-correlation window while the incident stays open (another condition of its rule keeps it firing), its correlated
-alerts are re-checked too; the root incident itself is left to its rule.
+same moment the alert was attached to it. And when the node of a root rule incident has answered, or no longer
+explains anything (its monitor was disabled, its device can't be polled), for a whole correlation window while the
+incident stays open (another condition of its rule keeps it firing), its correlated alerts are re-checked too; the
+root incident itself is left to its rule.
 
 Acknowledging or assigning a root incident does not change its correlated alerts.
 

@@ -747,31 +747,39 @@ func (e *Engine) checkRuleRoots(ctx context.Context, tenantID int64, list []stor
 	window := time.Duration(set.WindowS) * time.Second
 	for _, x := range list {
 		n := g.Node(IncidentNode(&x))
+		// A node that answers, or no longer explains anything (a disabled
+		// monitor, a device that can't be polled), counts the same: alerts
+		// behind it are not suppressed any more. A monitor not checked since
+		// a restart is not known either way yet.
+		explains := n != nil && (n.Status == StatusDown || n.Status == StatusSuspect || n.awaiting)
 		e.corr.mu.Lock()
 		since, ok := e.corr.rootUp[x.ID]
 		switch {
-		case n != nil && n.Status != StatusUp:
+		case explains:
 			delete(e.corr.rootUp, x.ID)
 		case !ok:
 			e.corr.rootUp[x.ID] = now
 		}
 		e.corr.mu.Unlock()
-		if (n != nil && n.Status != StatusUp) || !ok || now.Sub(since) < window {
+		if explains || !ok || now.Sub(since) < window {
 			continue
 		}
 		children, err := e.Store.ActiveChildren(ctx, tenantID, x.ID)
 		if err != nil || len(children) == 0 {
 			continue
 		}
-		name := nodeName(g, IncidentNode(&x))
+		name, state := nodeName(g, IncidentNode(&x)), "answers again"
+		if n != nil && n.Status != StatusUp {
+			state = "is " + n.Status + " and no longer explains its alerts"
+		}
 		moved := 0
 		for i := range children {
-			if e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Upstream %s answers again while root cause incident #%d stays open; re-checking this alert", name, x.ID), set) {
+			if e.reevaluate(ctx, tenantID, &children[i], fmt.Sprintf("Upstream %s %s while root cause incident #%d stays open; re-checking this alert", name, state, x.ID), set) {
 				moved++
 			}
 		}
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: x.TenantID, IncidentID: x.ID, Kind: "reevaluating", Actor: "system",
-			Message: fmt.Sprintf("%s answers again; %d correlated alerts are re-checked and notified on their own if still failing.", name, moved)})
+			Message: fmt.Sprintf("%s %s; %d correlated alerts are re-checked and notified on their own if still failing.", name, state, moved)})
 		e.corr.mu.Lock()
 		delete(e.corr.rootUp, x.ID)
 		e.corr.mu.Unlock()
