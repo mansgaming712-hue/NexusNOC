@@ -368,7 +368,14 @@ func (w *Worker) process(ctx context.Context, j job) {
 			continue
 		}
 		if ctx.Err() != nil {
-			return
+			// Stopped while an earlier integration was being called: the
+			// rest is recorded like a job still queued, so a ticket owed
+			// here is filed after the restart instead of being lost.
+			one := j
+			one.integrationID = g.ID
+			w.Dropped.Add(1)
+			w.recordDrop(one, "server shutting down")
+			continue
 		}
 		w.handle(ctx, g, inc, j)
 	}
