@@ -162,6 +162,19 @@ function NewCustomer({ onCreated }: { onCreated: () => void }) {
 /** The MSP's customer list with roll-up health, open incidents across customers, and customer creation. */
 export function MSPPage() {
   const s = useSession();
+  // Opened by address without MSP rights (the nav hides it): explain instead of showing a failed load.
+  if (!s.can("msp:read"))
+    return (
+      <>
+        <PageHead title={t("Customers")} sub={t("Customer tenants you manage. Every count covers your own customers only.")} />
+        <Empty title={t("Customers are for MSP staff")}>{t("Only an MSP admin or MSP operator of a managed service provider tenant can see its customers.")}</Empty>
+      </>
+    );
+  return <MSPWorkspace />;
+}
+
+function MSPWorkspace() {
+  const s = useSession();
   const customers = useGet<MSPCustomer[]>("/api/v1/msp/customers", 30000);
   const overview = useGet<MSPOverview>("/api/v1/msp/overview?limit=25", 30000);
   const reload = () => {

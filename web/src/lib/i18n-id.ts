@@ -388,6 +388,8 @@ export const ID: Record<string, string> = {
   "Go to your account": "Buka akun Anda",
   "MSP staff must use two-factor authentication before they can see or open customer tenants.": "Staf MSP harus memakai autentikasi dua faktor sebelum dapat melihat atau membuka tenant pelanggan.",
   "This tenant is not an MSP": "Tenant ini bukan MSP",
+  "Customers are for MSP staff": "Pelanggan hanya untuk staf MSP",
+  "Only an MSP admin or MSP operator of a managed service provider tenant can see its customers.": "Hanya admin MSP atau operator MSP dari tenant penyedia layanan terkelola yang bisa melihat pelanggannya.",
   "Switch back to your own tenant to manage customers.": "Kembali ke tenant Anda sendiri untuk mengelola pelanggan.",
   "Add a customer": "Tambah pelanggan",
   "Open incidents across customers": "Insiden terbuka di semua pelanggan",
