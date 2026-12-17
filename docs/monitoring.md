@@ -9,7 +9,7 @@ success or failure, the round-trip time if a reply came, and an error class if n
 |---|---|---|---|
 | `icmp` | IP or hostname | `ipv6=true` to force IPv6 | Echo round-trip time; a missing reply is loss |
 | `tcp` | IP or hostname, plus port | `ipv6=true` | Time to complete the TCP handshake |
-| `http` | `http://` or `https://` URL | `method=HEAD`, `expect_status` (e.g. `200` or `200-299`), `keyword` the body must contain, `insecure=true` to skip certificate checks | Time to the response; fails on wrong status, missing keyword or bad certificate |
+| `http` | `http://` or `https://` URL | `method=HEAD`, `expect_status` (e.g. `200` or `200-299`), `keyword` the body must contain (not with `method=HEAD`, which has no body), `insecure=true` to skip certificate checks | Time to the response; fails on wrong status, missing keyword or bad certificate |
 | `tls` | Hostname, port (default 443) | `server_name`, `allow_untrusted=true` | Handshake time, certificate validity, hostname match, days until expiry |
 | `dns` | Name to resolve | `type` (A, AAAA, MX, TXT, …), `server`, `expect` value, `tcp=true` | Query time; fails on error, empty answer or unexpected value |
 | `ntp` | NTP server | – | Request time and clock offset |
