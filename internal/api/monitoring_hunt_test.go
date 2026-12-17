@@ -96,3 +96,31 @@ func TestISPReportDoesNotResolveOpenIncidentAtEpoch(t *testing.T) {
 		}
 	}
 }
+
+// A report period that ends later today ("today's SLA") must not count checks that have not happened yet as
+// unavailable.
+func TestSLADoesNotCountFutureChecks(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	code, mon, _ := c.do("POST", "/api/v1/monitors", map[string]any{"name": "today", "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 60, "enabled": true})
+	must(t, code, 201, mon)
+	id := int64(mon["id"].(float64))
+	now := time.Now().UnixMilli()
+	start := now - 3600_000
+	if _, err := e.st.DB.Exec("UPDATE monitors SET created_at=? WHERE id=?", start, id); err != nil {
+		t.Fatal(err)
+	}
+	var rows []store.SampleRow
+	for ts := start; ts < now; ts += 60_000 {
+		rtt := int64(1000)
+		rows = append(rows, store.SampleRow{TenantID: 1, MonitorID: id, TS: ts, OK: true, RTTus: &rtt})
+	}
+	if _, err := e.st.InsertSamples(context.Background(), rows); err != nil {
+		t.Fatal(err)
+	}
+	q := "/api/v1/monitors/" + strconv.FormatInt(id, 10) + "/sla?from=" + strconv.FormatInt(start, 10) + "&to=" + strconv.FormatInt(now+20*3600_000, 10)
+	_, b, _ := c.do("GET", q, nil)
+	if a, _ := b["availability_pct"].(float64); a < 95 {
+		t.Fatalf("future checks counted as unavailable: %v", b)
+	}
+}

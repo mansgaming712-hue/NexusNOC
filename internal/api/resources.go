@@ -438,7 +438,8 @@ func (s *Server) computeSLA(ctx context.Context, m store.Monitor, from, to int64
 		return out
 	}
 	iv := int64(max(m.IntervalS, 1)) * 1000
-	out.Expected = (to - start) / iv
+	// Checks that have not happened yet are not expected.
+	out.Expected = max(min(to, time.Now().UnixMilli())-start, 0) / iv
 	var c store.Counts
 	// Raw samples are complete from the retention cutoff on, and from the oldest one still stored. A monitor
 	// created before the first sample ever written starts before that oldest sample yet lost nothing.

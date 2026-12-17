@@ -96,7 +96,7 @@ in the delivery log (**Alerting → Channels**). **Send test** sends a real test
 
 ## SLA and ISP reports
 
-- **Availability** = successful attempts / expected attempts. A period with no measurement counts as unavailable.
+- **Availability** = successful attempts / expected attempts. A period with no measurement counts as unavailable. Expected attempts end at the time of the report: a range that ends in the future counts only the part that has passed.
 - **Measured uptime** = successful attempts / attempts actually made.
 - **Coverage** = attempts made / expected attempts.
 
