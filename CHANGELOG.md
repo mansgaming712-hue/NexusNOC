@@ -26,6 +26,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Security
 
+- Wrong current passwords on **Change password** and wrong passwords or codes on **Disable two-factor** now count toward the account lockout (five wrong tries lock it for 15 minutes, as documented), and both answer 429 while the account is locked. Before, a signed-in session could keep guessing without limit, for example to brute-force a two-factor code and turn two-factor off.
 - Ticket system requests go through the destination policy at connect time (cloud metadata always refused), don't use an environment proxy or follow redirects, and need `https` unless `NEXUSNOC_TICKETS_ALLOW_HTTP` is set. Changing an integration's URL or authentication requires its credentials again, and server credentials are only sent to their configured URL and can only be assigned by a super admin.
 
 ## [0.3.0] - 2026-12-14

@@ -381,7 +381,13 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	if s.sessionCheckLocked(w, r, "auth.password_change") {
+		return
+	}
 	if ok, _ := auth.VerifyPassword(req.Current, p.User.PasswordHash); !ok {
+		if p.User.PasswordHash != "" {
+			s.countSessionFailure(r)
+		}
 		s.audit(r, "auth.password_change", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "current password is wrong")
 		return
@@ -477,6 +483,9 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if s.sessionCheckLocked(w, r, "auth.mfa_disable") {
+		return
+	}
 	// An account created by directory (LDAP) sign-in has no local password;
 	// for it the second factor alone confirms the change.
 	passwordOK := p.User.PasswordHash == ""
@@ -484,6 +493,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
 	}
 	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
+		s.countSessionFailure(r)
 		s.audit(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
@@ -494,6 +504,29 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// sessionCheckLocked refuses a password or second-factor check made from an open session while the account is
+// locked, so those checks can't be used to keep guessing once sign-in is locked.
+func (s *Server) sessionCheckLocked(w http.ResponseWriter, r *http.Request, action string) bool {
+	if getP(r).User.LockedUntil <= store.Now() {
+		return false
+	}
+	s.audit(r, action, "", "locked")
+	w.Header().Set("Retry-After", strconv.Itoa(int(LockFor/time.Second)))
+	fail(w, http.StatusTooManyRequests, "locked", "too many wrong attempts; try again later")
+	return true
+}
+
+// countSessionFailure counts a wrong password or code given from an open session toward the account lockout, like a
+// failed sign-in (docs/security.md: five wrong passwords or two-factor codes lock the account).
+func (s *Server) countSessionFailure(r *http.Request) {
+	p := getP(r)
+	ctx := context.WithoutCancel(r.Context())
+	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
+		_ = s.Store.SetLock(ctx, p.User.ID, store.Now()+LockFor.Milliseconds())
+		s.audit(r, "auth.lockout", "", "locked")
+	}
 }
 
 type sessionView struct {

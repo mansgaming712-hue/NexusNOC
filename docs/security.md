@@ -58,8 +58,11 @@ shows the cryptography in use on a running instance.
 - **Lockout:** five wrong passwords or two-factor codes lock the account for 15 minutes, and a new count starts
   when a lock ends. Login attempts are also limited to 10 per 5 minutes per client address, counting an IPv6 client
   by its /64. A password-only sign-in gives its attempt back; with two-factor on, the attempt comes back only after a
-  correct code. Errors don't say whether the email exists (`TestLoginLockoutAndGenericErrors`,
-  `TestMFAGuessesCountTowardLockout`, `TestExpiredLockStartsNewFailureCount`, `TestRateKeyGroupsIPv6By64`).
+  correct code. Wrong current passwords on a password change and wrong passwords or codes when turning two-factor
+  off count toward the same lockout, and those checks answer 429 while the account is locked. Errors don't say whether
+  the email exists (`TestLoginLockoutAndGenericErrors`, `TestMFAGuessesCountTowardLockout`,
+  `TestExpiredLockStartsNewFailureCount`, `TestRateKeyGroupsIPv6By64`, `TestMFADisableGuessesCountTowardLockout`,
+  `TestPasswordChangeGuessesCountTowardLockout`).
 - **Two-factor:** TOTP (RFC 6238, tested against the RFC vectors). A code is accepted once per time step, so it can't be
   replayed. Ten one-time recovery codes are issued when two-factor is turned on; only their hashes are stored.
 - **Sessions:** random tokens stored as SHA-256 hashes. 12 hours idle and 7 days absolute lifetime. Users can see and
