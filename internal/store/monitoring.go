@@ -249,9 +249,25 @@ const RollupBucketMS = 5 * 60 * 1000
 // BuildRollups aggregates complete 5-minute buckets in [from, to) from raw
 // samples. Re-running is idempotent (upsert).
 func (s *Store) BuildRollups(ctx context.Context, from, to int64) (int, error) {
+	return s.buildRollups(ctx, 0, from, to)
+}
+
+// BuildMonitorRollups is BuildRollups for one monitor, used to cover samples
+// that were stored after the regular rollup window had passed them.
+func (s *Store) BuildMonitorRollups(ctx context.Context, monitorID, from, to int64) (int, error) {
+	return s.buildRollups(ctx, monitorID, from, to)
+}
+
+func (s *Store) buildRollups(ctx context.Context, monitorID, from, to int64) (int, error) {
 	from -= from % RollupBucketMS
 	to -= to % RollupBucketMS
-	rows, err := s.DB.QueryContext(ctx, `SELECT monitor_id, ts, ok, rtt_us FROM samples WHERE ts >= ? AND ts < ? ORDER BY monitor_id, ts`, from, to)
+	var rows *sql.Rows
+	var err error
+	if monitorID > 0 {
+		rows, err = s.DB.QueryContext(ctx, `SELECT monitor_id, ts, ok, rtt_us FROM samples WHERE monitor_id = ? AND ts >= ? AND ts < ? ORDER BY ts`, monitorID, from, to)
+	} else {
+		rows, err = s.DB.QueryContext(ctx, `SELECT monitor_id, ts, ok, rtt_us FROM samples WHERE ts >= ? AND ts < ? ORDER BY monitor_id, ts`, from, to)
+	}
 	if err != nil {
 		return 0, err
 	}

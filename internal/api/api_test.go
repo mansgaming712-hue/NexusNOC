@@ -731,3 +731,136 @@ func TestRateKeyGroupsIPv6By64(t *testing.T) {
 		}
 	}
 }
+
+// First-run setup needs no credentials, so it must refuse a Host that a DNS rebinding page could have sent.
+func TestSetupRefusesRebindableHost(t *testing.T) {
+	e := newEnv(t)
+	post := func(host, origin string) int {
+		b, _ := json.Marshal(map[string]string{"organization": "Acme", "name": "Owner", "email": "owner@example.com", "password": testPassword})
+		req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/setup", bytes.NewReader(b))
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		resp, err := e.client().hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post("evil.example:80", "http://evil.example:80"); code != 403 {
+		t.Fatalf("setup through a foreign DNS name: %d", code)
+	}
+	e.api.Cfg.PublicURL = "https://noc.example.com"
+	if code := post("rebind.example", "http://rebind.example"); code != 403 {
+		t.Fatalf("setup through another name with a public URL set: %d", code)
+	}
+	if code := post("noc.example.com", "https://noc.example.com"); code != 201 {
+		t.Fatalf("setup through the public URL host: %d", code)
+	}
+}
+
+func TestSetupAllowsIPAndLocalhost(t *testing.T) {
+	for _, host := range []string{"127.0.0.1:8080", "[::1]:8080", "localhost:8080", "192.0.2.4", "noc.example.com."} {
+		r := httptest.NewRequest("POST", "/api/v1/setup", nil)
+		r.Host = host
+		s := &Server{Cfg: &config.Config{PublicURL: "https://noc.example.com"}}
+		if !s.hostAllowed(r) {
+			t.Errorf("host %q refused", host)
+		}
+	}
+	r := httptest.NewRequest("POST", "/api/v1/setup", nil)
+	r.Host = "attacker.example"
+	if (&Server{Cfg: &config.Config{}}).hostAllowed(r) {
+		t.Error("foreign DNS name allowed")
+	}
+}
+
+func TestTenantAdminCannotTouchHigherOrPeerAccounts(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	ta := createTenantUser(t, owner, "T", "ta@example.com", store.RoleTenantAdmin)
+	_, me, _ := ta.do("GET", "/api/v1/auth/me", nil)
+	tid := strconv.FormatInt(int64(me["tenant"].(map[string]any)["id"].(float64)), 10)
+	code, peer, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": "peer@example.com", "name": "Peer", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	must(t, code, 201, peer)
+	peerID := strconv.FormatInt(int64(peer["id"].(float64)), 10)
+	code, b, _ := ta.do("PUT", "/api/v1/users/"+peerID, map[string]any{"disabled": true})
+	must(t, code, 403, b)
+	code, b, _ = ta.do("PUT", "/api/v1/users/"+peerID, map[string]any{"role": store.RoleViewer})
+	must(t, code, 403, b)
+	code, op, _ := ta.do("POST", "/api/v1/users", map[string]string{"email": "op@example.com", "name": "Op", "role": store.RoleOperator, "password": testPassword})
+	must(t, code, 201, op)
+	code, b, _ = ta.do("PUT", "/api/v1/users/"+strconv.FormatInt(int64(op["id"].(float64)), 10), map[string]any{"disabled": true})
+	must(t, code, 200, b)
+
+	// An existing address in another tenant gets a plain validation error, not "already exists".
+	code, b, _ = ta.do("POST", "/api/v1/users", map[string]string{"email": "owner@example.com", "name": "X", "role": store.RoleViewer, "password": testPassword})
+	must(t, code, 400, b)
+	if strings.Contains(jsonString(b), "exist") {
+		t.Fatalf("duplicate email revealed: %v", b)
+	}
+
+	// The tenant admin cannot see or revoke a super admin's token in the same tenant.
+	_, ownerMe, _ := owner.do("GET", "/api/v1/auth/me", nil)
+	homeID := strconv.FormatInt(int64(ownerMe["tenant"].(map[string]any)["id"].(float64)), 10)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "home-ta@example.com", "name": "Home", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", homeID)
+	must(t, code, 201, b)
+	home, _ := e.login("home-ta@example.com", testPassword)
+	code, tok, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})
+	must(t, code, 201, tok)
+	tokID := strconv.FormatInt(int64(tok["info"].(map[string]any)["id"].(float64)), 10)
+	_, list, _ := home.do("GET", "/api/v1/tokens", nil)
+	if items, _ := list["items"].([]any); len(items) != 0 {
+		t.Fatalf("tenant admin sees a super admin's token: %v", list)
+	}
+	code, b, _ = home.do("DELETE", "/api/v1/tokens/"+tokID, nil)
+	must(t, code, 403, b)
+	_, list, _ = owner.do("GET", "/api/v1/tokens", nil)
+	if items, _ := list["items"].([]any); len(items) != 1 {
+		t.Fatalf("super admin token list: %v", list)
+	}
+}
+
+func TestPasswordChangeRevokesTokensAndIsLimited(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})
+	must(t, code, 201, b)
+	tc := e.client()
+	tc.auth = b["token"].(string)
+	newPw := "another-long-passphrase-99"
+	code, b, _ = owner.do("POST", "/api/v1/auth/password", map[string]string{"current": testPassword, "new": newPw})
+	must(t, code, 204, b)
+	if code, _, _ := tc.do("GET", "/api/v1/monitors", nil); code != 401 {
+		t.Fatalf("token survived a password change: %d", code)
+	}
+
+	// Wrong current passwords count toward the lockout and are then refused outright.
+	for i := 0; i < LockAfter; i++ {
+		code, b, _ := owner.do("POST", "/api/v1/auth/password", map[string]string{"current": "wrong-password-xyz", "new": testPassword})
+		must(t, code, 403, b)
+	}
+	code, b, _ = owner.do("POST", "/api/v1/auth/password", map[string]string{"current": newPw, "new": testPassword})
+	must(t, code, 429, b)
+	if _, lb := e.login("owner@example.com", newPw); lb["_status"] != float64(401) {
+		t.Fatalf("account not locked after wrong current passwords: %v", lb)
+	}
+}
+
+func TestSystemHidesInstanceCountersFromTenantUsers(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	_, b, _ := owner.do("GET", "/api/v1/system", nil)
+	if b["scheduler"] == nil || b["live"] == nil {
+		t.Fatalf("super admin system view: %v", b)
+	}
+	ta := createTenantUser(t, owner, "T", "ta@example.com", store.RoleTenantAdmin)
+	code, b, _ := ta.do("GET", "/api/v1/system", nil)
+	must(t, code, 200, b)
+	for _, k := range []string{"scheduler", "notifications", "live", "storage"} {
+		if _, ok := b[k]; ok {
+			t.Errorf("tenant admin sees instance-wide %s", k)
+		}
+	}
+}

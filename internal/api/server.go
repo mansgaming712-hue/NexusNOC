@@ -78,8 +78,13 @@ type Server struct {
 	apiRate   *limiter
 	snmpRate  *limiter
 	agentRate *limiter
+	agentRows *quota // agent result rows per tenant
 	scanRate  *limiter
 	haRate    *limiter
+	// streamsDone is closed when the HTTP server starts shutting down, so
+	// live streams end instead of holding the shutdown open.
+	streamsDone chan struct{}
+	streamsOnce sync.Once
 }
 
 // Session lifetimes.
@@ -121,6 +126,8 @@ func New(s *Server) *Server {
 	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
 	s.agentRate = newLimiter(120, time.Minute)
+	s.agentRows = newQuota(MaxAgentRowsPerTenant, time.Minute)
+	s.streamsDone = make(chan struct{})
 	s.scanRate = newLimiter(6, time.Hour)
 	s.haRate = newLimiter(12, time.Minute)
 	if s.Scans == nil && s.Store != nil {
@@ -359,6 +366,57 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
+// quota counts units (not requests) per key in fixed windows.
+type quota struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	used   map[string]*quotaWindow
+}
+
+type quotaWindow struct {
+	start time.Time
+	n     int
+}
+
+func newQuota(max int, window time.Duration) *quota {
+	return &quota{max: max, window: window, used: map[string]*quotaWindow{}}
+}
+
+// take uses n units of key's budget and reports whether they fitted; nothing
+// is used when they don't.
+func (q *quota) take(key string, n int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := time.Now()
+	w := q.used[key]
+	if w == nil || now.Sub(w.start) >= q.window {
+		for k, v := range q.used { // bounds memory
+			if now.Sub(v.start) >= q.window {
+				delete(q.used, k)
+			}
+		}
+		w = &quotaWindow{start: now}
+		q.used[key] = w
+	}
+	if w.n+n > q.max {
+		return false
+	}
+	w.n += n
+	return true
+}
+
+// CloseStreams ends every live event stream. Register it with
+// http.Server.RegisterOnShutdown: Shutdown does not cancel request contexts,
+// so without it an open dashboard holds the shutdown until its timeout.
+func (s *Server) CloseStreams() {
+	s.streamsOnce.Do(func() {
+		if s.streamsDone != nil {
+			close(s.streamsDone)
+		}
+	})
+}
+
 // refund removes the most recent hit for key, so an attempt that turned out legitimate doesn't use up the budget.
 func (l *limiter) refund(key string) {
 	l.mu.Lock()
@@ -466,8 +524,38 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 		if pu != nil && strings.EqualFold(pu.Host, u.Host) && pu.Scheme == u.Scheme {
 			return true
 		}
+		// With a public URL configured, a page served under any other DNS name (a rebinding attack's own name) is
+		// not this server, even when its Origin matches the Host it sent.
+		if !s.hostAllowed(r) {
+			return false
+		}
 	}
 	return strings.EqualFold(u.Host, r.Host)
+}
+
+// hostAllowed reports whether the request's Host is the configured public host, localhost or an IP literal. DNS
+// rebinding needs a name the attacker controls, so these cannot be rebound to this server.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	if s.Cfg.PublicURL != "" {
+		if pu, err := url.Parse(s.Cfg.PublicURL); err == nil && pu.Hostname() != "" && strings.EqualFold(pu.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }
 
 func unsafeMethod(m string) bool {
@@ -522,11 +610,7 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 	return &principal{User: u, TenantID: tenant, Session: sess}, ""
 }
 
-// guard wraps a handler with authentication, MFA, CSRF and permission checks.
-func (s *Server) guard(perm auth.Permission, h http.HandlerFunc) http.HandlerFunc {
-	return s.guardOpt(perm, false, h)
-}
-
+// guardOpt wraps a handler with authentication, MFA, CSRF and permission checks.
 func (s *Server) guardOpt(perm auth.Permission, allowPendingMFA bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, why := s.authenticate(r)

@@ -13,6 +13,8 @@ var routingMetrics = []string{"bgp_visible_peers", "bgp_origin_count", "bgp_unex
 func watchPrefix(tenant, id int64) string { return fmt.Sprintf("bgp:%d:%d:", tenant, id) }
 func (e *Engine) ForgetWatch(t, id int64) {
 	prefix := watchPrefix(t, id)
+	// Routing incidents carry no watch id; nothing will observe the watch again.
+	e.retire(context.Background(), t, "routing watch removed", nil, prefix+"%")
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for k := range e.state {

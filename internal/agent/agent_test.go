@@ -1,9 +1,14 @@
 package agent
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -77,5 +82,63 @@ func TestFlatDetail(t *testing.T) {
 	d := flatDetail(map[string]any{"days_left": 12, "ok": true, "nested": map[string]any{"a": 1}, "s": "v"})
 	if d["days_left"] != float64(12) || d["ok"] != true || d["s"] != "v" || d["nested"] != nil {
 		t.Fatalf("flat detail %v", d)
+	}
+}
+
+func TestSendAppendsAckInsteadOfRewriting(t *testing.T) {
+	var got atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b ResultBatch
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		got.Add(int64(len(b.Results)))
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	a, err := New(Config{Server: srv.URL, StateDir: dir, Policy: policy.AllowAll(), Client: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cred = CredentialPrefix + "x"
+	for i := int64(1); i <= 5; i++ {
+		a.add(Result{MonitorID: 7, TS: i})
+	}
+	if n, err := a.Send(t.Context()); n != 5 || err != nil || a.Pending() != 0 || got.Load() != 5 {
+		t.Fatalf("send: %d %v, %d pending, server got %d", n, err, a.Pending(), got.Load())
+	}
+	a.add(Result{MonitorID: 7, TS: 6})
+	b, _ := os.ReadFile(filepath.Join(dir, bufferFile))
+	if lines := strings.Count(string(b), "\n"); lines != 7 || !strings.Contains(string(b), `{"ack":5}`) {
+		t.Fatalf("buffer file was rewritten, not appended to:\n%s", b)
+	}
+	r := newTestAgent(t, dir, 0)
+	if r.Pending() != 1 || r.pending[0].TS != 6 {
+		t.Fatalf("restart after ack: %v", r.pending)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, bufferFile)); strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("buffer not compacted on load:\n%s", b)
+	}
+}
+
+// A busy or rate-limited server keeps results in the buffer for the next try.
+func TestSendKeepsResultsWhenServerBusy(t *testing.T) {
+	status := http.StatusServiceUnavailable
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":"busy"}`))
+	}))
+	defer srv.Close()
+	a, err := New(Config{Server: srv.URL, StateDir: t.TempDir(), Policy: policy.AllowAll()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.cred = CredentialPrefix + "x"
+	a.add(Result{MonitorID: 7, TS: 1})
+	a.add(Result{MonitorID: 7, TS: 2})
+	for _, status = range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests} {
+		if n, err := a.Send(t.Context()); err == nil || n != 0 || a.Pending() != 2 {
+			t.Fatalf("status %d: sent %d, err %v, %d still buffered", status, n, err, a.Pending())
+		}
 	}
 }

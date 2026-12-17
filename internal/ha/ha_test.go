@@ -162,3 +162,66 @@ func TestStandbyHandlerAndFence(t *testing.T) {
 		t.Fatal("primary did not stop with an active peer")
 	}
 }
+
+// A primary that hangs while serving a snapshot must not hold up a takeover.
+func TestTakeoverWhileSnapshotHangs(t *testing.T) {
+	srv, up := primary(t)
+	var hang atomic.Bool
+	release := make(chan struct{})
+	defer close(release)
+	wedged := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/ha/snapshot" && hang.Load() {
+			w.Header().Set("Content-Length", "1000000")
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+			return
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer wedged.Close()
+	db := filepath.Join(t.TempDir(), "nexusnoc.db")
+	sb := &Standby{Peer: wedged.URL, Token: token, DBPath: db, Sync: 20 * time.Millisecond, Check: 20 * time.Millisecond, FailAfter: 3, Client: Client(30 * time.Minute)}
+	if err := sb.Pull(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	hang.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- sb.Run(ctx) }()
+	time.Sleep(100 * time.Millisecond) // a pull is now stuck mid-transfer
+	up.Store(false)
+	start := time.Now()
+	if err := <-done; err != nil {
+		t.Fatalf("expected takeover, got %v", err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("takeover took %v with a hung snapshot pull", d)
+	}
+	if err := Verify(context.Background(), db); err != nil {
+		t.Fatalf("earlier snapshot damaged: %v", err)
+	}
+}
+
+func TestPullGivesUpWhenStalled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	sb := &Standby{Peer: srv.URL, Token: token, DBPath: filepath.Join(t.TempDir(), "n.db"), PullIdle: 50 * time.Millisecond, Client: Client(30 * time.Minute)}
+	start := time.Now()
+	err := sb.Pull(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "stalled") || time.Since(start) > 2*time.Second {
+		t.Fatalf("stalled pull: %v after %v", err, time.Since(start))
+	}
+	if sb.Synced() {
+		t.Fatal("synced from a partial transfer")
+	}
+}

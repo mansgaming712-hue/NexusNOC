@@ -10,7 +10,8 @@ docker compose ps          # wait for "healthy"
 ```
 
 Open <http://localhost:8080> and create the super admin. The first-run setup is accepted only once; after that the
-setup endpoint refuses.
+setup endpoint refuses. Setup must be opened through localhost, the server's IP address or the `NEXUSNOC_PUBLIC_URL`
+host; any other DNS name is refused, so a DNS rebinding page can't run it.
 
 What the Compose file sets up:
 

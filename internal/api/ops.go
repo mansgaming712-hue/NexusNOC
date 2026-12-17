@@ -124,6 +124,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.streamsDone:
+			return
 		case b := <-ch:
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
 				return
@@ -154,16 +156,17 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"demo":         s.Cfg.Demo,
 		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
 		"crypto":       cryptoSummary(s.Cfg.Transport.Mode, s.Cfg.PublicURL),
-		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
+		"retention":    map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
+	}
+	// Scheduler, notification, live-stream and storage counters cover every tenant, so only platform admins see them.
+	if getP(r).can(auth.PermSettingsManage) {
+		out["scheduler"] = map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
 			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load(),
-			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())},
-		"notifications": map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()},
-		"live":          map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()},
-		"retention":     map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
-	}
-	if getP(r).can(auth.PermSettingsManage) {
+			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())}
+		out["notifications"] = map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()}
+		out["live"] = map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()}
 		if st, err := s.Store.StorageStats(r.Context()); err == nil {
 			out["storage"] = st
 		}
@@ -201,7 +204,8 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	if d := s.DevLog; d != nil {
 		line("nexusnoc_device_events_received_total", "Syslog and trap packets received.", "counter", d.M.Received.Load())
 		line("nexusnoc_device_events_stored_total", "Syslog messages and traps stored.", "counter", d.M.Stored.Load())
-		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not one tenant's enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not an enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("nexusnoc_device_events_tenant_conflicts_total", "Packets kept from an address enrolled in more than one tenant.", "counter", d.M.Conflicts.Load())
 		line("nexusnoc_device_events_bad_community_total", "Traps dropped for a community that does not match the device.", "counter", d.M.BadCommunity.Load())
 		line("nexusnoc_device_events_unsupported_total", "SNMPv3 traps and informs dropped.", "counter", d.M.Unsupported.Load())
 		line("nexusnoc_device_events_malformed_total", "Packets dropped as unreadable.", "counter", d.M.Malformed.Load())

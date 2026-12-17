@@ -196,6 +196,10 @@ func (s *Store) SetPassword(ctx context.Context, u *User, hash, keepSession stri
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND id_hash<>?`, u.ID, keepSession); err != nil {
 		return err
 	}
+	// API tokens act as the user too; a password change after a compromise must cut them off as well.
+	if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET revoked=1 WHERE user_id=?`, u.ID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -420,6 +424,11 @@ func scanToken(sc interface{ Scan(...any) error }) (*APIToken, error) {
 
 func (s *Store) TokenByHash(ctx context.Context, h string) (*APIToken, error) {
 	return scanToken(s.DB.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE token_hash = ?`, h))
+}
+
+// TenantToken returns one token of a tenant.
+func (s *Store) TenantToken(ctx context.Context, tenantID, id int64) (*APIToken, error) {
+	return scanToken(s.DB.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE id = ? AND tenant_id = ?`, id, tenantID))
 }
 
 func (s *Store) TouchToken(ctx context.Context, id int64) error {
