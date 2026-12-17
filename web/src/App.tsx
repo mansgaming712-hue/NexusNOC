@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, get, onUnauthorized, post, setCSRF } from "./lib/api";
+import { ApiError, get, onTenantLost, onUnauthorized, pinTenant, post, setCSRF } from "./lib/api";
 import { match, navigate, usePath } from "./lib/router";
 import { Session, useSession, type SessionCtx } from "./lib/session";
 import type { Me } from "./lib/types";
@@ -26,7 +26,7 @@ import { CorrelationPage } from "./pages/Correlation";
 import { DeviceLogsPage } from "./pages/DeviceLogs";
 import { SSOPage } from "./pages/SSO";
 import { MSPPage } from "./pages/MSP";
-import { TenantBanner, TenantSwitch } from "./components/TenantSwitch";
+import { canSwitchTenants, TENANT_SWITCH_KEY, TenantBanner, TenantSwitch } from "./components/TenantSwitch";
 import { FlowsPage } from "./pages/Flows";
 import { AccountPage, AgentsPage, ApiPage, AuditPage, SitesPage, SystemPage, TenantsPage, TokensPage, UsersPage } from "./pages/Admin";
 
@@ -267,8 +267,10 @@ function SessionApp({ path }: { path: string }) {
     try {
       const me = await get<Me | { mfa_pending: true; csrf: string; demo: boolean }>("/api/v1/auth/me");
       setCSRF(me.csrf);
+      pinTenant(!me.mfa_pending && "user" in me && canSwitchTenants(me.user.role) ? me.tenant.id : 0);
       setBoot(me.mfa_pending ? { state: "mfa", demo: me.demo } : { state: "ok", me });
     } catch (e) {
+      pinTenant(0);
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         try {
           const s = await get<{ needed: boolean; demo: boolean }>("/api/v1/setup");
@@ -283,8 +285,17 @@ function SessionApp({ path }: { path: string }) {
   useEffect(() => {
     void refresh();
     const off = onUnauthorized(() => void refresh());
+    // The session's tenant changed under this tab (another tab switched, or the server ended the switch): reload so
+    // the page, its banner and its live stream all show where the session now works.
+    const offLost = onTenantLost(() => window.location.reload());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === TENANT_SWITCH_KEY) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
       off();
+      offLost();
+      window.removeEventListener("storage", onStorage);
     };
   }, [refresh]);
 
