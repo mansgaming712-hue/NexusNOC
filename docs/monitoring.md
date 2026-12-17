@@ -72,7 +72,8 @@ A rule watches one metric over the last `window` samples (1 to 1000) of one moni
   of notifying on their own. Monitors pointed at an SNMP device's address and LLDP/CDP links between devices add
   dependencies too. See [Alert correlation](correlation.md).
 - **Anomaly baseline:** an exponentially weighted mean and variance (weight 0.05 for the newest sample). It scores
-  nothing until it has 30 samples. A metric with no data doesn't fire.
+  nothing until it has 30 samples, and starts again when the monitor's kind, target, port, agent or probe options
+  change. A metric with no data doesn't fire.
 
 ## Incidents
 

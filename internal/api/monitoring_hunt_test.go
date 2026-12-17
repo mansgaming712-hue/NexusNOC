@@ -1,0 +1,78 @@
+package api
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+)
+
+// A monitor created before the first sample ever stored (every monitor of a fresh install) has all of its raw
+// samples; its SLA must come from them, not from 5-minute rollups that do not exist yet, and must not claim
+// retention removed anything.
+func TestSLAUsesRawSamplesForMonitorOlderThanFirstSample(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	code, mon, _ := c.do("POST", "/api/v1/monitors", map[string]any{"name": "fresh", "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 5, "enabled": false})
+	must(t, code, 201, mon)
+	id := int64(mon["id"].(float64))
+	created := int64(mon["created_at"].(float64))
+	var rows []store.SampleRow
+	for ts := created + 5000; ts < time.Now().UnixMilli()+60_000; ts += 5000 {
+		rtt := int64(1000)
+		rows = append(rows, store.SampleRow{TenantID: 1, MonitorID: id, TS: ts, OK: true, RTTus: &rtt})
+		if len(rows) == 6 {
+			break
+		}
+	}
+	if _, err := e.st.InsertSamples(context.Background(), rows); err != nil {
+		t.Fatal(err)
+	}
+	to := created + 5000*7
+	_, b, _ := c.do("GET", "/api/v1/monitors/"+strconv.FormatInt(id, 10)+"/sla?from=0&to="+strconv.FormatInt(to, 10), nil)
+	note, _ := b["note"].(string)
+	if b["source"] != "raw" || b["measured_checks"] != float64(6) || strings.Contains(note, "retention") {
+		t.Fatalf("SLA of a fresh monitor ignored its raw samples: %v", b)
+	}
+}
+
+// Deleting a monitor that others depend on must not leave those monitors impossible to save: the UI sends the
+// stored depends_on back unchanged, and the deleted id is not even offered in the list any more.
+func TestUpdateMonitorDropsDependencyOnDeletedMonitor(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	spec := func(name string, opts map[string]any) map[string]any {
+		return map[string]any{"name": name, "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 30, "enabled": false, "options": opts}
+	}
+	code, p1, _ := c.do("POST", "/api/v1/monitors", spec("uplink-a", nil))
+	must(t, code, 201, p1)
+	code, p2, _ := c.do("POST", "/api/v1/monitors", spec("uplink-b", nil))
+	must(t, code, 201, p2)
+	a, b := strconv.FormatFloat(p1["id"].(float64), 'f', 0, 64), strconv.FormatFloat(p2["id"].(float64), 'f', 0, 64)
+	code, child, _ := c.do("POST", "/api/v1/monitors", spec("server", map[string]any{"depends_on": a + "," + b}))
+	must(t, code, 201, child)
+	cid := strconv.FormatFloat(child["id"].(float64), 'f', 0, 64)
+	code, _, _ = c.do("DELETE", "/api/v1/monitors/"+a, nil)
+	if code != 204 {
+		t.Fatalf("delete parent: %d", code)
+	}
+	// Renaming the child with its stored options must work and keep the remaining parent.
+	code, out, _ := c.do("PUT", "/api/v1/monitors/"+cid, spec("server renamed", map[string]any{"depends_on": a + "," + b}))
+	must(t, code, 200, out)
+	if got := out["options"].(map[string]any)["depends_on"]; got != b {
+		t.Fatalf("depends_on after update = %v, want %s", got, b)
+	}
+	// A deleted id that was not already stored is still refused.
+	code, out, _ = c.do("PUT", "/api/v1/monitors/"+cid, spec("server", map[string]any{"depends_on": a}))
+	if code != 400 {
+		t.Fatalf("new reference to a deleted monitor: %d %v", code, out)
+	}
+	// And creating with a deleted id is refused.
+	code, out, _ = c.do("POST", "/api/v1/monitors", spec("other", map[string]any{"depends_on": a}))
+	if code != 400 {
+		t.Fatalf("create with deleted parent: %d %v", code, out)
+	}
+}

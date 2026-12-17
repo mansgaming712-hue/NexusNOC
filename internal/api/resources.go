@@ -92,6 +92,14 @@ type monitorReq struct {
 }
 
 func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req monitorReq, m *store.Monitor) bool {
+	// Parents this monitor already had: one deleted since is dropped on save instead of making the monitor
+	// impossible to edit (a new reference to a missing monitor is still refused).
+	stored := map[int64]bool{}
+	if ids, err := alert.ParseDependsOn(m.Options["depends_on"]); err == nil {
+		for _, id := range ids {
+			stored[id] = true
+		}
+	}
 	m.TenantID, m.Name, m.Kind, m.Target, m.Port = tenantID, strings.TrimSpace(req.Name), req.Kind, strings.TrimSpace(req.Target), req.Port
 	m.IntervalS, m.TimeoutMS, m.Options, m.Tags = req.IntervalS, req.TimeoutMS, req.Options, strings.TrimSpace(req.Tags)
 	if m.IntervalS == 0 {
@@ -121,16 +129,22 @@ func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tena
 			bad(w, err.Error())
 			return false
 		}
+		kept := ids[:0]
 		for _, id := range ids {
 			if id == m.ID {
 				bad(w, "depends_on must list other monitors, not this one")
 				return false
 			}
 			if _, err := s.Store.GetMonitor(ctx, tenantID, id); err != nil {
+				if errors.Is(err, store.ErrNotFound) && stored[id] {
+					continue
+				}
 				bad(w, "depends_on monitor not found")
 				return false
 			}
+			kept = append(kept, id)
 		}
+		ids = kept
 		if len(ids) == 0 {
 			delete(m.Options, "depends_on")
 		} else {
@@ -426,8 +440,11 @@ func (s *Server) computeSLA(ctx context.Context, m store.Monitor, from, to int64
 	iv := int64(max(m.IntervalS, 1)) * 1000
 	out.Expected = (to - start) / iv
 	var c store.Counts
+	// Raw samples are complete from the retention cutoff on, and from the oldest one still stored. A monitor
+	// created before the first sample ever written starts before that oldest sample yet lost nothing.
 	oldest := s.Store.OldestSample(ctx)
-	if oldest > 0 && start >= oldest {
+	rawKept := s.Sched != nil && s.Sched.RawRetention > 0 && start >= time.Now().Add(-s.Sched.RawRetention).UnixMilli()
+	if (oldest > 0 && start >= oldest) || rawKept {
 		c, _ = s.Store.CountSamples(ctx, m.TenantID, m.ID, start, to)
 	} else {
 		c, _ = s.Store.CountRollups(ctx, m.TenantID, m.ID, start-start%store.RollupBucketMS, to)
