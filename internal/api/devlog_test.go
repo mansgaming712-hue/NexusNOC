@@ -145,3 +145,36 @@ func TestDeviceEventsFollowEnrolment(t *testing.T) {
 		t.Fatal("syslog from a deleted device accepted")
 	}
 }
+
+// Narrowing a tenant's target scope stops its out-of-scope devices and flow
+// exporters from being heard at once, as it stops its monitors at once.
+func TestScopeChangeStopsIntakeAtOnce(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	code, b, _ := admin.do("PUT", "/api/v1/tenants/1/targets", map[string]any{"allow": []string{"192.0.2.0/24"}})
+	must(t, code, 200, b)
+	code, b, _ = admin.do("POST", "/api/v1/snmp/devices", map[string]any{"name": "edge", "address": "192.0.2.1",
+		"credential": map[string]string{"version": "2c", "community": "scope-test"}})
+	must(t, code, 201, b)
+	code, b, _ = admin.do("POST", "/api/v1/flows/exporters", map[string]any{"name": "r1", "address": "192.0.2.2"})
+	must(t, code, 201, b)
+	ctx := context.Background()
+	e.api.DevLog.Reload(ctx)
+	e.api.Flows.Reload(ctx)
+	dev, exp := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")
+	if !e.api.DevLog.Handle(devlog.KindSyslog, dev, []byte("<12>in scope")) {
+		t.Fatal("in-scope device refused")
+	}
+	if !e.api.Flows.Handle(exp, flowV5(0, "10.0.0.1", "10.0.0.2", 1, 2, 1, 1, 1, 100)) {
+		t.Fatal("in-scope exporter refused")
+	}
+
+	code, b, _ = admin.do("PUT", "/api/v1/tenants/1/targets", map[string]any{"allow": []string{"198.51.100.0/24"}})
+	must(t, code, 200, b)
+	if e.api.DevLog.Handle(devlog.KindSyslog, dev, []byte("<12>out of scope")) {
+		t.Fatal("device outside the narrowed scope still heard")
+	}
+	if e.api.Flows.Handle(exp, flowV5(0, "10.0.0.1", "10.0.0.2", 1, 2, 1, 1, 1, 100)) {
+		t.Fatal("exporter outside the narrowed scope still heard")
+	}
+}
