@@ -38,8 +38,10 @@ could otherwise act as one). The server refuses both, and database triggers refu
    type **Customer of …** (`POST /api/v1/tenants` with `parent_tenant_id`), or move a standalone tenant under an MSP
    with `PUT /api/v1/tenants/{id}/hierarchy`.
 5. **Work in a customer.** Pick it in the top-bar switcher or press **Open tenant** on the customer list. Every page
-   then shows a banner naming the customer, with **Back to your tenant**. Customers can still have their own users
-   (for example their own `tenant_admin` or `viewer`), who see only their tenant.
+   then shows a banner naming the customer, with **Back to your tenant**. The switch applies to the whole browser
+   session: other open tabs reload into the same tenant, and until they do, each keeps acting only in the tenant its
+   banner names. Customers can still have their own users (for example their own `tenant_admin` or `viewer`), who see
+   only their tenant.
 
 A new customer starts with its MSP's monitoring target scope (the CIDRs set with `PUT /tenants/{id}/targets`), so an
 MSP can't escape its own scope by creating customers. A super admin can change a customer's scope afterwards; later
