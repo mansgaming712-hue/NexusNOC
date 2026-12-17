@@ -242,3 +242,21 @@ func TestLoadRejectsBadProbeRanges(t *testing.T) {
 		t.Fatalf("valid ranges refused: %v", err)
 	}
 }
+
+// NEXUSNOC_PUBLIC_URL is the base of links (SAML endpoints, ticket links), so
+// a query, fragment or user info would end up inside every built URL.
+func TestPublicURLShape(t *testing.T) {
+	for _, v := range []string{"https://noc.example.test/?x=1", "https://noc.example.test/#/x", "https://user:pw@noc.example.test", "http://noc.example.test?"} {
+		t.Setenv("NEXUSNOC_PUBLIC_URL", v)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "NEXUSNOC_PUBLIC_URL") {
+			t.Fatalf("NEXUSNOC_PUBLIC_URL=%q: got %v, want an error naming the variable", v, err)
+		}
+	}
+	for _, v := range []string{"https://noc.example.test", "https://noc.example.test/", "https://noc.example.test:8443/nexusnoc"} {
+		t.Setenv("NEXUSNOC_PUBLIC_URL", v)
+		if _, err := Load(); err != nil {
+			t.Fatalf("NEXUSNOC_PUBLIC_URL=%q refused: %v", v, err)
+		}
+	}
+}

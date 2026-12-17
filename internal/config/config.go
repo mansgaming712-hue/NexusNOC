@@ -247,6 +247,9 @@ func Load() (*Config, error) {
 		u, err := url.Parse(c.PublicURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			add(errors.New("NEXUSNOC_PUBLIC_URL must be an http(s) URL"))
+		} else if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(c.PublicURL, "#") {
+			// Links (SAML endpoints, ticket links) are built by appending to it.
+			add(errors.New("NEXUSNOC_PUBLIC_URL must not contain user info, a query or a fragment"))
 		}
 	}
 	c.CookieSecure, err = envBool("NEXUSNOC_COOKIE_SECURE", secure)

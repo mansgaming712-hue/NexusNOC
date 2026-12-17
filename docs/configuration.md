@@ -10,7 +10,7 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 |---|---|---|
 | `NEXUSNOC_ADDR` | `:8080` | Listen address. The Compose file publishes it on `127.0.0.1` only |
 | `NEXUSNOC_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key. Created with mode 0700 |
-| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open, e.g. `https://noc.example.com`. Used for the Origin check on writes and for cookie `Secure`. Required for SAML single sign-on |
+| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open, e.g. `https://noc.example.com` (a path prefix is allowed; no query, fragment or user info). Used for the Origin check on writes and for cookie `Secure`. Required for SAML single sign-on |
 | `NEXUSNOC_COOKIE_SECURE` | `true` if the public URL is `https` | Force the `Secure` cookie flag on or off |
 | `NEXUSNOC_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDRs of reverse proxies whose `X-Forwarded-For` is trusted |
 | `NEXUSNOC_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`. Logs are JSON on stdout |
