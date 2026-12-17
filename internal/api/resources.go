@@ -1443,6 +1443,10 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sched.RestartTenant(id)
 	s.MTR.RestartTenant(id)
+	if s.Flows != nil {
+		// Exporters that left the scope stop being accepted at once.
+		s.Flows.Reload(r.Context())
+	}
 	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
 	t, err := s.Store.GetTenant(r.Context(), id)
 	if err != nil {
