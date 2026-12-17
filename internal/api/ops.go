@@ -108,6 +108,12 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := getP(r)
+	select {
+	case <-s.streamsDone:
+		fail(w, http.StatusServiceUnavailable, "shutting_down", "the server is shutting down")
+		return
+	default:
+	}
 	// One tenant cannot take every live slot on the instance; the caps are checked and taken atomically.
 	ch, cancel, ok := s.Hub.SubscribeLimited(p.TenantID, MaxLiveStreams, MaxLiveStreamsPerTenant)
 	if !ok {

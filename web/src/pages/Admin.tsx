@@ -612,6 +612,19 @@ export function AuditPage() {
 /* ---------- Tenants ---------- */
 
 export function TenantsPage() {
+  const s = useSession();
+  // Opened by address without the right (the nav hides it): explain instead of showing a failed load.
+  if (!s.can("tenants:manage"))
+    return (
+      <>
+        <PageHead title="Tenants" />
+        <Empty title="Tenants are managed by a super admin">Only a super admin can see and create tenants.</Empty>
+      </>
+    );
+  return <TenantsWorkspace />;
+}
+
+function TenantsWorkspace() {
   const q = useGet<Tenant[]>("/api/v1/tenants");
   const [name, setName] = useState("");
   const [kind, setKind] = useState("plain"); // "plain", "msp" or the id of the MSP for a customer

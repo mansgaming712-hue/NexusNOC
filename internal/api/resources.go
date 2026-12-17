@@ -1510,8 +1510,9 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sched.RestartTenant(id)
 	s.MTR.RestartTenant(id)
+	// Syslog, traps and flows from devices outside the new scope stop now, not at the next periodic reload.
+	s.reloadDeviceSources(r)
 	if s.Flows != nil {
-		// Exporters that left the scope stop being accepted at once.
 		s.Flows.Reload(r.Context())
 	}
 	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")

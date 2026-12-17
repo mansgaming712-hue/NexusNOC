@@ -119,6 +119,7 @@ const (
 // New builds a server.
 func New(s *Server) *Server {
 	s.started = time.Now()
+	s.streamsDone = make(chan struct{})
 	if s.Routing == nil {
 		s.Routing = routing.New(routing.NewRIPE())
 	}
@@ -146,7 +147,6 @@ func New(s *Server) *Server {
 	s.apiRate = newLimiter(1200, time.Minute)
 	s.agentRate = newLimiter(120, time.Minute)
 	s.agentRows = newQuota(MaxAgentRowsPerTenant, time.Minute)
-	s.streamsDone = make(chan struct{})
 	s.scanRate = newLimiter(6, time.Hour)
 	s.haRate = newLimiter(12, time.Minute)
 	s.ssoUserRate = newLimiter(10, 15*time.Minute)

@@ -541,6 +541,30 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	}
 }
 
+// Every route that needs a permission documents it, including the routes that
+// also need a browser session, and operation ids are unique.
+func TestOpenAPIDocumentsPermissions(t *testing.T) {
+	e := newEnv(t)
+	_, b, _ := e.client().do("GET", "/api/v1/openapi.json", nil)
+	paths, _ := b["paths"].(map[string]any)
+	ids := map[string]string{}
+	for _, rt := range e.api.table() {
+		item, _ := paths[rt.Path].(map[string]any)
+		op, _ := item[strings.ToLower(rt.Method)].(map[string]any)
+		if op == nil {
+			continue
+		}
+		if rt.Perm != "" && op["x-required-permission"] != string(rt.Perm) {
+			t.Errorf("%s %s: x-required-permission %v, want %s", rt.Method, rt.Path, op["x-required-permission"], rt.Perm)
+		}
+		id, _ := op["operationId"].(string)
+		if prev, dup := ids[id]; dup {
+			t.Errorf("operationId %q used by %s and %s %s", id, prev, rt.Method, rt.Path)
+		}
+		ids[id] = rt.Method + " " + rt.Path
+	}
+}
+
 func TestAuditTrail(t *testing.T) {
 	e := newEnv(t)
 	c := e.setup()
