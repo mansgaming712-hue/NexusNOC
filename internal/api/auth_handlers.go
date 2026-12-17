@@ -334,7 +334,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
 		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	s.audit(r, "auth.logout", "", "ok")
+	s.auditAccount(r, "auth.logout", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -382,7 +382,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ok, _ := auth.VerifyPassword(req.Current, p.User.PasswordHash); !ok {
-		s.audit(r, "auth.password_change", "", "failed")
+		s.auditAccount(r, "auth.password_change", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "current password is wrong")
 		return
 	}
@@ -400,7 +400,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.password_change", "", "ok")
+	s.auditAccount(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -457,7 +457,7 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_enable", "", "ok")
+	s.auditAccount(r, "auth.mfa_enable", "", "ok")
 	writeJSON(w, 200, map[string]any{"recovery_codes": codes})
 }
 
@@ -484,7 +484,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
 	}
 	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
-		s.audit(r, "auth.mfa_disable", "", "failed")
+		s.auditAccount(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
@@ -492,7 +492,7 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_disable", "", "ok")
+	s.auditAccount(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -529,6 +529,6 @@ func (s *Server) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.sessions_revoke", "", "ok")
+	s.auditAccount(r, "auth.sessions_revoke", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -177,6 +177,18 @@ func (s *Server) auditIn(r *http.Request, tenantID int64, action, target, outcom
 	_ = s.Store.Audit(context.WithoutCancel(r.Context()), e)
 }
 
+// auditAccount records a change to the caller's own account (password, second factor, sessions, sign-out) in the
+// user's own tenant, not in the tenant a switched session happens to work in: it is about the person, and the
+// customer must not see an MSP user's account events.
+func (s *Server) auditAccount(r *http.Request, action, target, outcome string) {
+	p := getP(r)
+	if p == nil || p.User == nil {
+		s.audit(r, action, target, outcome)
+		return
+	}
+	s.auditIn(r, p.User.TenantID, action, target, outcome)
+}
+
 // mspProvider returns the MSP tenant the caller acts for: the tenant it is working in, which must be a top-level
 // MSP. MSP staff also need two-factor authentication turned on.
 func (s *Server) mspProvider(w http.ResponseWriter, r *http.Request) (*store.Tenant, bool) {
