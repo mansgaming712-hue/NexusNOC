@@ -79,6 +79,7 @@ func (s *Server) snmpEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "snmp.enroll", idStr(id), "success")
+	s.reloadDeviceSources(r)
 	writeJSON(w, 201, map[string]int64{"id": id})
 }
 func (s *Server) snmpDevice(w http.ResponseWriter, r *http.Request) {
@@ -113,6 +114,7 @@ func (s *Server) snmpRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "snmp.rotate", idStr(id), "success")
+	s.reloadDeviceSources(r)
 	w.WriteHeader(204)
 }
 func (s *Server) snmpDelete(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +132,7 @@ func (s *Server) snmpDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "snmp.delete", idStr(id), "success")
+	s.reloadDeviceSources(r)
 	w.WriteHeader(204)
 }
 func (s *Server) snmpHistory(w http.ResponseWriter, r *http.Request) {
@@ -165,4 +168,12 @@ func (s *Server) snmpHourly(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, rows)
+}
+
+// reloadDeviceSources applies an enrolment change to the syslog and trap
+// receiver now instead of at its next periodic reload.
+func (s *Server) reloadDeviceSources(r *http.Request) {
+	if s.DevLog != nil {
+		s.DevLog.Reload(r.Context())
+	}
 }
