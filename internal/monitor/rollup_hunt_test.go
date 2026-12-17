@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
 
@@ -65,5 +66,39 @@ func TestRollupsCoverLateSamplesAndRestarts(t *testing.T) {
 	}
 	if !has(late) {
 		t.Error("a late agent result was never rolled up")
+	}
+}
+
+// A session keeps its last 200 route changes. Once it holds 200, every new change must still reach the database
+// (route history, ISP report), not only the first 200 of the session.
+func TestMTRSavesRouteChangesBeyondSessionCap(t *testing.T) {
+	st, tid := newStore(t)
+	ctx := context.Background()
+	tg := store.MTRTarget{TenantID: tid, Name: "flappy", Target: "192.0.2.9", IntervalS: 1, MaxHops: 10, Enabled: true}
+	if err := st.CreateMTRTarget(ctx, &tg); err != nil {
+		t.Fatal(err)
+	}
+	r := NewMTRRunner(st, nil, nil, nil)
+	start := time.Now().Add(-time.Hour)
+	change := func(i int) mtr.RouteChange {
+		return mtr.RouteChange{At: start.Add(time.Duration(i) * time.Second), TTL: 2, Before: "a", After: "b", Reason: "new responder at this hop"}
+	}
+	var list []mtr.RouteChange
+	for i := range 200 {
+		list = append(list, change(i))
+	}
+	var saved time.Time
+	saved = r.saveChanges(ctx, tg, list, saved)
+	// The next round adds one change; the session drops its oldest.
+	list = append(list[1:], change(200))
+	saved = r.saveChanges(ctx, tg, list, saved)
+	// A round without a new change saves nothing again.
+	r.saveChanges(ctx, tg, list, saved)
+	rows, err := st.RouteChanges(ctx, tid, tg.ID, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 201 {
+		t.Fatalf("stored %d route changes, want 201", len(rows))
 	}
 }
