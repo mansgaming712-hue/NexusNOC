@@ -24,6 +24,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - The syslog and trap receiver no longer forgets its enrolled devices when the device list is reloaded before the receiver starts, which dropped their packets as unknown until the next 30-second refresh.
 - An MTR target entered as an IPv6 address without ticking **IPv6** (or an IPv4 address with it ticked) was saved and then failed on every round with a socket error. An address literal now sets the address family itself, as ICMP checks already did; the box still chooses how a hostname is resolved. Delete and re-add an affected MTR target.
 
+- Alert correlation followed maintenance windows only for rule incidents: an upstream node in a maintenance window got an inferred root incident, with a notification and a ticket, once the alerts behind it were held, and a held alert whose own monitor went into maintenance was released and notified. Both now wait for the window to end. A root incident whose rule was deleted no longer keeps its correlated alerts hidden after its node answers again.
+- After a restart, an inferred root incident on a monitor with a check interval longer than the correlation window was resolved, with a recovery notification, before that monitor had been checked again, and opened again at its first check. It now stays open until then.
+- A ticket filed for an alert that correlation held and later released lacked the rule and monitor details that other tickets carry.
+
 ### Security
 
 - Ticket system requests go through the destination policy at connect time (cloud metadata always refused), don't use an environment proxy or follow redirects, and need `https` unless `NEXUSNOC_TICKETS_ALLOW_HTTP` is set. Changing an integration's URL or authentication requires its credentials again, and server credentials are only sent to their configured URL and can only be assigned by a super admin.

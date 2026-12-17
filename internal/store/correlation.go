@@ -133,9 +133,11 @@ func (s *Store) ActiveInferredRoots(ctx context.Context, afterID int64, limit in
 }
 
 // ActiveRuleRoots lists unresolved root incidents opened by a rule, across
-// tenants, for the background sweep, in pages of ids after afterID.
+// tenants, for the background sweep, in pages of ids after afterID. A root
+// whose rule (or monitor) was deleted since is included: nothing resolves it
+// any more, and its correlated alerts must not stay hidden behind it.
 func (s *Store) ActiveRuleRoots(ctx context.Context, afterID int64, limit int) ([]Incident, error) {
-	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents WHERE correlation = 'root' AND status != 'resolved' AND rule_id IS NOT NULL AND id > ? ORDER BY id LIMIT ?`, afterID, limit)
+	return s.queryIncidents(ctx, `SELECT `+incidentCols+` FROM incidents WHERE correlation = 'root' AND status != 'resolved' AND substr(fingerprint, 1, 5) != ? AND id > ? ORDER BY id LIMIT ?`, InferredRootPrefix, afterID, limit)
 }
 
 // OrphanedChildren lists unresolved correlated children, across tenants, whose

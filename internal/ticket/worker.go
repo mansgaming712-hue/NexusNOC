@@ -682,7 +682,9 @@ func (w *Worker) issue(ctx context.Context, inc *store.Incident, correlation str
 	}
 	if evs, err := w.Store.IncidentEvents(ctx, inc.TenantID, inc.ID); err == nil {
 		for _, e := range evs {
-			if e.Kind == "opened" && e.Message != "" {
+			// An alert that correlation held or attached first, and released
+			// later, records the rule that fired on that event instead.
+			if (e.Kind == "opened" || e.Kind == "held" || e.Kind == "correlated") && e.Message != "" {
 				fmt.Fprintf(&b, "Details: %s\n", Truncate(OneLine(e.Message), descriptionDetail))
 				break
 			}
