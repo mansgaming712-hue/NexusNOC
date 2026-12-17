@@ -30,8 +30,10 @@ Computed from samples only, in `internal/stats`:
   smoothing.
 - **Percentiles** use the nearest-rank method.
 
-Raw samples are rolled up every minute (count sent, count received, min, average, max, p95). The UI reads rollups for
-long ranges and raw samples for short ones.
+Raw samples are rolled up every minute (count sent, count received, min, average, max, p95). Each run rebuilds the
+last 30 minutes, plus older buckets that received samples since the previous run (an agent's buffered results, writes
+retried after a database outage) and the buckets a restart left unbuilt. The UI reads rollups for long ranges and raw
+samples for short ones.
 
 ## MTR
 

@@ -149,6 +149,9 @@ type Scheduler struct {
 	mu     sync.Mutex
 	loops  map[int64]*loop
 	wg     sync.WaitGroup
+
+	rolledTo int64        // rollups are built up to this bucket start (Unix ms); only Run's goroutine uses it
+	lateFrom atomic.Int64 // oldest sample timestamp written since the last rollup (0: none)
 }
 
 // New creates a scheduler with at most workers concurrent probe attempts.
@@ -172,6 +175,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	writerDone := make(chan struct{})
 	go func() { s.writer(writerCtx); close(writerDone) }()
 
+	s.initRollups(ctx)
 	s.Reconcile(ctx)
 	reconcile := time.NewTicker(5 * time.Second)
 	rollup := time.NewTicker(time.Minute)
@@ -197,16 +201,66 @@ func (s *Scheduler) Run(ctx context.Context) {
 		case <-s.wake:
 			s.Reconcile(ctx)
 		case <-rollup.C:
-			now := time.Now().UnixMilli()
-			if n, err := s.Store.BuildRollups(ctx, now-30*60*1000, now); err == nil {
-				s.M.RollupRows.Add(int64(n))
-			} else if s.Log != nil {
+			if err := s.rollup(ctx, time.Now()); err != nil && s.Log != nil {
 				s.Log.Warn("rollup failed", "err", err)
 			}
 		case <-retention.C:
 			s.retention(ctx)
 		}
 	}
+}
+
+// RollupWindow is how far back every rollup run rebuilds buckets.
+const RollupWindow = 30 * time.Minute
+
+// initRollups resumes after the newest stored rollup, so the buckets a stopped server left unbuilt are built on
+// the first run even after a long stop.
+func (s *Scheduler) initRollups(ctx context.Context) {
+	var b sql.NullInt64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT max(bucket) FROM rollups`).Scan(&b); err == nil && b.Valid {
+		s.rolledTo = b.Int64
+	}
+}
+
+// noteWritten remembers the oldest sample timestamp written since the last rollup.
+func (s *Scheduler) noteWritten(ts int64) {
+	for {
+		cur := s.lateFrom.Load()
+		if (cur != 0 && cur <= ts) || s.lateFrom.CompareAndSwap(cur, ts) {
+			return
+		}
+	}
+}
+
+// rollup builds the complete 5-minute buckets of the last RollupWindow, and older ones that got samples since
+// the last run (an agent's buffered results, writes retried after an outage) or that a restart left unbuilt.
+// Buckets whose raw samples retention may already have thinned out are left as they are.
+func (s *Scheduler) rollup(ctx context.Context, now time.Time) error {
+	to := now.UnixMilli()
+	from := to - RollupWindow.Milliseconds()
+	late := s.lateFrom.Swap(0)
+	if late > 0 && late < from {
+		from = late
+	}
+	if s.rolledTo > 0 && s.rolledTo < from {
+		from = s.rolledTo
+	}
+	if s.RawRetention > 0 {
+		kept := to - s.RawRetention.Milliseconds()
+		from = max(from, kept+(store.RollupBucketMS-kept%store.RollupBucketMS)%store.RollupBucketMS)
+	}
+	for start := from; start < to; start += RollupWindow.Milliseconds() {
+		n, err := s.Store.BuildRollups(ctx, start, min(start+RollupWindow.Milliseconds(), to))
+		if err != nil {
+			if late > 0 {
+				s.noteWritten(late)
+			}
+			return err
+		}
+		s.M.RollupRows.Add(int64(n))
+	}
+	s.rolledTo = to - to%store.RollupBucketMS
+	return nil
 }
 
 func (s *Scheduler) retention(ctx context.Context) {
@@ -544,6 +598,9 @@ func (s *Scheduler) writer(ctx context.Context) {
 			}
 			s.M.WritesOK.Add(written)
 			s.M.WriteDropped.Add(int64(n) - written)
+			for _, r := range pending[:n] {
+				s.noteWritten(r.TS)
+			}
 			pending = append(pending[:0], pending[n:]...)
 			if backoff > 0 && s.Log != nil {
 				s.Log.Info("sample writes recovered")
