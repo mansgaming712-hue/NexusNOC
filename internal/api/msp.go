@@ -189,6 +189,23 @@ func (s *Server) auditAccount(r *http.Request, action, target, outcome string) {
 	s.auditIn(r, p.User.TenantID, action, target, outcome)
 }
 
+// ssoRequiredFor reports whether u's tenant requires single sign-on for u. An account that outranks the
+// administrator who saved the configuration (an MSP admin, under a requirement set by the MSP tenant's tenant admin)
+// can never be signed in by that identity provider, so the requirement does not take its password away: a lower
+// role must not be able to lock a higher one out.
+func (s *Server) ssoRequiredFor(ctx context.Context, u *store.User) (bool, error) {
+	required, err := s.Store.SSORequired(ctx, u.TenantID)
+	if err != nil || !required {
+		return false, err
+	}
+	c, err := s.Store.SSOConfig(ctx, u.TenantID)
+	if err != nil {
+		return false, err
+	}
+	ceiling := auth.RoleRank(c.MaxRole)
+	return ceiling == 0 || auth.RoleRank(u.Role) <= ceiling, nil
+}
+
 // mspProvider returns the MSP tenant the caller acts for: the tenant it is working in, which must be a top-level
 // MSP. MSP staff also need two-factor authentication turned on.
 func (s *Server) mspProvider(w http.ResponseWriter, r *http.Request) (*store.Tenant, bool) {

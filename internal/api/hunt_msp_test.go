@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
 )
 
@@ -51,5 +52,40 @@ func TestSwitchedAccountEventsAuditedAtHome(t *testing.T) {
 		if home[want] == 0 {
 			t.Errorf("MSP log misses %s: %v", want, home)
 		}
+	}
+}
+
+// A tenant admin of an MSP tenant must not be able to lock the MSP's staff (who outrank it) out of signing in by
+// requiring single sign-on through an identity provider that may not sign them in.
+func TestSSORequiredCannotLockOutHigherRanks(t *testing.T) {
+	e := newEnv(t)
+	e.api.Cfg.PublicURL = e.srv.URL
+	e.api.spKeyGen = testSPKey
+	owner := e.setup()
+	msp := newTenant(t, owner, map[string]any{"name": "Provider", "msp": true})
+	mspAdmin := newUser(t, owner, msp, "boss@msp.example", store.RoleMSPAdmin)
+	ta := newUser(t, owner, msp, "ta@msp.example", store.RoleTenantAdmin)
+	newUser(t, owner, msp, "op@msp.example", store.RoleOperator)
+	idp, err := ssotest.NewIdP("https://idp.example.test/metadata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := samlConfig(idp)
+	cfg["sso_required"] = true
+	code, b, _ := ta.do("PUT", "/api/v1/sso", cfg)
+	must(t, code, 200, b)
+	// The operator is within the tenant admin's IdP's reach: password sign-in is off for it.
+	if _, lb := e.login("op@msp.example", testPassword); lb["_status"] != float64(403) || lb["code"] != "sso_required" {
+		t.Fatalf("operator: %v", lb)
+	}
+	// The MSP admin is not (the IdP can never sign it in), so it keeps its password.
+	if _, lb := e.login("boss@msp.example", testPassword); lb["_status"] != float64(200) {
+		t.Fatalf("MSP admin locked out by a tenant admin's SSO requirement: %v", lb)
+	}
+	// Saved by the MSP admin, the requirement covers the MSP admin too.
+	code, b, _ = mspAdmin.do("PUT", "/api/v1/sso", cfg)
+	must(t, code, 200, b)
+	if _, lb := e.login("boss@msp.example", testPassword); lb["_status"] != float64(403) || lb["code"] != "sso_required" {
+		t.Fatalf("MSP admin under its own requirement: %v", lb)
 	}
 }

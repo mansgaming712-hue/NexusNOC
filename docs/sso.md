@@ -153,7 +153,9 @@ on while SAML or LDAP is enabled. Turning it on does not end sessions that are a
 change its role, to end its sessions at once.
 
 **Super admins are exempt**: a local super admin can always sign in with a password, which is the break-glass path if
-the IdP is down or misconfigured. Keep at least one local super admin with a strong password and two-factor
+the IdP is down or misconfigured. So is any account that outranks the administrator who last saved the configuration
+(for example MSP admins and operators when the MSP tenant's tenant admin saved it): the identity provider may never sign
+those accounts in, so the requirement leaves them their password rather than locking them out. Keep at least one local super admin with a strong password and two-factor
 authentication. `nexusnoc reset-password` also still works.
 
 ## Two-factor authentication

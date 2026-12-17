@@ -198,7 +198,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// for super admins (the break-glass accounts). This is checked only after
 	// the password, so it reveals nothing about accounts to a guesser.
 	if u.Role != store.RoleSuperAdmin {
-		required, err := s.Store.SSORequired(ctx, u.TenantID)
+		required, err := s.ssoRequiredFor(ctx, u)
 		if err != nil {
 			internal(w, s, err)
 			return
