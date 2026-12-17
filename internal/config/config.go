@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 )
 
 // Config holds runtime settings.
@@ -177,6 +179,14 @@ func Load() (*Config, error) {
 	c.RawRetention, c.AggRetention = time.Duration(raw)*24*time.Hour, time.Duration(agg)*24*time.Hour
 	if agg < raw {
 		add(errors.New("NEXUSNOC_RETENTION_AGG_DAYS must be >= NEXUSNOC_RETENTION_RAW_DAYS"))
+	}
+	// The probe ranges are parsed again by policy.New; checking them here stops
+	// a bad value before anything starts and names the variable.
+	if _, perr := policy.New(policy.Config{Allow: c.Allow}); perr != nil {
+		add(fmt.Errorf("NEXUSNOC_ALLOW_CIDRS: %w", perr))
+	}
+	if _, perr := policy.New(policy.Config{Deny: c.Deny}); perr != nil {
+		add(fmt.Errorf("NEXUSNOC_DENY_CIDRS: %w", perr))
 	}
 	c.TrustedProxies = list("NEXUSNOC_TRUSTED_PROXIES")
 	for _, p := range c.TrustedProxies {

@@ -223,3 +223,22 @@ func TestCorrelationWindow(t *testing.T) {
 		}
 	}
 }
+
+// Probe ranges are checked when the configuration loads, so a bad value stops
+// the server before anything else starts (an HA standby included) and the
+// message names the variable.
+func TestLoadRejectsBadProbeRanges(t *testing.T) {
+	for k, v := range map[string]string{"NEXUSNOC_ALLOW_CIDRS": "10.0.0.0/8,bogus", "NEXUSNOC_DENY_CIDRS": "10.0.0.0/33"} {
+		t.Setenv(k, v)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), k) {
+			t.Fatalf("%s=%q: got %v, want an error naming the variable", k, v, err)
+		}
+		t.Setenv(k, "")
+	}
+	t.Setenv("NEXUSNOC_ALLOW_CIDRS", "10.0.0.0/8, 192.0.2.7 ,2001:db8::/32")
+	t.Setenv("NEXUSNOC_DENY_CIDRS", "10.9.0.0/16")
+	if _, err := Load(); err != nil {
+		t.Fatalf("valid ranges refused: %v", err)
+	}
+}
