@@ -463,6 +463,10 @@ func (s *Server) setTenantHierarchy(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusConflict, "conflict", "this change would break the MSP hierarchy")
 			return
 		}
+		if errors.Is(err, store.ErrChildLimit) {
+			fail(w, http.StatusConflict, "quota", "customer tenant limit reached ("+strconv.Itoa(store.MaxChildTenants)+")")
+			return
+		}
 		storeErr(w, s, err)
 		return
 	}

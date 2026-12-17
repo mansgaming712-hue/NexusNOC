@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -88,4 +89,31 @@ func TestSSORequiredCannotLockOutHigherRanks(t *testing.T) {
 	if _, lb := e.login("boss@msp.example", testPassword); lb["_status"] != float64(403) || lb["code"] != "sso_required" {
 		t.Fatalf("MSP admin under its own requirement: %v", lb)
 	}
+}
+
+// The 500-customer cap of an MSP also holds when a super admin moves an existing tenant under it.
+func TestHierarchyMoveRespectsCustomerCap(t *testing.T) {
+	f := newMSPFixture(t)
+	tx, err := f.e.st.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range store.MaxChildTenants - 1 { // msp1 already has c1
+		if _, err := tx.Exec(`INSERT INTO tenants(name, slug, created_at, parent_tenant_id) VALUES ('k', ?, 1, ?)`, "k-"+strconv.Itoa(i), atoi(f.msp1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	code, b, _ := f.owner.do("PUT", "/api/v1/tenants/"+f.plain+"/hierarchy", map[string]any{"msp": false, "parent_tenant_id": atoi(f.msp1)})
+	if code != 409 || b["code"] != "quota" {
+		t.Fatalf("move under a full MSP: %d %v", code, b)
+	}
+	if got, _ := f.e.st.GetTenant(context.Background(), atoi(f.plain)); got.ParentID != nil {
+		t.Fatalf("moved anyway: %+v", got)
+	}
+	// Rewriting a customer that is already there is not a new customer.
+	code, b, _ = f.owner.do("PUT", "/api/v1/tenants/"+f.c1+"/hierarchy", map[string]any{"msp": false, "parent_tenant_id": atoi(f.msp1)})
+	must(t, code, 200, b)
 }

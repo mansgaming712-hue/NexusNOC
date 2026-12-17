@@ -61,7 +61,7 @@ Paths are relative to `/api/v1`. All of these need a browser session; API tokens
 | `GET /msp/customers` | `msp:read` | The MSP's customers with roll-up counts: monitors (total, paused, up, down, degraded, pending), SNMP devices (total, available, failed, pending), unresolved incidents (open, acknowledged, critical) and agents. |
 | `POST /msp/customers` | `msp:manage` | `{"name": "…"}` (1 to 120 characters, one line) creates a customer under the caller's MSP. 409 `quota` at 500 customers. |
 | `GET /msp/overview` | `msp:read` | Totals across the customers, the customers that need attention (something down, failing or open), and the newest unresolved incidents across them with the customer's name (`limit` 1 to 100, default 50). |
-| `PUT /tenants/{id}/hierarchy` | `tenants:manage` | Super admin: `{"msp": bool, "parent_tenant_id": n or null}` replaces both fields. Refused with 400 or 409 when it would break the one-level hierarchy, leave MSP users in a non-MSP tenant, or put super admins in a customer. |
+| `PUT /tenants/{id}/hierarchy` | `tenants:manage` | Super admin: `{"msp": bool, "parent_tenant_id": n or null}` replaces both fields. Refused with 400 or 409 when it would break the one-level hierarchy, leave MSP users in a non-MSP tenant, or put super admins in a customer; 409 `quota` when the new parent already has 500 customers. |
 
 `POST /tenants` also accepts `"msp": true` or `"parent_tenant_id": n` (not both). The MSP endpoints answer 404
 `not_msp` when the session works in a tenant that is not an MSP (for example while switched into a customer), and 403
