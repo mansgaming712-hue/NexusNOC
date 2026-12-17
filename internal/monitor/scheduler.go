@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
@@ -722,8 +723,8 @@ func runOnce(ctx context.Context, m store.Monitor, pol *policy.Policy) (probe.Re
 
 // Validate checks a monitor's user-supplied fields.
 func Validate(m *store.Monitor, pol *policy.Policy) error {
-	if m.Name == "" || len(m.Name) > 120 {
-		return fmt.Errorf("name is required (max 120 characters)")
+	if m.Name == "" || utf8.RuneCountInString(m.Name) > 120 || strings.ContainsAny(m.Name, "\x00\r\n") {
+		return fmt.Errorf("name is required (max 120 characters, no line breaks)")
 	}
 	if m.IntervalS < int(MinInterval/time.Second) || m.IntervalS > int(MaxInterval/time.Second) {
 		return fmt.Errorf("interval_s must be 1-86400")

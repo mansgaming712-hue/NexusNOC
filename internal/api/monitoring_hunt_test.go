@@ -124,3 +124,23 @@ func TestSLADoesNotCountFutureChecks(t *testing.T) {
 		t.Fatalf("future checks counted as unavailable: %v", b)
 	}
 }
+
+// Monitor names follow the same rule as every other name: at most 120 characters (not bytes), no line breaks or
+// NUL, which would end up in incident titles, notifications and CSV exports.
+func TestMonitorNameRules(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	spec := func(name string) map[string]any {
+		return map[string]any{"name": name, "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 30, "enabled": false}
+	}
+	for _, name := range []string{"edge\nrouter", "edge\x00", "edge\rrouter"} {
+		if code, b, _ := c.do("POST", "/api/v1/monitors", spec(name)); code != 400 {
+			t.Errorf("name %q: %d %v", name, code, b)
+		}
+	}
+	code, b, _ := c.do("POST", "/api/v1/monitors", spec(strings.Repeat("监", 100)))
+	must(t, code, 201, b)
+	if code, b, _ := c.do("POST", "/api/v1/monitors", spec(strings.Repeat("监", 121))); code != 400 {
+		t.Errorf("121 characters: %d %v", code, b)
+	}
+}
