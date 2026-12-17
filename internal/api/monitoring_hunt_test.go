@@ -76,3 +76,23 @@ func TestUpdateMonitorDropsDependencyOnDeletedMonitor(t *testing.T) {
 		t.Fatalf("create with deleted parent: %d %v", code, out)
 	}
 }
+
+// An incident that is still open has resolved_at 0. A report starting at the epoch (from=0, which the API accepts)
+// must not list it as "Resolved" at 1970-01-01.
+func TestISPReportDoesNotResolveOpenIncidentAtEpoch(t *testing.T) {
+	e := newEnv(t)
+	c := e.setup()
+	code, mon, _ := c.do("POST", "/api/v1/monitors", map[string]any{"name": "uplink", "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 60, "enabled": false})
+	must(t, code, 201, mon)
+	id := int64(mon["id"].(float64))
+	if _, err := e.st.DB.Exec("INSERT INTO incidents(tenant_id,monitor_id,fingerprint,title,severity,status,opened_at) VALUES(1,?,'open-fixture','Link down','critical','open',?)", id, time.Now().Add(-time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	code, b, _ := c.do("GET", "/api/v1/reports/isp?from=0&monitor_id="+strconv.FormatInt(id, 10), nil)
+	must(t, code, 200, b)
+	for _, ev := range b["timeline"].([]any) {
+		if strings.HasPrefix(ev.(map[string]any)["observation"].(string), "Resolved:") {
+			t.Fatalf("open incident reported as resolved: %v", ev)
+		}
+	}
+}
