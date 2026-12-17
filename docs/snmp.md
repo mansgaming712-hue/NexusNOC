@@ -59,13 +59,16 @@ point the devices at them, and read the messages under **Monitor → Logs and tr
 What is kept:
 
 - Only packets whose source address is an enrolled SNMP device that is still inside its tenant's target scope.
-  Everything else is dropped and counted. An address enrolled in more than one tenant is dropped too, because the
-  sender can't be told apart. Changes to enrolment or scope apply within 30 seconds.
+  Everything else is dropped and counted. When an address is enrolled in more than one tenant, a trap goes to the
+  device whose community it carries, and syslog goes to the oldest enrolment; both are counted in
+  `nexusnoc_device_events_tenant_conflicts_total`. Changes to enrolment or scope apply within 30 seconds.
 - Traps must carry the device's stored v2c community. SNMPv3 traps, informs and traps for devices enrolled with v3
   are dropped; v3 trap support is not built yet.
-- Each source can send 100 packets a second (bursts of 200); the rest are dropped. Messages are cut to 2,048 bytes,
+- Each source can send 100 syslog messages and 100 traps a second (bursts of 200 each); the rest are dropped. Traps
+  with a wrong community don't count against the limit. Messages are cut to 2,048 bytes,
   traps keep at most 32 variables of 256 characters, and control and invisible formatting characters are removed.
-- Events follow `NEXUSNOC_RETENTION_RAW_DAYS`, with at most 100,000 per tenant (oldest removed first). Removing a
+- Events follow `NEXUSNOC_RETENTION_RAW_DAYS`, with at most 100,000 per tenant. Over that, the oldest are removed from
+  the devices with the most events first, so one noisy device can't push out the others' history. Removing a
   device removes its events.
 
 The receive time is stored, not the time in the message, because device clocks are often wrong. Syslog has no

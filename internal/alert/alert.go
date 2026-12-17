@@ -207,6 +207,7 @@ type Dispatcher interface {
 
 type ruleState struct {
 	breach, clear int
+	missing       int // consecutive successful SNMP polls without this metric
 	lastNotified  time.Time
 }
 
@@ -487,6 +488,66 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 		Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo}, children))
 	if len(children) > 0 {
 		e.RootResolved(ctx, m.TenantID, inc.ID)
+	}
+}
+
+// MonitorGone resolves the active incidents of a deleted monitor. They can no
+// longer recover on their own because the monitor is not observed any more.
+func (e *Engine) MonitorGone(ctx context.Context, tenantID, monitorID int64) {
+	e.retire(ctx, tenantID, "monitor deleted", nil, "r%:m"+strconv.FormatInt(monitorID, 10))
+}
+
+// RuleGone resolves the active incidents of a rule that was deleted or
+// disabled (reason says which). r is the rule as it was, for its channels.
+func (e *Engine) RuleGone(ctx context.Context, tenantID int64, r store.Rule, reason string) {
+	// Fingerprints: Fingerprint for monitors, snmpPrefix and watchPrefix + rule id.
+	e.retire(ctx, tenantID, reason, &r, fmt.Sprintf("r%d:m%%", r.ID), fmt.Sprintf("snmp:%d:%%:%d", tenantID, r.ID), fmt.Sprintf("bgp:%d:%%:%d", tenantID, r.ID))
+}
+
+// retire resolves the tenant's active incidents whose fingerprint matches one
+// of patterns (SQL LIKE), records why, and notifies like a recovery. rule
+// supplies the channels when the incident's rule may already be deleted.
+func (e *Engine) retire(ctx context.Context, tenantID int64, reason string, rule *store.Rule, patterns ...string) {
+	incs, err := e.Store.ActiveIncidentsLike(ctx, tenantID, patterns...)
+	if err != nil {
+		return
+	}
+	var roots []int64
+	defer func() {
+		for _, id := range roots {
+			e.RootResolved(ctx, tenantID, id)
+		}
+	}()
+	for i := range incs {
+		inc := &incs[i]
+		if err := e.Store.ResolveIncident(ctx, tenantID, inc.ID); err != nil {
+			continue
+		}
+		e.mu.Lock()
+		delete(e.state, inc.Fingerprint)
+		e.mu.Unlock()
+		msg := "Resolved: " + reason
+		inc.Status = store.IncidentResolved
+		if inc.Silent {
+			// A correlated alert never notified on its own, so it doesn't notify its end either.
+			_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: tenantID, IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg + ". No notification: this alert was correlated and never notified on its own."})
+			e.publish(tenantID, "incident.resolved", inc)
+			e.hook(tenantID, inc.ID, "resolved", msg)
+			continue
+		}
+		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: tenantID, IncidentID: inc.ID, Kind: "resolved", Actor: "system", Message: msg})
+		e.publish(tenantID, "incident.resolved", inc)
+		e.hook(tenantID, inc.ID, "resolved", msg)
+		// Alerts correlated to this root are re-checked on their own, as when a root recovers.
+		roots = append(roots, inc.ID)
+		r := rule
+		if r == nil && inc.RuleID != nil {
+			r, _ = e.Store.GetRule(ctx, tenantID, *inc.RuleID)
+		}
+		if r != nil {
+			e.send(ctx, tenantID, r.ChannelIDs, inc.ID, notify.Message{Event: "incident.resolved", Title: inc.Title + ": resolved (" + reason + ")", Severity: inc.Severity,
+				Status: store.IncidentResolved, Body: msg, Incident: inc.ID, At: e.Now(), Demo: e.Demo})
+		}
 	}
 }
 

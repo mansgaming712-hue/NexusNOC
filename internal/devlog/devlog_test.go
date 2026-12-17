@@ -206,10 +206,44 @@ func TestHandleAttribution(t *testing.T) {
 	if r.Handle(KindSyslog, ip("10.0.0.3"), []byte("<13>hi")) || r.M.Unknown.Load() != 1 {
 		t.Fatal("unknown source accepted")
 	}
-	if r.Handle(KindSyslog, ip("10.0.0.9"), []byte("<13>hi")) || r.M.Unknown.Load() != 2 {
-		t.Fatal("address enrolled in two tenants accepted")
+	// An address enrolled in two tenants: syslog goes to the oldest enrolment
+	// and the community picks the device for a trap, so a later enrolment in
+	// another tenant can't mute the first.
+	if !r.Handle(KindSyslog, ip("10.0.0.9"), []byte("<13>hi")) || r.M.Conflicts.Load() != 1 {
+		t.Fatal("syslog from an address enrolled in two tenants refused")
 	}
-	if r.Handle(KindTrap, ip("10.0.0.2"), v2trap(t, "pub-a", ".1.3.6.1.6.3.1.1.5.1")) || r.M.BadCommunity.Load() != 1 {
+	if ev := <-r.q; ev.tenant != f.a || ev.Device != f.sources[2].Device {
+		t.Fatalf("shared syslog went to tenant %d device %d", ev.tenant, ev.Device)
+	}
+	for _, c := range []struct {
+		community string
+		src       snmp.Source
+	}{{"pub-b", f.sources[3]}, {"pub-a", f.sources[2]}} {
+		if !r.Handle(KindTrap, ip("10.0.0.9"), v2trap(t, c.community, ".1.3.6.1.6.3.1.1.5.1")) {
+			t.Fatalf("trap with %s from a shared address refused", c.community)
+		}
+		if ev := <-r.q; ev.tenant != c.src.Tenant || ev.Device != c.src.Device {
+			t.Fatalf("trap with %s went to tenant %d device %d", c.community, ev.tenant, ev.Device)
+		}
+	}
+	if r.Handle(KindTrap, ip("10.0.0.9"), v2trap(t, "pub-x", ".1.3.6.1.6.3.1.1.5.1")) || r.M.BadCommunity.Load() != 1 {
+		t.Fatal("trap with an unknown community accepted from a shared address")
+	}
+	// The oldest enrolment wins whatever order the directory lists them in.
+	f.sources[2], f.sources[3] = f.sources[3], f.sources[2]
+	r.Reload(context.Background())
+	if !r.Handle(KindSyslog, ip("10.0.0.9"), []byte("<13>hi")) {
+		t.Fatal("shared syslog refused")
+	}
+	if ev := <-r.q; ev.tenant != f.a {
+		t.Fatalf("shared syslog went to tenant %d after reordering", ev.tenant)
+	}
+	f.sources[2], f.sources[3] = f.sources[3], f.sources[2]
+	r.Reload(context.Background())
+	if r.M.Unknown.Load() != 1 || r.M.Conflicts.Load() != 4 {
+		t.Fatalf("unknown %d conflicts %d", r.M.Unknown.Load(), r.M.Conflicts.Load())
+	}
+	if r.Handle(KindTrap, ip("10.0.0.2"), v2trap(t, "pub-a", ".1.3.6.1.6.3.1.1.5.1")) || r.M.BadCommunity.Load() != 2 {
 		t.Fatal("trap with another tenant's community accepted")
 	}
 	if !r.Handle(KindTrap, ip("10.0.0.2"), v2trap(t, "pub-b", ".1.3.6.1.6.3.1.1.5.1")) {
@@ -267,6 +301,113 @@ func TestRateLimit(t *testing.T) {
 	r.Handle(KindSyslog, netip.MustParseAddr("192.0.2.1"), []byte("<13>x"))
 	if len(r.buckets) != 1 {
 		t.Fatalf("%d buckets", len(r.buckets))
+	}
+}
+
+func TestSpoofedFloodDoesNotMuteTraps(t *testing.T) {
+	f := setup(t)
+	now := time.Unix(1000, 0)
+	r := f.receiver()
+	r.Now = func() time.Time { return now }
+	r.Reload(context.Background())
+	src := netip.MustParseAddr("127.0.0.1")
+	// A blind spoofer sends far more than the burst with wrong communities,
+	// junk and syslog from the device's address, all in the same instant.
+	for range 300 {
+		r.Handle(KindTrap, src, v2trap(t, "guess", ".1.3.6.1.6.3.1.1.5.3"))
+		r.Handle(KindTrap, src, []byte("junk"))
+		r.Handle(KindSyslog, src, []byte("<13>spoofed"))
+	}
+	if r.M.BadCommunity.Load() != 300 || r.M.RateLimited.Load() != 100 {
+		t.Fatalf("bad community %d, rate limited %d", r.M.BadCommunity.Load(), r.M.RateLimited.Load())
+	}
+	if !r.Handle(KindTrap, src, v2trap(t, "pub-a", ".1.3.6.1.6.3.1.1.5.3")) {
+		t.Fatal("genuine trap muted by a spoofed flood")
+	}
+	// Traps that match still have a limit of their own.
+	for range 300 {
+		r.Handle(KindTrap, src, v2trap(t, "pub-a", ".1.3.6.1.6.3.1.1.5.3"))
+	}
+	if r.M.RateLimited.Load() != 201 {
+		t.Fatalf("rate limited %d", r.M.RateLimited.Load())
+	}
+}
+
+func TestReloadBeforeRun(t *testing.T) {
+	f := setup(t)
+	r := f.receiver()
+	r.Reload(context.Background())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx, nil, nil); close(done) }()
+	defer func() { cancel(); <-done }()
+	if !r.Handle(KindSyslog, netip.MustParseAddr("127.0.0.1"), []byte("<13>hi")) {
+		t.Fatal("directory loaded before Run was lost")
+	}
+}
+
+func TestPeekHeader(t *testing.T) {
+	for _, c := range []string{"", "pub"} {
+		if v, got, ok := peekHeader(v2trap(t, c, ".1.3.6.1.6.3.1.1.5.1")); !ok || v != int(gosnmp.Version2c) || string(got) != c {
+			t.Fatalf("community %q read as %q %v", c, got, ok)
+		}
+	}
+	// Long-form lengths, as other encoders write a 300-byte community.
+	long := strings.Repeat("c", 300)
+	b := append([]byte{0x30, 0x82, 0x01, 0x33, 0x02, 0x01, 0x01, 0x04, 0x82, 0x01, 0x2c}, long...)
+	if v, got, ok := peekHeader(b); !ok || v != 1 || string(got) != long {
+		t.Fatalf("long community read as %d bytes, %v", len(got), ok)
+	}
+	for i := range len(b) {
+		if _, _, ok := peekHeader(b[:i]); ok {
+			t.Fatalf("header read from %d bytes", i)
+		}
+	}
+	if v, _, ok := peekHeader([]byte{0x30, 0x10, 0x02, 0x01, 0x03, 0x30, 0x00}); ok || v != 3 {
+		t.Fatalf("v3 = %d %v", v, ok)
+	}
+}
+
+func TestTrimIsFairPerDevice(t *testing.T) {
+	f := setup(t)
+	r := f.receiver()
+	r.TenantCap = 10
+	r.setup()
+	add := func(dev int64, n int) {
+		var evs []Event
+		for range n {
+			evs = append(evs, Event{tenant: f.a, Device: dev, Kind: KindSyslog, Message: "x", TS: r.Now().UnixMilli(), Detail: []Varbind{}})
+		}
+		if err := r.insert(context.Background(), evs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quiet, other := f.sources[2].Device, f.devA
+	add(quiet, 3)
+	add(other, 5)
+	// A flood from one device after the others have logged.
+	var loud int64
+	if err := f.db.QueryRow(`INSERT INTO snmp_devices(tenant_id,name,address,port,interval_s,timeout_s,retries,walk_mode,version,sealed)
+		VALUES(?,'loud','10.0.0.7',161,60,5,1,'standard','2c','x') RETURNING id`, f.a).Scan(&loud); err != nil {
+		t.Fatal(err)
+	}
+	add(loud, 50)
+	r.prune(context.Background())
+	got := map[int64]int{}
+	rows, err := f.db.Query(`SELECT device_id,COUNT(*) FROM device_events WHERE tenant_id=? GROUP BY device_id`, f.a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var d int64
+		var n int
+		_ = rows.Scan(&d, &n)
+		got[d] = n
+	}
+	_ = rows.Close()
+	// 10 shared by 3 devices: the quiet one keeps its 3, the other two get 3 each.
+	if got[quiet] != 3 || got[other] != 3 || got[loud] != 3 {
+		t.Fatalf("kept %v", got)
 	}
 }
 

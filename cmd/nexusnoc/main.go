@@ -288,9 +288,14 @@ func serve() error {
 	}
 	policyFor = scopes.For
 
+	// Background workers run on their own context, cancelled only after the
+	// HTTP server has stopped, so what it accepts while draining (agent
+	// results, alerts) is still written and delivered.
+	wctx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
 	h := hub.New()
 	sender := &notify.Sender{Policy: pol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
-	queue := alert.NewQueue(ctx, st, box, sender, 4)
+	queue := alert.NewQueue(wctx, st, box, sender, 4)
 	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
@@ -300,7 +305,7 @@ func serve() error {
 			ServiceNowURL: cfg.Tickets.ServiceNowURL, ServiceNowUser: cfg.Tickets.ServiceNowUser,
 			ServiceNowPassword: cfg.Tickets.ServiceNowPassword, ServiceNowToken: cfg.Tickets.ServiceNowToken},
 		CorrelationKey: ticket.InstallationKey(cfg.SecretKey), PublicURL: cfg.PublicURL, Demo: cfg.Demo, Log: log, Retention: cfg.AggRetention}
-	tickets.Start(ctx, 4)
+	tickets.Start(wctx, 4)
 	engine.Hook = tickets
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
 	sched.PolicyFor = policyFor
@@ -326,6 +331,7 @@ func serve() error {
 	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	httpSrv.RegisterOnShutdown(srv.CloseStreams)
 
 	syslogConn, trapConn, err := listenDeviceEvents(cfg, log)
 	if err != nil {
@@ -347,14 +353,14 @@ func serve() error {
 		workers++
 		go func() { run(); done <- struct{}{} }()
 	}
-	start(func() { srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) }) })
-	start(func() { srv.SNMP.Run(ctx) })
-	start(func() { sched.Run(ctx) })
-	start(func() { runner.Run(ctx) })
-	start(func() { srv.Scans.Run(ctx) })
-	start(func() { srv.DevLog.Run(ctx, syslogConn, trapConn) })
-	start(func() { srv.Flows.Run(ctx, flowConns) })
-	start(func() { engine.RunCorrelation(ctx) })
+	start(func() { srv.Watches.Run(wctx, func(err error) { log.Error("routing watch worker", "error", err) }) })
+	start(func() { srv.SNMP.Run(wctx) })
+	start(func() { sched.Run(wctx) })
+	start(func() { runner.Run(wctx) })
+	start(func() { srv.Scans.Run(wctx) })
+	start(func() { srv.DevLog.Run(wctx, syslogConn, trapConn) })
+	start(func() { srv.Flows.Run(wctx, flowConns) })
+	start(func() { engine.RunCorrelation(wctx) })
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -368,21 +374,27 @@ func serve() error {
 			errc <- err
 		}
 	}()
+	var serveErr error
 	select {
-	case err := <-errc:
+	case serveErr = <-errc:
 		stop()
-		return err
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
+	// Only now stop the workers: the scheduler flushes every sample it
+	// accepted, including results agents sent while the server drained.
+	stopWorkers()
 	for range workers {
 		<-done
 	}
 	queue.Wait()
 	tickets.Wait()
+	if serveErr != nil {
+		return serveErr
+	}
 	if fenced != nil {
 		return fenced
 	}

@@ -89,6 +89,18 @@ func Validate(kind string, c Config) error {
 	return nil
 }
 
+// Errors whose text NexusNOC wrote itself, so it may be shown to a tenant as is.
+var (
+	ErrNoSTARTTLS = errors.New("smtp server does not offer STARTTLS")
+	ErrRedirect   = errors.New("redirects are not followed")
+	ErrBadURL     = errors.New("invalid channel URL")
+)
+
+// StatusError is a non-2xx HTTP reply from a channel's endpoint.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("http %d", e.Code) }
+
 // Message is a rendered notification.
 type Message struct {
 	Event    string    `json:"event"` // incident.opened, incident.resolved, test
@@ -147,7 +159,7 @@ func Client(p *policy.Policy, timeout time.Duration) *http.Client {
 			TLSClientConfig:   pqtls.Client(tls.VersionTLS12),
 			DisableKeepAlives: true,
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are not followed") },
+		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect },
 	}
 }
 
@@ -165,7 +177,7 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(b))
 	if err != nil {
-		return errors.New("invalid channel URL")
+		return ErrBadURL
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "NexusNOC-notify/1")
@@ -182,7 +194,7 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("http %d", resp.StatusCode)
+		return &StatusError{Code: resp.StatusCode}
 	}
 	return nil
 }
@@ -297,7 +309,7 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 				return err
 			}
 		} else if !s.SMTPInsecure {
-			return errors.New("smtp server does not offer STARTTLS")
+			return ErrNoSTARTTLS
 		}
 	}
 	if c.Username != "" {

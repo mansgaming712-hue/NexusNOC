@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -61,16 +62,17 @@ func TestAgentEnrolAssignAndReport(t *testing.T) {
 	now := time.Now().UnixMilli()
 	rtt := int64(1500)
 	code, b, _ = ac.do("POST", "/api/v1/agent/results", agent.ResultBatch{Results: []agent.Result{
-		{MonitorID: mid, TS: now - 2000, OK: true, RTTus: &rtt},
-		{MonitorID: mid, TS: now - 1000, OK: false, Error: "connection refused"},
-		{MonitorID: mid, TS: now - 1000, OK: false, Error: "resent"},                // duplicate
+		{MonitorID: mid, TS: now - 60_000, OK: true, RTTus: &rtt},
+		{MonitorID: mid, TS: now - 30_000, OK: false, Error: "connection refused"},
+		{MonitorID: mid, TS: now - 30_000, OK: false, Error: "resent"},              // duplicate
+		{MonitorID: mid, TS: now - 20_000, OK: false, Error: "too soon"},            // under half the 30 s interval
 		{MonitorID: mid + 999, TS: now, OK: false},                                  // not assigned
 		{MonitorID: mid, TS: now, OK: true},                                         // ok without rtt
 		{MonitorID: mid, TS: now + 3_600_000, OK: false},                            // from the future
 		{MonitorID: mid, TS: now, OK: false, Detail: map[string]any{"x": []any{1}}}, // nested detail
 	}})
 	must(t, code, 200, b)
-	if b["accepted"] != float64(2) || b["duplicate"] != float64(1) || len(b["rejected"].([]any)) != 4 {
+	if b["accepted"] != float64(2) || b["duplicate"] != float64(1) || len(b["rejected"].([]any)) != 5 {
 		t.Fatalf("results %v", b)
 	}
 	code, b, _ = owner.do("GET", "/api/v1/monitors/"+strconv.FormatInt(mid, 10), nil)
@@ -237,4 +239,89 @@ func TestAgentClientEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
+}
+
+// An agent can't flood a check with backdated results, and a tenant's agents
+// share a per-minute budget of result rows.
+func TestAgentResultFloodAndQuota(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	aid, cred := enrolAgent(t, owner, "Flood")
+	mid := agentMonitor(t, owner, aid, "10.1.2.3")
+	e.api.Sched.Reconcile(context.Background())
+	ac := e.client()
+	ac.auth = cred
+	base := time.Now().Add(-10 * time.Minute).UnixMilli()
+	batch := make([]agent.Result, agent.MaxBatch)
+	for i := range batch {
+		batch[i] = agent.Result{MonitorID: mid, TS: base + int64(i)*1000, OK: false}
+	}
+	code, b, _ := ac.do("POST", "/api/v1/agent/results", agent.ResultBatch{Results: batch})
+	must(t, code, 200, b)
+	// A 30 s check: one result per 15 s at most, the rest refused (not dropped silently).
+	if b["accepted"] != float64(34) || len(b["rejected"].([]any)) != agent.MaxBatch-34 {
+		t.Fatalf("flood: accepted %v, rejected %d", b["accepted"], len(b["rejected"].([]any)))
+	}
+
+	e.api.agentRows = newQuota(3, time.Minute)
+	now := time.Now().UnixMilli()
+	two := []agent.Result{{MonitorID: mid, TS: now - 30_000, OK: false}, {MonitorID: mid, TS: now, OK: false}}
+	code, b, _ = ac.do("POST", "/api/v1/agent/results", agent.ResultBatch{Results: two})
+	must(t, code, 200, b)
+	code, b, hdr := ac.do("POST", "/api/v1/agent/results", agent.ResultBatch{Results: two})
+	if code != 429 || hdr.Get("Retry-After") == "" {
+		t.Fatalf("tenant row quota: %d %v", code, b)
+	}
+}
+
+// Results the scheduler can no longer store are answered with a retryable
+// status, so the agent keeps them instead of deleting them.
+func TestAgentResultsRefusedWhileStopping(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	aid, cred := enrolAgent(t, owner, "Late")
+	mid := agentMonitor(t, owner, aid, "10.1.2.3")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.api.Sched.Run(ctx); close(done) }()
+	time.Sleep(200 * time.Millisecond) // first reconcile
+	cancel()
+	<-done
+	ac := e.client()
+	ac.auth = cred
+	code, b, hdr := ac.do("POST", "/api/v1/agent/results", agent.ResultBatch{Results: []agent.Result{{MonitorID: mid, TS: time.Now().UnixMilli(), OK: false}}})
+	if code != 503 || hdr.Get("Retry-After") == "" {
+		t.Fatalf("result after the scheduler stopped: %d %v", code, b)
+	}
+}
+
+// Shutting the HTTP server down ends open live streams at once instead of
+// waiting out the shutdown timeout.
+func TestShutdownEndsLiveStreams(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	e.srv.Config.RegisterOnShutdown(e.api.CloseStreams)
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/v1/events", nil)
+	req.Header.Set("Origin", e.srv.URL)
+	resp, err := owner.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("events: %d", resp.StatusCode)
+	}
+	first := make([]byte, 64)
+	if _, err := resp.Body.Read(first); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := e.srv.Config.Shutdown(ctx); err != nil {
+		t.Fatalf("shutdown with an open stream: %v after %v", err, time.Since(start))
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("stream did not end cleanly: %v", err)
+	}
 }

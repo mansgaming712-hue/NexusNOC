@@ -55,6 +55,11 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "csrf", "cross-origin request refused")
 		return
 	}
+	// Setup needs no credentials, so a page reached under another DNS name (DNS rebinding) must not be able to run it.
+	if !s.hostAllowed(r) {
+		fail(w, http.StatusForbidden, "host_not_allowed", "open setup through the NEXUSNOC_PUBLIC_URL host, localhost or the server's IP address")
+		return
+	}
 	var req setupReq
 	if !decode(w, r, &req) {
 		return
@@ -381,11 +386,16 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	if !s.passwordAttempt(w, p) {
+		return
+	}
 	if ok, _ := auth.VerifyPassword(req.Current, p.User.PasswordHash); !ok {
+		s.passwordFailed(r, p)
 		s.audit(r, "auth.password_change", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "current password is wrong")
 		return
 	}
+	s.loginIP.refund(passwordKey(p))
 	if err := auth.PasswordPolicy(req.New, p.User.Email); err != nil {
 		bad(w, err.Error())
 		return
@@ -402,6 +412,28 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func passwordKey(p *principal) string { return "pw:" + strconv.FormatInt(p.User.ID, 10) }
+
+// passwordAttempt limits password re-checks by a signed-in user (password change, turning MFA off) the way sign-in
+// is limited, so a stolen session cannot guess the password at full speed. A locked account is refused outright.
+func (s *Server) passwordAttempt(w http.ResponseWriter, p *principal) bool {
+	if !s.loginIP.allow(passwordKey(p)) || p.User.LockedUntil > store.Now() {
+		w.Header().Set("Retry-After", "300")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "too many attempts; try again in a few minutes")
+		return false
+	}
+	return true
+}
+
+// passwordFailed counts a wrong password from a signed-in user toward the account lockout.
+func (s *Server) passwordFailed(r *http.Request, p *principal) {
+	ctx := r.Context()
+	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
+		_ = s.Store.SetLock(ctx, p.User.ID, store.Now()+LockFor.Milliseconds())
+		s.audit(r, "auth.lockout", "", "locked")
+	}
 }
 
 func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
@@ -477,6 +509,9 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if !s.passwordAttempt(w, p) {
+		return
+	}
 	// An account created by directory (LDAP) sign-in has no local password;
 	// for it the second factor alone confirms the change.
 	passwordOK := p.User.PasswordHash == ""
@@ -484,10 +519,13 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
 	}
 	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
+		s.passwordFailed(r, p)
 		s.audit(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
+	s.loginIP.refund(passwordKey(p))
+	_ = s.Store.ClearLoginFailures(ctx, p.User.ID, store.Now())
 	if err := s.Store.SetMFA(ctx, p.User, false, nil, p.Session.IDHash); err != nil {
 		storeErr(w, s, err)
 		return

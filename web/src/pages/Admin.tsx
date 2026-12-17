@@ -711,9 +711,10 @@ interface SystemInfo {
   demo: boolean;
   capabilities: Record<string, boolean>;
   crypto: Record<string, string | boolean>;
-  scheduler: Record<string, number>;
-  notifications: Record<string, number>;
-  live: Record<string, number>;
+  // Instance-wide counters; only sent to callers with settings:manage.
+  scheduler?: Record<string, number>;
+  notifications?: Record<string, number>;
+  live?: Record<string, number>;
   retention: { raw_days: number; aggregate_days: number };
 }
 
@@ -769,17 +770,25 @@ export function SystemPage() {
                 </div>
               )}
             </Card>
-            <Card title="Scheduler">
-              <KV obj={sys.scheduler} />
-            </Card>
-            <div className="stack">
-              <Card title="Notifications">
-                <KV obj={sys.notifications} />
+            {sys.scheduler && (
+              <Card title="Scheduler">
+                <KV obj={sys.scheduler} />
               </Card>
-              <Card title="Live stream">
-                <KV obj={sys.live} />
-              </Card>
-            </div>
+            )}
+            {(sys.notifications || sys.live) && (
+              <div className="stack">
+                {sys.notifications && (
+                  <Card title="Notifications">
+                    <KV obj={sys.notifications} />
+                  </Card>
+                )}
+                {sys.live && (
+                  <Card title="Live stream">
+                    <KV obj={sys.live} />
+                  </Card>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Async>

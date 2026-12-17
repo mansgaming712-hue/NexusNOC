@@ -30,6 +30,10 @@ const (
 	KeepPerTenant = 20
 	DefaultRate   = 20 // addresses per second per scan
 	DefaultActive = 2  // scans running at once on this server
+	// WaitHold is how long a tenant refused for want of a slot keeps a claim
+	// on the next free one, so slots rotate between tenants instead of going
+	// back to whoever just finished.
+	WaitHold = 10 * time.Minute
 )
 
 // DefaultPorts are tried when a scan names none.
@@ -40,6 +44,7 @@ var (
 	ErrNotAllowed   = errors.New("no address in this range is authorized for active scanning; add it to NEXUSNOC_ALLOW_CIDRS or the tenant's target scope")
 	ErrBusy         = errors.New("a scan is already running for this tenant")
 	ErrServerBusy   = errors.New("the server is already running its maximum number of scans")
+	ErrWaitTurn     = errors.New("other tenants are waiting for a scan slot; try again in a few minutes")
 	ErrBadPorts     = errors.New("ports must be 1 to 65535, at most 8")
 	ErrNotFound     = errors.New("scan not found")
 	ErrNotRunning   = errors.New("scan is not running")
@@ -87,6 +92,7 @@ type Runner struct {
 	base     context.Context
 	active   map[int64]context.CancelFunc // scan id
 	byTenant map[int64]int64              // tenant -> running scan id
+	waiting  map[int64]time.Time          // tenant -> when it was last refused a slot
 	wg       sync.WaitGroup
 }
 
@@ -182,7 +188,7 @@ func (r *Runner) Start(ctx context.Context, tenantID, userID int64, prefix netip
 		return Scan{}, ErrShuttingDown
 	}
 	if r.active == nil {
-		r.active, r.byTenant = map[int64]context.CancelFunc{}, map[int64]int64{}
+		r.active, r.byTenant, r.waiting = map[int64]context.CancelFunc{}, map[int64]int64{}, map[int64]time.Time{}
 	}
 	if _, busy := r.byTenant[tenantID]; busy {
 		return Scan{}, ErrBusy
@@ -192,7 +198,13 @@ func (r *Runner) Start(ctx context.Context, tenantID, userID int64, prefix netip
 		maxActive = DefaultActive
 	}
 	if len(r.active) >= maxActive {
+		r.waiting[tenantID] = time.Now()
 		return Scan{}, ErrServerBusy
+	}
+	// Free slots go first to tenants that were refused one recently.
+	if _, waited := r.waiting[tenantID]; !waited && r.othersWaitingLocked(tenantID) >= maxActive-len(r.active) {
+		r.waiting[tenantID] = time.Now()
+		return Scan{}, ErrWaitTurn
 	}
 	pj, _ := json.Marshal(ports)
 	now := time.Now().UnixMilli()
@@ -207,12 +219,28 @@ func (r *Runner) Start(ctx context.Context, tenantID, userID int64, prefix netip
 	}
 	// Keep the newest scans per tenant; older ones and their hits go.
 	_, _ = r.DB.ExecContext(ctx, `DELETE FROM discovery_scans WHERE tenant_id=? AND status<>'running' AND id NOT IN (SELECT id FROM discovery_scans WHERE tenant_id=? ORDER BY id DESC LIMIT ?)`, tenantID, tenantID, KeepPerTenant)
+	delete(r.waiting, tenantID)
 	sctx, cancel := context.WithCancel(r.base)
 	r.active[sc.ID] = cancel
 	r.byTenant[tenantID] = sc.ID
 	r.wg.Add(1)
 	go r.run(sctx, tenantID, sc, targets, pol)
 	return sc, nil
+}
+
+// othersWaitingLocked counts tenants other than tenantID still holding a claim
+// on a free slot, and forgets expired claims.
+func (r *Runner) othersWaitingLocked(tenantID int64) int {
+	n := 0
+	for t, at := range r.waiting {
+		switch {
+		case time.Since(at) > WaitHold:
+			delete(r.waiting, t)
+		case t != tenantID:
+			n++
+		}
+	}
+	return n
 }
 
 // Cancel stops a running scan of tenantID.

@@ -2,13 +2,16 @@
 // enrolled SNMP devices and keeps them per tenant.
 //
 // UDP has no handshake, so the only thing tying a packet to a tenant is its
-// source address. A packet is kept only when that address belongs to exactly
-// one tenant's enrolled SNMP device that is still inside the tenant's managed
-// scope. Traps must also carry the device's stored v2c community. Everything
-// else is counted and dropped.
+// source address. A packet is kept only when that address belongs to an
+// enrolled SNMP device that is still inside its tenant's managed scope. Traps
+// must also carry the device's stored v2c community, which picks the device
+// when the address is enrolled more than once. Syslog has no secret, so from an
+// address enrolled in more than one tenant it goes to the oldest enrolment and
+// is counted as a conflict. Everything else is counted and dropped.
 package devlog
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"database/sql"
@@ -18,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -67,7 +71,8 @@ type Event struct {
 type Metrics struct {
 	Received      atomic.Int64
 	Stored        atomic.Int64
-	Unknown       atomic.Int64 // source not enrolled, out of scope, or enrolled in more than one tenant
+	Unknown       atomic.Int64 // source not enrolled or out of scope
+	Conflicts     atomic.Int64 // kept packets from an address enrolled in more than one tenant
 	BadCommunity  atomic.Int64
 	Unsupported   atomic.Int64 // SNMPv3 traps and informs
 	Malformed     atomic.Int64
@@ -85,7 +90,7 @@ type Receiver struct {
 	Retention time.Duration
 	TenantCap int           // newest events kept per tenant; default 100000
 	Refresh   time.Duration // how often Sources is reread; default 30s
-	Rate      float64       // packets per second per source; default 100
+	Rate      float64       // packets per second per source and kind; default 100
 	Burst     float64       // default 200
 	Log       *slog.Logger
 	Now       func() time.Time
@@ -98,8 +103,15 @@ type Receiver struct {
 	mu      sync.RWMutex
 	dir     map[netip.Addr][]snmp.Source
 	bmu     sync.Mutex
-	buckets map[netip.Addr]*bucket
+	buckets map[bucketKey]*bucket
 	q       chan Event
+}
+
+// bucketKey keeps syslog and traps from one address apart, so a syslog flood
+// (which anyone can spoof) can't use up a device's trap allowance.
+type bucketKey struct {
+	kind string
+	addr netip.Addr
 }
 
 type bucket struct {
@@ -131,7 +143,7 @@ func (r *Receiver) setup() {
 			r.Now = time.Now
 		}
 		r.dir = map[netip.Addr][]snmp.Source{}
-		r.buckets = map[netip.Addr]*bucket{}
+		r.buckets = map[bucketKey]*bucket{}
 		r.q = make(chan Event, 4096)
 	})
 }
@@ -238,43 +250,46 @@ func (r *Receiver) Reload(ctx context.Context) {
 		}
 		dir[a.Unmap()] = append(dir[a.Unmap()], s)
 	}
+	// Oldest enrolment first: it wins syslog from a shared address and is
+	// tried first for traps.
+	for _, l := range dir {
+		slices.SortFunc(l, func(x, y snmp.Source) int { return cmp.Compare(x.Device, y.Device) })
+	}
 	r.mu.Lock()
 	r.dir = dir
 	r.mu.Unlock()
 	r.bmu.Lock()
-	for a := range r.buckets {
-		if _, ok := dir[a]; !ok {
-			delete(r.buckets, a)
+	for k := range r.buckets {
+		if _, ok := dir[k.addr]; !ok {
+			delete(r.buckets, k)
 		}
 	}
 	r.bmu.Unlock()
 }
 
-// lookup returns the devices enrolled at addr, all in one tenant, or nil
-// when the address is unknown or claimed by more than one tenant.
-func (r *Receiver) lookup(addr netip.Addr) []snmp.Source {
+// lookup returns the devices enrolled at addr, oldest first, and whether
+// they belong to more than one tenant.
+func (r *Receiver) lookup(addr netip.Addr) (list []snmp.Source, shared bool) {
 	r.mu.RLock()
-	list := r.dir[addr]
+	list = r.dir[addr]
 	r.mu.RUnlock()
-	if len(list) == 0 {
-		return nil
-	}
-	for _, s := range list[1:] {
+	for _, s := range list {
 		if s.Tenant != list[0].Tenant {
-			return nil
+			return list, true
 		}
 	}
-	return list
+	return list, false
 }
 
-func (r *Receiver) allow(addr netip.Addr) bool {
+func (r *Receiver) allow(kind string, addr netip.Addr) bool {
 	now := r.Now()
 	r.bmu.Lock()
 	defer r.bmu.Unlock()
-	b := r.buckets[addr]
+	k := bucketKey{kind, addr}
+	b := r.buckets[k]
 	if b == nil {
 		b = &bucket{tokens: r.Burst, last: now}
-		r.buckets[addr] = b
+		r.buckets[k] = b
 	}
 	if el := now.Sub(b.last).Seconds(); el > 0 {
 		b.tokens = min(r.Burst, b.tokens+el*r.Rate)
@@ -289,21 +304,26 @@ func (r *Receiver) allow(addr netip.Addr) bool {
 
 // Handle checks and queues one packet from addr. It reports whether the
 // packet was queued.
+//
+// A trap is charged to its source's rate limit only once its community
+// matches, and the community is read from the message header before the trap
+// is decoded. So traps with a wrong community, which anyone can spoof, cost
+// little and can't use up the allowance of the device's genuine traps.
 func (r *Receiver) Handle(kind string, addr netip.Addr, pkt []byte) bool {
 	r.setup()
 	r.M.Received.Add(1)
-	devs := r.lookup(addr)
+	devs, shared := r.lookup(addr)
 	if len(devs) == 0 {
 		r.M.Unknown.Add(1)
-		return false
-	}
-	if !r.allow(addr) {
-		r.M.RateLimited.Add(1)
 		return false
 	}
 	ev := Event{Kind: kind, Source: addr.String(), TS: r.Now().UnixMilli(), Detail: []Varbind{}}
 	switch kind {
 	case KindSyslog:
+		if !r.allow(kind, addr) {
+			r.M.RateLimited.Add(1)
+			return false
+		}
 		sev, fac, msg, ok := ParseSyslog(pkt)
 		if !ok {
 			r.M.Malformed.Add(1)
@@ -312,19 +332,18 @@ func (r *Receiver) Handle(kind string, addr netip.Addr, pkt []byte) bool {
 		ev.Severity, ev.Facility, ev.Message = sev, fac, msg
 		ev.tenant, ev.Device = devs[0].Tenant, devs[0].Device
 	case KindTrap:
-		t, err := ParseTrap(pkt)
+		v, community, ok := peekHeader(pkt)
 		switch {
-		case errors.Is(err, ErrUnsupported):
+		case v == int(gosnmp.Version3):
 			r.M.Unsupported.Add(1)
 			return false
-		case err != nil:
+		case !ok || (v != int(gosnmp.Version1) && v != int(gosnmp.Version2c)):
 			r.M.Malformed.Add(1)
 			return false
 		}
 		var dev *snmp.Source
 		for i := range devs {
-			c := devs[i].Community
-			if c != "" && subtle.ConstantTimeCompare([]byte(c), []byte(t.Community)) == 1 {
+			if match(devs[i].Community, community) {
 				dev = &devs[i]
 				break
 			}
@@ -333,10 +352,29 @@ func (r *Receiver) Handle(kind string, addr netip.Addr, pkt []byte) bool {
 			r.M.BadCommunity.Add(1)
 			return false
 		}
+		if !r.allow(kind, addr) {
+			r.M.RateLimited.Add(1)
+			return false
+		}
+		t, err := ParseTrap(pkt)
+		switch {
+		case errors.Is(err, ErrUnsupported):
+			r.M.Unsupported.Add(1)
+			return false
+		case err != nil:
+			r.M.Malformed.Add(1)
+			return false
+		case !match(dev.Community, []byte(t.Community)):
+			r.M.BadCommunity.Add(1)
+			return false
+		}
 		ev.Severity, ev.Facility, ev.Message, ev.Detail = t.Severity, -1, t.Message, t.Varbinds
 		ev.tenant, ev.Device = dev.Tenant, dev.Device
 	default:
 		return false
+	}
+	if shared {
+		r.M.Conflicts.Add(1)
 	}
 	select {
 	case r.q <- ev:
@@ -443,8 +481,42 @@ func (r *Receiver) prune(ctx context.Context) {
 	}
 	_ = rows.Close()
 	for _, t := range over {
-		_, _ = r.DB.ExecContext(ctx, `DELETE FROM device_events WHERE tenant_id=? AND id<=(
-			SELECT id FROM device_events WHERE tenant_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)`, t, t, r.TenantCap)
+		r.trim(ctx, t)
+	}
+}
+
+// trim brings a tenant back under TenantCap. Each device keeps an equal share
+// of the cap, and what a quiet device leaves unused goes to the others, so one
+// noisy (or spoofed) source wears out its own history, not its neighbours'.
+func (r *Receiver) trim(ctx context.Context, tenant int64) {
+	rows, err := r.DB.QueryContext(ctx, `SELECT device_id,COUNT(*) FROM device_events WHERE tenant_id=? GROUP BY device_id`, tenant)
+	if err != nil {
+		return
+	}
+	type count struct{ dev, n int64 }
+	var devs []count
+	for rows.Next() {
+		var c count
+		if rows.Scan(&c.dev, &c.n) == nil {
+			devs = append(devs, c)
+		}
+	}
+	_ = rows.Close()
+	slices.SortFunc(devs, func(x, y count) int { return cmp.Compare(x.n, y.n) })
+	left := int64(r.TenantCap)
+	for i, c := range devs {
+		share := left / int64(len(devs)-i)
+		if c.n <= share {
+			left -= c.n
+			continue
+		}
+		// Every device from here on has more than share; keep share each.
+		for _, d := range devs[i:] {
+			_, _ = r.DB.ExecContext(ctx, `DELETE FROM device_events WHERE tenant_id=? AND device_id=? AND id<=(
+				SELECT id FROM device_events WHERE tenant_id=? AND device_id=? ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+				tenant, d.dev, tenant, d.dev, share)
+		}
+		return
 	}
 }
 
@@ -598,21 +670,54 @@ const snmpTrapOID = ".1.3.6.1.6.3.1.1.4.1.0"
 // peekVersion reads the SNMP version from the message header without
 // decoding the rest, so v3 packets never reach the decoder.
 func peekVersion(b []byte) int {
+	v, _, _ := peekHeader(b)
+	return v
+}
+
+// peekHeader reads the version and, for v1 and v2c, the community from the
+// start of an SNMP message without decoding the rest. ok is false when the
+// community can't be read; v is -1 when the version can't be read either.
+func peekHeader(b []byte) (v int, community []byte, ok bool) {
 	if len(b) < 2 || b[0] != 0x30 {
-		return -1
+		return -1, nil, false
 	}
 	i := 2
 	if b[1]&0x80 != 0 {
 		n := int(b[1] & 0x7f)
 		if n == 0 || n > 3 {
-			return -1
+			return -1, nil, false
 		}
 		i += n
 	}
 	if len(b) < i+3 || b[i] != 0x02 || b[i+1] != 1 {
-		return -1
+		return -1, nil, false
 	}
-	return int(b[i+2])
+	v, i = int(b[i+2]), i+3
+	if len(b) < i+2 || b[i] != 0x04 {
+		return v, nil, false
+	}
+	n, i := int(b[i+1]), i+2
+	if n&0x80 != 0 {
+		w := n & 0x7f
+		if w == 0 || w > 2 || len(b) < i+w {
+			return v, nil, false
+		}
+		n = 0
+		for _, c := range b[i : i+w] {
+			n = n<<8 | int(c)
+		}
+		i += w
+	}
+	if len(b) < i+n {
+		return v, nil, false
+	}
+	return v, b[i : i+n], true
+}
+
+// match reports whether a trap's community is the device's stored one. A
+// device without a v2c community matches nothing.
+func match(stored string, got []byte) bool {
+	return stored != "" && subtle.ConstantTimeCompare([]byte(stored), got) == 1
 }
 
 // ParseTrap decodes a v1 or v2c trap. The caller checks the community.
