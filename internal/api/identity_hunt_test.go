@@ -129,3 +129,27 @@ func TestRefusedSAMLSignInKeepsLockout(t *testing.T) {
 		t.Fatalf("allowed SAML sign-in did not lift the lockout: %+v", u)
 	}
 }
+
+// A password sign-in to a disabled account is recorded in that account's tenant, where its administrators can see it,
+// like every other failed sign-in to a known account.
+func TestDisabledAccountLoginAuditedInItsTenant(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": "gone@example.com", "name": "Gone", "role": "operator", "password": testPassword})
+	must(t, code, 201, b)
+	code, b, _ = owner.do("PUT", "/api/v1/users/"+idStr(int64(b["id"].(float64))), map[string]any{"disabled": true})
+	must(t, code, 200, b)
+	if _, lb := e.login("gone@example.com", testPassword); lb["_status"] != float64(401) {
+		t.Fatalf("disabled account signed in: %v", lb)
+	}
+	list, err := e.st.ListAudit(context.Background(), 1, 0, 100, "auth.login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list {
+		if a.Actor == "gone@example.com" && a.Outcome == "failed" {
+			return
+		}
+	}
+	t.Fatalf("sign-in to the disabled account is not in its tenant's audit log: %+v", list)
+}
