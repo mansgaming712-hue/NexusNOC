@@ -23,6 +23,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Tenant isolation audit: incident events, agent heartbeats and background discovery and routing updates are now bound to the tenant, and reading rollups or MTR history for another tenant's id answers 404 instead of an empty list. A route-table-driven cross-tenant test now covers every tenant-scoped route.
 - The syslog and trap receiver no longer forgets its enrolled devices when the device list is reloaded before the receiver starts, which dropped their packets as unknown until the next 30-second refresh.
 - An MTR target entered as an IPv6 address without ticking **IPv6** (or an IPv4 address with it ticked) was saved and then failed on every round with a socket error. An address literal now sets the address family itself, as ICMP checks already did; the box still chooses how a hostname is resolved. Delete and re-add an affected MTR target.
+- Changes to a switched MSP user's own account (password, two-factor authentication, sessions, sign-out) were written to the customer's audit log instead of the MSP's. They now go to the user's own tenant.
+- A tenant admin of an MSP tenant could lock the MSP admins and operators out by requiring single sign-on through an identity provider that may not sign them in. The requirement now leaves accounts that outrank the configuring administrator their password.
 
 ### Security
 
