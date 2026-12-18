@@ -128,11 +128,11 @@ credentials that a super admin can let an integration use, so the secret never e
 |---|---|---|
 | `NEXUSNOC_TICKETS_ALLOW_HTTP` | `false` | Allow `http://` base URLs for ticket systems. Credentials then cross the network in clear text; only for a lab or a trusted network |
 | `NEXUSNOC_JIRA_URL` | empty | Jira base URL that the server credentials may be sent to, e.g. `https://acme.atlassian.net` |
-| `NEXUSNOC_JIRA_USER` | empty | Account email for Jira Cloud |
+| `NEXUSNOC_JIRA_USER` | empty | Account email for Jira Cloud; needs `NEXUSNOC_JIRA_TOKEN` |
 | `NEXUSNOC_JIRA_TOKEN` | empty | **secret.** Jira Cloud API token or Server/Data Center personal access token |
 | `NEXUSNOC_SERVICENOW_URL` | empty | ServiceNow base URL that the server credentials may be sent to |
-| `NEXUSNOC_SERVICENOW_USER` | empty | ServiceNow user for basic auth |
-| `NEXUSNOC_SERVICENOW_PASSWORD` | empty | **secret.** ServiceNow password for basic auth |
+| `NEXUSNOC_SERVICENOW_USER` | empty | ServiceNow user for basic auth; needs `NEXUSNOC_SERVICENOW_PASSWORD` (or a token) |
+| `NEXUSNOC_SERVICENOW_PASSWORD` | empty | **secret.** ServiceNow password for basic auth; needs `NEXUSNOC_SERVICENOW_USER` |
 | `NEXUSNOC_SERVICENOW_TOKEN` | empty | **secret.** ServiceNow OAuth access token |
 
 URLs must be `https` (unless `NEXUSNOC_TICKETS_ALLOW_HTTP=true`) with no user info, query or fragment, and a token or

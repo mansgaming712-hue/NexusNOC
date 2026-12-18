@@ -15,6 +15,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Changed
 
+- A malformed `NEXUSNOC_ADDR` (no port, or a port above 65535) now stops the server at start with a message naming the variable, before the database is opened and the workers start.
+- `NEXUSNOC_JIRA_USER` or `NEXUSNOC_SERVICENOW_USER` set without its token or password, or `NEXUSNOC_SERVICENOW_PASSWORD` without a user, is now refused at start instead of being ignored.
 - `NEXUSNOC_PUBLIC_URL` with user info, a query or a fragment is now refused at start: links built from it (SAML endpoints, ticket links) came out broken.
 - A tenant header (`X-NexusNOC-Tenant`) naming a tenant the caller may not enter now answers 404 instead of silently acting in the caller's own tenant.
 - A monitor whose dependencies are all down now opens a correlated incident attached to the upstream incident, without a notification, instead of opening no incident. Turning correlation off for a tenant restores the previous behaviour. `depends_on` must now name existing monitors of the same tenant.
@@ -39,6 +41,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Changes to a switched MSP user's own account (password, two-factor authentication, sessions, sign-out) were written to the customer's audit log instead of the MSP's. They now go to the user's own tenant.
 - A tenant admin of an MSP tenant could lock the MSP admins and operators out by requiring single sign-on through an identity provider that may not sign them in. The requirement now leaves accounts that outrank the configuring administrator their password.
 - After a tenant switch in one browser tab, the other open tabs (a customer's wallboard, a half-filled form) kept showing the previous customer under its banner while reading and writing the new one, so a change could land in the wrong customer. Each tab now acts in the tenant it shows and reloads when the session switches elsewhere or the server ends the switch.
+- OpenAPI operation ids of routes with a path parameter other than `{id}` (SAML endpoints, public status, SNMP interfaces) kept the parameter's braces, which code generators reject.
+- In Bahasa Indonesia, the sidebar showed the role of MSP admins and MSP operators in English.
 - Moving an existing tenant under an MSP (`PUT /tenants/{id}/hierarchy`) ignored the 500-customer cap. It now answers 409 `quota`.
 - A password change attempted from the session of an account created by single sign-on, which has no password, counted toward the account lockout, so five attempts also blocked its directory sign-in for 15 minutes. It is now refused without counting.
 - CSV exports (SLA report, monitor samples, audit log) and the live event stream still followed the browser session's tenant, not the tenant the tab shows, so after a switch in another tab a customer's tab could download another customer's SLA report or audit log, and its live feed showed the other customer's incidents. Exports now go through the tab's tenant, and the event stream names its tenant first (`event: tenant`) so a tab whose stream reconnected elsewhere reloads.

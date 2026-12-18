@@ -558,6 +558,9 @@ func TestOpenAPIDocumentsPermissions(t *testing.T) {
 			t.Errorf("%s %s: x-required-permission %v, want %s", rt.Method, rt.Path, op["x-required-permission"], rt.Perm)
 		}
 		id, _ := op["operationId"].(string)
+		if strings.ContainsAny(id, "{}") {
+			t.Errorf("%s %s: operationId %q keeps a path parameter's braces", rt.Method, rt.Path, id)
+		}
 		if prev, dup := ids[id]; dup {
 			t.Errorf("operationId %q used by %s and %s %s", id, prev, rt.Method, rt.Path)
 		}

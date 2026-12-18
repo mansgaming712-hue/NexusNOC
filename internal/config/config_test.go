@@ -38,13 +38,27 @@ func TestLoadRejects(t *testing.T) {
 	}
 	t.Setenv("NEXUSNOC_WORKERS", "")
 	t.Setenv("NEXUSNOC_DEMO", "")
-	for k, v := range map[string]string{"NEXUSNOC_TRUSTED_PROXIES": "10.0.0.1,not-a-proxy", "NEXUSNOC_LOG_LEVEL": "loud"} {
+	for k, v := range map[string]string{"NEXUSNOC_TRUSTED_PROXIES": "10.0.0.1,not-a-proxy", "NEXUSNOC_LOG_LEVEL": "loud",
+		"NEXUSNOC_ADDR": "8080"} {
 		t.Setenv(k, v)
 		if _, err := Load(); err == nil {
 			t.Fatalf("%s=%q accepted", k, v)
 		}
 		t.Setenv(k, "")
 	}
+	for _, v := range []string{"garbage", "127.0.0.1:99999", "127.0.0.1:-1"} {
+		t.Setenv("NEXUSNOC_ADDR", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "NEXUSNOC_ADDR") {
+			t.Fatalf("NEXUSNOC_ADDR=%q: %v", v, err)
+		}
+	}
+	for _, v := range []string{":8080", "127.0.0.1:0", "[::1]:8443"} {
+		t.Setenv("NEXUSNOC_ADDR", v)
+		if _, err := Load(); err != nil {
+			t.Fatalf("NEXUSNOC_ADDR=%q refused: %v", v, err)
+		}
+	}
+	t.Setenv("NEXUSNOC_ADDR", "")
 	t.Setenv("NEXUSNOC_TRUSTED_PROXIES", "10.0.0.1,172.18.0.0/16")
 	if _, err := Load(); err != nil {
 		t.Fatalf("valid proxies refused: %v", err)

@@ -33,12 +33,12 @@ Browser sessions are required for session management and publication controls. D
 | `incidents:write` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `alerts:write` | ✓ | ✓ | ✓ | ✓ | ✓ | | |
 | `status:publish` | ✓ | ✓ | | ✓ | | | |
+| `snmp:manage` | ✓ | ✓ | | ✓ | | | |
 | `users:manage` | ✓ | ✓ | | ✓ | | | |
 | `tokens:manage` | ✓ | ✓ | | ✓ | | | |
 | `audit:read` | ✓ | ✓ | | ✓ | | ✓ | |
 | `tenants:manage` | ✓ | | | | | | |
 | `settings:manage` | ✓ | | | | | | |
-| `snmp:manage` | ✓ | ✓ | | ✓ | | | |
 | `sso:manage` | ✓ | ✓ | | ✓ | | | |
 | `msp:read` | ✓ | ✓ | ✓ | | | | |
 | `msp:manage` | ✓ | ✓ | | | | | |

@@ -32,6 +32,14 @@ describe("i18n", () => {
     const missing = [...used].filter((s) => !(s in ID));
     expect(missing).toEqual([]);
   });
+  it("translates every role the sidebar shows", () => {
+    // App.tsx shows t(role.replace("_", " ")); the roles are the keys of Admin.tsx's ROLE_LABEL.
+    const admin = files["../pages/Admin.tsx"];
+    const block = /const ROLE_LABEL[^{]*\{([^}]*)\}/.exec(admin)?.[1] ?? "";
+    const roles = [...block.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
+    expect(roles.length).toBeGreaterThanOrEqual(7);
+    expect(roles.map((r) => r.replace("_", " ")).filter((r) => !(r in ID))).toEqual([]);
+  });
   it("keeps placeholders intact in every translation", () => {
     const vars = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     for (const [en, id] of Object.entries(ID)) expect(vars(id), en).toEqual(vars(en));
