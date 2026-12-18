@@ -115,3 +115,44 @@ func TestRefusedRedefinitionForgetsOldTemplate(t *testing.T) {
 		t.Fatalf("ipfix refused redefinition still decoded with the old layout: %+v %+v %v", out, st, err)
 	}
 }
+
+// A template may carry both IPv4 and IPv6 address fields (nProbe and others do,
+// filling the family a record doesn't use with zeros). An IPv6 flow sent with
+// such a template is counted under its IPv6 addresses, not as 0.0.0.0.
+func TestDecodeMixedFamilyTemplate(t *testing.T) {
+	d := &Decoder{}
+	tmpl := v9Template(310, 8, 4, 12, 4, 27, 16, 28, 16, 4, 1, 1, 4, 2, 4)
+	w := &pb{}
+	w.addr("0.0.0.0").addr("0.0.0.0").addr("2001:db8::1").addr("2001:db8::2").u8(6).u32(1000).u32(10)
+	w.addr("192.0.2.1").addr("192.0.2.2").addr("::").addr("::").u8(17).u32(500).u32(5)
+	var st Stats
+	recs, err := d.DecodeV9(1, v9(1, set(0, tmpl, true), set(310, w.b, true)), nil, &st)
+	if err != nil || len(recs) != 2 {
+		t.Fatalf("%v %+v %+v", err, recs, st)
+	}
+	if recs[0].Src != ip("2001:db8::1") || recs[0].Dst != ip("2001:db8::2") {
+		t.Errorf("IPv6 record counted as %v -> %v", recs[0].Src, recs[0].Dst)
+	}
+	if recs[1].Src != ip("192.0.2.1") || recs[1].Dst != ip("192.0.2.2") {
+		t.Errorf("IPv4 record counted as %v -> %v", recs[1].Src, recs[1].Dst)
+	}
+}
+
+// A bandwidth series has at most MaxPoints points also when the range does not
+// start on a step boundary: buckets are aligned to the step, so 720 minutes
+// and a millisecond, or 3,600 minutes starting a minute into a five-minute
+// step, touch 721 buckets.
+func TestStepBoundsUnalignedRanges(t *testing.T) {
+	for _, from := range []int64{0, 1, 30_000, MinuteMS - 1, 7*MinuteMS + 5} {
+		for _, span := range []int64{MinuteMS, 720 * MinuteMS, 720*MinuteMS + 1, 3600 * MinuteMS, 31 * 24 * 60 * MinuteMS} {
+			to := from + span
+			step := Step(from, to)
+			// Rows are stored at the start of each minute in [from, to).
+			first := (from + MinuteMS - 1) / MinuteMS * MinuteMS
+			last := (to - 1) / MinuteMS * MinuteMS
+			if n := last/step - first/step + 1; n > MaxPoints {
+				t.Errorf("from %d span %d: step %d gives %d points", from, span, step, n)
+			}
+		}
+	}
+}

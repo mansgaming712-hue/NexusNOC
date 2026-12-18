@@ -144,6 +144,7 @@ func (s *Server) updateFlowExporter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := flow.Update(r.Context(), s.Store.DB, getP(r).TenantID, id, name, in.SamplingRate); err != nil {
+		s.audit(r, "flow_exporter.update", idStr(id), "failure")
 		s.flowError(w, err)
 		return
 	}
@@ -164,6 +165,7 @@ func (s *Server) deleteFlowExporter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := flow.Delete(r.Context(), s.Store.DB, getP(r).TenantID, id); err != nil {
+		s.audit(r, "flow_exporter.delete", idStr(id), "failure")
 		s.flowError(w, err)
 		return
 	}
