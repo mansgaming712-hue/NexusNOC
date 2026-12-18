@@ -22,7 +22,7 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			paths[rt.Path] = map[string]any{}
 		}
 		op := map[string]any{
-			"operationId": strings.ToLower(rt.Method) + strings.ReplaceAll(strings.ReplaceAll(rt.Path, "/", "_"), "{id}", "id"),
+			"operationId": strings.ToLower(rt.Method) + paramRe.ReplaceAllString(strings.ReplaceAll(rt.Path, "/", "_"), "$1"),
 			"responses": map[string]any{
 				"200": map[string]any{"description": "OK"},
 				"400": map[string]any{"description": "Invalid request", "content": errContent},

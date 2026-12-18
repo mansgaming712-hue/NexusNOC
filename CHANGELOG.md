@@ -41,6 +41,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Changes to a switched MSP user's own account (password, two-factor authentication, sessions, sign-out) were written to the customer's audit log instead of the MSP's. They now go to the user's own tenant.
 - A tenant admin of an MSP tenant could lock the MSP admins and operators out by requiring single sign-on through an identity provider that may not sign them in. The requirement now leaves accounts that outrank the configuring administrator their password.
 - After a tenant switch in one browser tab, the other open tabs (a customer's wallboard, a half-filled form) kept showing the previous customer under its banner while reading and writing the new one, so a change could land in the wrong customer. Each tab now acts in the tenant it shows and reloads when the session switches elsewhere or the server ends the switch.
+- OpenAPI operation ids of routes with a path parameter other than `{id}` (SAML endpoints, public status, SNMP interfaces) kept the parameter's braces, which code generators reject.
 - In Bahasa Indonesia, the sidebar showed the role of MSP admins and MSP operators in English.
 - Moving an existing tenant under an MSP (`PUT /tenants/{id}/hierarchy`) ignored the 500-customer cap. It now answers 409 `quota`.
 
