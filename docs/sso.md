@@ -133,8 +133,10 @@ password can't point NexusNOC at their own server to capture it.
 - **Email domains.** When domains are set, identities with other email domains are refused (`email_domain`). The domains
   also route **Sign in with SSO**: a person types their work email and is sent to the right tenant. A domain belongs to at
   most one tenant. Without domains, people type the organization ID (the tenant slug). An identity provider can't
-  create (JIT) accounts in a domain that belongs to another tenant (`account_not_allowed`), so a tenant can't take those
-  addresses away from the organization that owns them.
+  create (JIT) accounts in a domain that belongs to another tenant (`account_not_allowed`), and another tenant's
+  administrator can't create an account in it by hand either (only a super admin can), so a tenant can't take those
+  addresses away from the organization that owns them. Deleting a configuration that has domains also needs a super
+  admin, since it removes them.
 
 An identity provider is trusted only for its own tenant. It can never sign in to an account of another tenant, a
 disabled account, an account that outranks the administrator who configured it, or a local super admin (the
@@ -180,7 +182,7 @@ sign-ins share the password sign-in limit per address and add 10 attempts per us
 |---|---|---|---|
 | GET | `/api/v1/sso` | session, `sso:manage` | Configuration; secrets appear only as `bind_password_configured` |
 | PUT | `/api/v1/sso` | session, `sso:manage` | Save. `ldap.bind_password` empty keeps the stored one; `saml.idp_metadata_xml` fills the IdP fields; `domains` omitted keeps the current ones |
-| DELETE | `/api/v1/sso` | session, `sso:manage` | Remove the configuration, its domains and replay records |
+| DELETE | `/api/v1/sso` | session, `sso:manage` | Remove the configuration, its domains and replay records (with domains set, super admins only) |
 | POST | `/api/v1/sso/ldap/test` | session, `sso:manage` | Connect and bind as the service account |
 | POST | `/api/v1/sso/discover` | public | `{"identifier": "email or slug"}` → tenant ID and enabled methods |
 | POST | `/api/v1/sso/ldap/login` | public | `{"tenant_id", "username", "password"}` → session, like `/api/v1/auth/login` |

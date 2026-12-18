@@ -1209,6 +1209,17 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	if !s.roleAllowedHere(r.Context(), w, p.TenantID, req.Role) {
 		return
 	}
+	// An email domain that another tenant owns (sso_domains) is that organization's, as for single sign-on
+	// provisioning: an administrator elsewhere must not take its addresses. Same answer as a used address.
+	owner, err := s.Store.SSOTenantByDomain(r.Context(), req.Email[strings.LastIndexByte(req.Email, '@')+1:])
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		internal(w, s, err)
+		return
+	}
+	if err == nil && owner != p.TenantID && !p.can(auth.PermTenantsManage) {
+		bad(w, "this email cannot be used")
+		return
+	}
 	if err := auth.PasswordPolicy(req.Password, req.Email); err != nil {
 		bad(w, err.Error())
 		return
