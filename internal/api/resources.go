@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
@@ -271,6 +272,7 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	wasEnabled := cur.Enabled
 	if !s.monitorFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
 	}
@@ -280,6 +282,9 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sched.Wake()
 	s.invalidateCorrelation(p.TenantID)
+	if wasEnabled && !cur.Enabled && s.Alerts != nil {
+		s.Alerts.MonitorDisabled(context.WithoutCancel(r.Context()), p.TenantID, id)
+	}
 	s.audit(r, "monitor.update", "monitor:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }
@@ -741,7 +746,7 @@ func (s *Server) noteIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := strings.TrimSpace(req.Message)
-	if msg == "" || len(msg) > 4000 {
+	if msg == "" || utf8.RuneCountInString(msg) > 4000 {
 		bad(w, "message is required (max 4000 characters)")
 		return
 	}
@@ -787,6 +792,12 @@ type ruleReq struct {
 }
 
 func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req ruleReq, rule *store.Rule) bool {
+	// Channels the rule already had: one deleted since is dropped on save instead of making the rule
+	// impossible to edit (a new reference to a missing channel is still refused).
+	stored := map[int64]bool{}
+	for _, c := range rule.ChannelIDs {
+		stored[c] = true
+	}
 	rule.TenantID, rule.Name, rule.MonitorID, rule.Metric, rule.Op, rule.Threshold = tenantID, strings.TrimSpace(req.Name), req.MonitorID, req.Metric, req.Op, req.Threshold
 	rule.Window, rule.ForCount, rule.Severity, rule.CooldownS, rule.ChannelIDs = req.Window, req.ForCount, req.Severity, req.CooldownS, req.ChannelIDs
 	if rule.Window == 0 {
@@ -812,11 +823,19 @@ func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantI
 		bad(w, "at most 20 channels per rule")
 		return false
 	}
+	kept := make([]int64, 0, len(rule.ChannelIDs))
 	for _, c := range rule.ChannelIDs {
 		if _, err := s.Store.GetChannel(ctx, tenantID, c); err != nil {
+			if errors.Is(err, store.ErrNotFound) && stored[c] {
+				continue
+			}
 			bad(w, "channel "+idStr(c)+" not found")
 			return false
 		}
+		kept = append(kept, c)
+	}
+	if len(kept) != len(rule.ChannelIDs) {
+		rule.ChannelIDs = kept
 	}
 	return true
 }
@@ -856,6 +875,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	before := *cur
 	wasEnabled := cur.Enabled
 	if !s.ruleFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
@@ -867,6 +887,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	s.Alerts.InvalidateRules(p.TenantID)
 	if wasEnabled && !cur.Enabled {
 		s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *cur, "rule disabled")
+	} else if cur.Enabled {
+		s.Alerts.RuleChanged(context.WithoutCancel(r.Context()), p.TenantID, before, *cur)
 	}
 	s.audit(r, "rule.update", "rule:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)

@@ -92,14 +92,25 @@ func (s *Server) putCorrelationSettings(w http.ResponseWriter, r *http.Request) 
 			internal(w, s, err)
 			return
 		}
+		// Anchors already saved: one deleted since is dropped instead of making
+		// the settings impossible to save (a new missing one is still refused).
+		stored := map[int64]bool{}
+		for _, id := range set.Anchors {
+			stored[id] = true
+		}
+		kept := []int64{}
 		for _, id := range clean {
 			if !owned[id] {
+				if stored[id] {
+					continue
+				}
 				// Another tenant's device reads the same as a missing one.
 				bad(w, "anchor device not found")
 				return
 			}
+			kept = append(kept, id)
 		}
-		set.Anchors = clean
+		set.Anchors = kept
 	}
 	set.TenantID, set.UpdatedBy = p.TenantID, p.User.ID
 	if err := s.Store.SaveCorrelationSettings(r.Context(), &set); err != nil {

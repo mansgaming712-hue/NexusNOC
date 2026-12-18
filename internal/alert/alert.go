@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
@@ -45,8 +46,8 @@ var Severities = []string{"critical", "warning", "info"}
 
 // ValidRule checks a rule's fields.
 func ValidRule(r *store.Rule) error {
-	if strings.TrimSpace(r.Name) == "" || len(r.Name) > 120 {
-		return fmt.Errorf("name is required (max 120 characters)")
+	if strings.TrimSpace(r.Name) == "" || utf8.RuneCountInString(r.Name) > 120 || strings.ContainsAny(r.Name, "\x00\r\n") {
+		return fmt.Errorf("name is required (max 120 characters, no line breaks)")
 	}
 	if !contains(Metrics, r.Metric) {
 		return fmt.Errorf("metric must be one of %s", strings.Join(Metrics, ", "))
@@ -407,7 +408,8 @@ func (e *Engine) dependencySuppressed(ctx context.Context, m subject) string {
 			return ""
 		}
 		parent, err := e.Store.GetMonitor(ctx, m.TenantID, id)
-		if err != nil {
+		if err != nil || !parent.Enabled {
+			// A disabled parent is not checked, so its last state says nothing now.
 			return ""
 		}
 		names = append(names, parent.Name)
@@ -513,6 +515,12 @@ func (e *Engine) MonitorGone(ctx context.Context, tenantID, monitorID int64) {
 	e.retire(ctx, tenantID, "monitor deleted", nil, "r%:m"+strconv.FormatInt(monitorID, 10))
 }
 
+// MonitorDisabled resolves the active incidents of a monitor that was
+// disabled: it is not checked any more, so they could never recover.
+func (e *Engine) MonitorDisabled(ctx context.Context, tenantID, monitorID int64) {
+	e.retire(ctx, tenantID, "monitor disabled", nil, "r%:m"+strconv.FormatInt(monitorID, 10))
+}
+
 // RuleGone resolves the active incidents of a rule that was deleted or
 // disabled (reason says which). r is the rule as it was, for its channels.
 func (e *Engine) RuleGone(ctx context.Context, tenantID int64, r store.Rule, reason string) {
@@ -520,10 +528,40 @@ func (e *Engine) RuleGone(ctx context.Context, tenantID int64, r store.Rule, rea
 	e.retire(ctx, tenantID, reason, &r, fmt.Sprintf("r%d:m%%", r.ID), fmt.Sprintf("snmp:%d:%%:%d", tenantID, r.ID), fmt.Sprintf("bgp:%d:%%:%d", tenantID, r.ID))
 }
 
+// RuleChanged resolves the active incidents of an edited rule that it no
+// longer evaluates: those of monitors it was moved away from, or all of them
+// when its metric moved to another kind of subject (monitor, SNMP device or
+// routing watch). Incidents the rule still covers are left to it.
+func (e *Engine) RuleChanged(ctx context.Context, tenantID int64, old, cur store.Rule) {
+	kind := func(r store.Rule) int {
+		switch {
+		case contains(snmpMetrics, r.Metric):
+			return 1
+		case contains(routingMetrics, r.Metric):
+			return 2
+		}
+		return 0
+	}
+	if kind(old) != kind(cur) {
+		e.retire(ctx, tenantID, "rule changed", &old, fmt.Sprintf("r%d:m%%", old.ID), fmt.Sprintf("snmp:%d:%%:%d", tenantID, old.ID), fmt.Sprintf("bgp:%d:%%:%d", tenantID, old.ID))
+		return
+	}
+	if kind(cur) != 0 || cur.MonitorID == nil || (old.MonitorID != nil && *old.MonitorID == *cur.MonitorID) {
+		return
+	}
+	keep := Fingerprint(cur.ID, *cur.MonitorID)
+	e.retireIf(ctx, tenantID, "rule no longer covers this monitor", &old, func(x *store.Incident) bool { return x.Fingerprint != keep }, fmt.Sprintf("r%d:m%%", old.ID))
+}
+
 // retire resolves the tenant's active incidents whose fingerprint matches one
 // of patterns (SQL LIKE), records why, and notifies like a recovery. rule
 // supplies the channels when the incident's rule may already be deleted.
 func (e *Engine) retire(ctx context.Context, tenantID int64, reason string, rule *store.Rule, patterns ...string) {
+	e.retireIf(ctx, tenantID, reason, rule, nil, patterns...)
+}
+
+// retireIf is retire limited to the incidents match accepts (nil = all).
+func (e *Engine) retireIf(ctx context.Context, tenantID int64, reason string, rule *store.Rule, match func(*store.Incident) bool, patterns ...string) {
 	incs, err := e.Store.ActiveIncidentsLike(ctx, tenantID, patterns...)
 	if err != nil {
 		return
@@ -536,6 +574,9 @@ func (e *Engine) retire(ctx context.Context, tenantID int64, reason string, rule
 	}()
 	for i := range incs {
 		inc := &incs[i]
+		if match != nil && !match(inc) {
+			continue
+		}
 		if err := e.Store.ResolveIncident(ctx, tenantID, inc.ID); err != nil {
 			continue
 		}

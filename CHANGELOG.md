@@ -51,6 +51,11 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A refused flow exporter update or removal (for example of another tenant's exporter id) was not written to the audit log; it is now recorded with the outcome `failure`, like a refused enrolment.
 - A NetFlow v9 or IPFIX template with both IPv4 and IPv6 address fields (as nProbe and others send, zeroing the family a record doesn't use) made every IPv6 flow count as traffic from 0.0.0.0 to 0.0.0.0. Such records now use their IPv6 addresses.
 - A flow bandwidth range that did not start on a step boundary (for example 720 minutes and a millisecond, or 60 hours starting a minute into a five-minute step) returned 721 points, one more than the documented maximum of 720. The step now counts the buckets the range actually touches.
+- Disabling a monitor left its incidents, and their tickets, open forever, since a disabled monitor is never checked again. They are now resolved, like a deleted monitor's. With correlation off, a parent that was down when it was disabled no longer keeps its dependents' alerts suppressed.
+- An alert rule moved to another monitor, narrowed from every monitor to one, or switched between monitor, device and routing metrics left the incidents it no longer evaluates open forever. They are now resolved; incidents the rule still covers stay open.
+- Alert rule names and incident notes were measured in bytes, so 41 CJK characters in a rule name, or a 2,000-character note in a non-Latin script, were refused as too long. They now count characters, and rule names follow the shared name rule (no line breaks or NUL).
+- After a notification channel was deleted, every alert rule that used it was refused on save ("channel not found"), and the rule editor offered no way to remove the missing channel. A deleted channel is now dropped from the rule when it is saved; naming an unknown channel is still refused.
+- After an SNMP device chosen as a core device for alert correlation was deleted, the correlation settings page could not save any change ("anchor device not found") until the core device list was edited. A deleted core device is now dropped on save.
 
 ### Security
 
@@ -68,6 +73,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - An unused internal handler wrapper was removed.
 - IPv6 addresses in the NAT64 local-use prefix `64:ff9b:1::/48` are now checked against their embedded IPv4 address, so cloud metadata can't be reached through them.
 - Notification delivery errors no longer echo service banners or raw server replies; tenants see only the HTTP status, SMTP reply code, TLS failure or a generic message.
+- Slack notifications are now sent with `&`, `<` and `>` escaped, as Discord's already ignore mentions. A monitor name, or an interface or sensor name reported by an SNMP device, containing `<!channel>` or `<https://…|text>` pinged the whole channel or showed a disguised link.
 - Traps with a wrong community, junk packets or a syslog flood from a device's address no longer use up that device's trap rate limit.
 - Enrolling an address that already belongs to another tenant no longer silences that tenant's syslog and traps. Traps go by community, syslog goes to the oldest enrolment, and the overlap is counted in `nexusnoc_device_events_tenant_conflicts_total`.
 - A super admin's tenant changes (creating a tenant, setting a tenant's target scope or its place in the MSP hierarchy) made while switched into a tenant were written to that tenant's audit log, where its admins and its MSP's staff could read other tenants' ids, scopes and hierarchy. They now go to the super admin's own tenant.
