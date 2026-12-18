@@ -125,7 +125,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
-	_, _ = io.WriteString(w, "retry: 3000\n\n")
+	// The first frame names the tenant the stream serves. A browser's EventSource can't send the tenant header, so a
+	// tab pinned to one tenant checks this and reloads when its session moved elsewhere (a switch in another tab).
+	_, _ = fmt.Fprintf(w, "retry: 3000\n\nevent: tenant\ndata: %d\n\n", p.TenantID)
 	fl.Flush()
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()

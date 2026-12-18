@@ -4,7 +4,7 @@ import { useGet } from "../lib/hooks";
 import { navigate, query } from "../lib/router";
 import { availability, dateTime, pct, DASH } from "../lib/format";
 import type { Incident, Monitor, MTRListItem, Rollup, RouteChange, SLA } from "../lib/types";
-import { Async, Card, DemoTag, Empty, Field, PageHead, Pill, Seg } from "../components/ui";
+import { Async, DownloadLink, Card, DemoTag, Empty, Field, PageHead, Pill, Seg } from "../components/ui";
 import { Icon } from "../components/Icons";
 
 type Range = "24h" | "7d" | "30d";
@@ -64,9 +64,9 @@ function SLAReportCard() {
       right={
         <div className="row">
           <RangeSeg value={r} onChange={setR} />
-          <a className="btn sm" href={`/api/v1/reports/sla?from=${from}&to=${to}&format=csv`} download>
+          <DownloadLink className="btn sm" href={`/api/v1/reports/sla?from=${from}&to=${to}&format=csv`} name="sla-report.csv">
             <Icon name="download" /> CSV
-          </a>
+          </DownloadLink>
         </div>
       }
       flush

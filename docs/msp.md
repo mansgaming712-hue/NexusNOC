@@ -98,7 +98,8 @@ API tokens never switch tenant: a token always acts in the tenant it was created
 - **Roll-ups read only the caller's customers.** The customer list and overview query by the MSP's own tenant id taken
   from the session, never from the request.
 - **Live events** follow the tenant the session works in: the event stream re-checks its tenant and closes when the
-  session's tenant changes.
+  session's tenant changes. Its first frame is `event: tenant` with the tenant's id as data, so a browser tab (which can't
+  send the tenant header on a live stream) can tell that its stream reconnected into another tenant and reload.
 
 ### Isolation testing
 

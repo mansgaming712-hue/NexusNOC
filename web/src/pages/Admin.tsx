@@ -5,7 +5,7 @@ import { useGet } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { dateTime, ago, DASH } from "../lib/format";
 import type { Agent, Site, Tenant, User } from "../lib/types";
-import { Async, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
+import { Async, DownloadLink, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
 import { Icon } from "../components/Icons";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -553,9 +553,9 @@ export function AuditPage() {
         title="Audit log"
         sub="Sign-ins, configuration changes and reports, with who did them and from where."
         actions={
-          <a className="btn" href={`/api/v1/audit?format=csv&limit=1000${qs}`} download>
+          <DownloadLink className="btn" href={`/api/v1/audit?format=csv&limit=1000${qs}`} name="audit.csv">
             <Icon name="download" /> CSV
-          </a>
+          </DownloadLink>
         }
       />
       <form

@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import type { ApiError } from "../lib/api";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { download, type ApiError } from "../lib/api";
 import { Icon } from "./Icons";
 import { t } from "../lib/i18n";
 
@@ -152,5 +152,23 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A file export link. The click downloads through the API layer so the file comes from the tenant this tab shows
+ * (the tenant header), not from whatever tenant the browser session was switched to last in another tab.
+ */
+export function DownloadLink({ href, name, className, children }: { href: string; name: string; className?: string; children: ReactNode }) {
+  const [err, setErr] = useState("");
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setErr("");
+    download(href, name).catch((x: Error) => setErr(x.message));
+  };
+  return (
+    <a className={className} href={href} download={name} onClick={onClick} title={err || undefined} aria-invalid={err ? true : undefined}>
+      {children}
+    </a>
   );
 }
