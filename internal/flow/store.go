@@ -311,11 +311,15 @@ var steps = []int64{1, 5, 15, 30, 60, 180, 360, 720, 1440}
 // MaxPoints is the most points a bandwidth series returns.
 const MaxPoints = 720
 
-// Step returns the bucket width in ms for a range.
+// Step returns the bucket width in ms for a range [from, to). Buckets are
+// aligned to the step and rows to the minute, so the count is taken from the
+// first and last minute in the range, not from its length alone.
 func Step(from, to int64) int64 {
+	first := (from + MinuteMS - 1) / MinuteMS * MinuteMS
+	last := (to - 1) / MinuteMS * MinuteMS
 	for _, m := range steps {
-		if (to-from)/(m*MinuteMS) <= MaxPoints {
-			return m * MinuteMS
+		if step := m * MinuteMS; last/step-first/step+1 <= MaxPoints {
+			return step
 		}
 	}
 	return steps[len(steps)-1] * MinuteMS

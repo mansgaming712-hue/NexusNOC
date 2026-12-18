@@ -48,6 +48,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A server stopping while an incident's ticket was being filed in one ticket integration dropped the same incident's ticket in the integrations not reached yet, without a trace, so it was never filed after the restart. They are now recorded as dropped and filed by the reconciler.
 - A refused flow exporter update or removal (for example of another tenant's exporter id) was not written to the audit log; it is now recorded with the outcome `failure`, like a refused enrolment.
 - A NetFlow v9 or IPFIX template with both IPv4 and IPv6 address fields (as nProbe and others send, zeroing the family a record doesn't use) made every IPv6 flow count as traffic from 0.0.0.0 to 0.0.0.0. Such records now use their IPv6 addresses.
+- A flow bandwidth range that did not start on a step boundary (for example 720 minutes and a millisecond, or 60 hours starting a minute into a five-minute step) returned 721 points, one more than the documented maximum of 720. The step now counts the buckets the range actually touches.
 
 ### Security
 

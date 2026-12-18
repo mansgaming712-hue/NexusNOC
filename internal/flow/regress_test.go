@@ -137,3 +137,22 @@ func TestDecodeMixedFamilyTemplate(t *testing.T) {
 		t.Errorf("IPv4 record counted as %v -> %v", recs[1].Src, recs[1].Dst)
 	}
 }
+
+// A bandwidth series has at most MaxPoints points also when the range does not
+// start on a step boundary: buckets are aligned to the step, so 720 minutes
+// and a millisecond, or 3,600 minutes starting a minute into a five-minute
+// step, touch 721 buckets.
+func TestStepBoundsUnalignedRanges(t *testing.T) {
+	for _, from := range []int64{0, 1, 30_000, MinuteMS - 1, 7*MinuteMS + 5} {
+		for _, span := range []int64{MinuteMS, 720 * MinuteMS, 720*MinuteMS + 1, 3600 * MinuteMS, 31 * 24 * 60 * MinuteMS} {
+			to := from + span
+			step := Step(from, to)
+			// Rows are stored at the start of each minute in [from, to).
+			first := (from + MinuteMS - 1) / MinuteMS * MinuteMS
+			last := (to - 1) / MinuteMS * MinuteMS
+			if n := last/step - first/step + 1; n > MaxPoints {
+				t.Errorf("from %d span %d: step %d gives %d points", from, span, step, n)
+			}
+		}
+	}
+}
