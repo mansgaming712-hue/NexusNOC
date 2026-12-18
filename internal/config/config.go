@@ -214,6 +214,7 @@ func Load() (*Config, error) {
 	c.HASync, c.HACheck = time.Duration(syncS)*time.Second, time.Duration(checkS)*time.Second
 	c.HAFailAfter, err = envInt("NEXUSNOC_HA_FAILOVER_CHECKS", 3, 2, 60)
 	add(err)
+	add(listenAddr("NEXUSNOC_ADDR", c.Addr))
 	c.SyslogAddr, c.TrapAddr = env("NEXUSNOC_SYSLOG_ADDR", ""), env("NEXUSNOC_TRAP_ADDR", "")
 	add(udpAddr("NEXUSNOC_SYSLOG_ADDR", c.SyslogAddr))
 	add(udpAddr("NEXUSNOC_TRAP_ADDR", c.TrapAddr))
@@ -399,6 +400,22 @@ func flowListen(addrs []string, syslog, trap string) error {
 			return fmt.Errorf("NEXUSNOC_FLOW_LISTEN address %s is used twice", a)
 		}
 		seen[a] = true
+	}
+	return nil
+}
+
+// listenAddr checks the HTTP listen address before anything starts, so a typo
+// stops the server with the variable's name instead of after the database opened.
+func listenAddr(name, v string) error {
+	_, port, err := net.SplitHostPort(v)
+	if err != nil {
+		return fmt.Errorf("%s must be host:port (for example :8080): %w", name, err)
+	}
+	if n, err := strconv.Atoi(port); err == nil && (n < 0 || n > 65535) {
+		return fmt.Errorf("%s needs a port between 0 and 65535", name)
+	}
+	if _, err := net.LookupPort("tcp", port); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
 }
