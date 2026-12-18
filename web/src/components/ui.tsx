@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { download, type ApiError } from "../lib/api";
 import { Icon } from "./Icons";
 import { t } from "../lib/i18n";
@@ -156,19 +156,20 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 }
 
 /**
- * A file export link. The click downloads through the API layer so the file comes from the tenant this tab shows
- * (the tenant header), not from whatever tenant the browser session was switched to last in another tab.
+ * A file export button. The click downloads through the API layer so the file comes from the tenant this tab shows
+ * (the tenant header), not from whatever tenant the browser session was switched to last in another tab. It is a
+ * button, not a link to the export: opening a link in a new tab or saving it ("Save link as") would fetch the export
+ * without the header.
  */
 export function DownloadLink({ href, name, className, children }: { href: string; name: string; className?: string; children: ReactNode }) {
   const [err, setErr] = useState("");
-  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
+  const onClick = () => {
     setErr("");
     download(href, name).catch((x: Error) => setErr(x.message));
   };
   return (
-    <a className={className} href={href} download={name} onClick={onClick} title={err || undefined} aria-invalid={err ? true : undefined}>
+    <button type="button" className={className} onClick={onClick} title={err || undefined} aria-invalid={err ? true : undefined}>
       {children}
-    </a>
+    </button>
   );
 }
