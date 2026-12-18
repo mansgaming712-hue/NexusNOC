@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,5 +52,37 @@ func TestEventStreamNamesItsTenant(t *testing.T) {
 	}
 	if got := first(TenantHeader, f.msp1); got != "data: "+f.msp1 {
 		t.Fatalf("header stream names %q, want the MSP %s", got, f.msp1)
+	}
+}
+
+// Platform changes a super admin makes (tenants, their scopes and hierarchy) are about other tenants. Made while the
+// super admin works inside a customer, they must not land in that customer's audit log, where its own admins and its
+// MSP's staff would read another tenant's name, scope and place in the hierarchy.
+func TestPlatformTenantChangesAuditedAtHome(t *testing.T) {
+	f := newMSPFixture(t)
+	code, me, _ := f.owner.do("GET", "/api/v1/auth/me", nil)
+	must(t, code, 200, me)
+	home := idStr(int64(me["home_tenant_id"].(float64)))
+	code, b, _ := f.owner.do("POST", "/api/v1/auth/tenant", map[string]any{"tenant_id": atoi(f.c1)})
+	must(t, code, 200, b)
+
+	other := newTenant(t, f.owner, map[string]any{"name": "Unrelated"})
+	code, b, _ = f.owner.do("PUT", "/api/v1/tenants/"+f.c2+"/targets", map[string]any{"allow": []string{"198.51.100.0/24"}})
+	must(t, code, 200, b)
+	code, b, _ = f.owner.do("PUT", "/api/v1/tenants/"+f.plain+"/hierarchy", map[string]any{"msp": true, "parent_tenant_id": nil})
+	must(t, code, 200, b)
+
+	code, b, _ = f.c1admin.do("GET", "/api/v1/audit?limit=500", nil)
+	must(t, code, 200, b)
+	if s := jsonString(b); strings.Contains(s, "tenant:"+other) || strings.Contains(s, "198.51.100.0") || strings.Contains(s, "tenant.hierarchy") {
+		t.Fatalf("customer's audit log holds platform changes to other tenants: %s", s)
+	}
+	code, b, _ = f.owner.do("GET", "/api/v1/audit?limit=500", nil, TenantHeader, home)
+	must(t, code, 200, b)
+	s := jsonString(b)
+	for _, want := range []string{"tenant.create", "tenant:" + other, "tenant.targets", "198.51.100.0/24", "tenant.hierarchy"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("super admin's own audit log lacks %q: %s", want, s)
+		}
 	}
 }

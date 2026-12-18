@@ -1464,7 +1464,7 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 	if t.ParentID != nil {
 		target += " parent:" + idStr(*t.ParentID)
 	}
-	s.audit(r, "tenant.create", target, "ok")
+	s.auditPlatform(r, "tenant.create", target, "ok")
 	writeJSON(w, 201, t)
 }
 
@@ -1515,7 +1515,7 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 	if s.Flows != nil {
 		s.Flows.Reload(r.Context())
 	}
-	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
+	s.auditPlatform(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
 	t, err := s.Store.GetTenant(r.Context(), id)
 	if err != nil {
 		internal(w, s, err)

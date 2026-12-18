@@ -189,6 +189,13 @@ func (s *Server) auditAccount(r *http.Request, action, target, outcome string) {
 	s.auditIn(r, p.User.TenantID, action, target, outcome)
 }
 
+// auditPlatform records a platform change (a tenant created, its scope or place in the hierarchy changed) in the
+// super admin's own tenant. It is about other tenants, so it must not land in a tenant the admin is switched into,
+// whose own admins (and MSP staff) read its audit log.
+func (s *Server) auditPlatform(r *http.Request, action, target, outcome string) {
+	s.auditAccount(r, action, target, outcome)
+}
+
 // ssoRequiredFor reports whether u's tenant requires single sign-on for u. An account that outranks the
 // administrator who saved the configuration (an MSP admin, under a requirement set by the MSP tenant's tenant admin)
 // can never be signed in by that identity provider, so the requirement does not take its password away: a lower
@@ -474,7 +481,7 @@ func (s *Server) setTenantHierarchy(w http.ResponseWriter, r *http.Request) {
 	if req.ParentID != nil {
 		parent = idStr(*req.ParentID)
 	}
-	s.audit(r, "tenant.hierarchy", "tenant:"+idStr(id)+" msp:"+strconv.FormatBool(req.MSP)+" parent:"+parent, "ok")
+	s.auditPlatform(r, "tenant.hierarchy", "tenant:"+idStr(id)+" msp:"+strconv.FormatBool(req.MSP)+" parent:"+parent, "ok")
 	t, err := s.Store.GetTenant(ctx, id)
 	if err != nil {
 		internal(w, s, err)
