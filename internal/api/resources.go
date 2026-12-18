@@ -792,6 +792,12 @@ type ruleReq struct {
 }
 
 func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req ruleReq, rule *store.Rule) bool {
+	// Channels the rule already had: one deleted since is dropped on save instead of making the rule
+	// impossible to edit (a new reference to a missing channel is still refused).
+	stored := map[int64]bool{}
+	for _, c := range rule.ChannelIDs {
+		stored[c] = true
+	}
 	rule.TenantID, rule.Name, rule.MonitorID, rule.Metric, rule.Op, rule.Threshold = tenantID, strings.TrimSpace(req.Name), req.MonitorID, req.Metric, req.Op, req.Threshold
 	rule.Window, rule.ForCount, rule.Severity, rule.CooldownS, rule.ChannelIDs = req.Window, req.ForCount, req.Severity, req.CooldownS, req.ChannelIDs
 	if rule.Window == 0 {
@@ -817,11 +823,19 @@ func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantI
 		bad(w, "at most 20 channels per rule")
 		return false
 	}
+	kept := make([]int64, 0, len(rule.ChannelIDs))
 	for _, c := range rule.ChannelIDs {
 		if _, err := s.Store.GetChannel(ctx, tenantID, c); err != nil {
+			if errors.Is(err, store.ErrNotFound) && stored[c] {
+				continue
+			}
 			bad(w, "channel "+idStr(c)+" not found")
 			return false
 		}
+		kept = append(kept, c)
+	}
+	if len(kept) != len(rule.ChannelIDs) {
+		rule.ChannelIDs = kept
 	}
 	return true
 }

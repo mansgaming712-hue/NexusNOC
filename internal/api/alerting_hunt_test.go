@@ -159,3 +159,30 @@ func TestRuleNamesAndNotesCountCharacters(t *testing.T) {
 		t.Errorf("4001-character note: %d %v", code, b)
 	}
 }
+
+// Deleting a channel must not make the rules that used it impossible to save:
+// the editor sends the rule's channel list back as it was. A channel that is
+// gone is dropped from the rule; naming an unknown channel is still refused.
+func TestRuleStaysEditableAfterItsChannelIsDeleted(t *testing.T) {
+	e := newEnv(t)
+	a := e.setup()
+	code, ch, _ := a.do("POST", "/api/v1/channels", map[string]any{"name": "hook", "kind": "webhook", "config": map[string]any{"url": "https://hooks.example.com/x"}})
+	must(t, code, 201, ch)
+	chID := int64(ch["id"].(float64))
+	rule := map[string]any{"name": "down", "metric": "down", "op": ">=", "threshold": 1, "window": 1, "for_count": 1, "severity": "critical", "channel_ids": []int64{chID}}
+	code, b, _ := a.do("POST", "/api/v1/rules", rule)
+	must(t, code, 201, b)
+	path := "/api/v1/rules/" + strconv.FormatInt(int64(b["id"].(float64)), 10)
+	code, b, _ = a.do("DELETE", "/api/v1/channels/"+strconv.FormatInt(chID, 10), nil)
+	must(t, code, 204, b)
+	rule["threshold"] = 0.5
+	code, b, _ = a.do("PUT", path, rule)
+	must(t, code, 200, b)
+	if ids, _ := b["channel_ids"].([]any); len(ids) != 0 {
+		t.Fatalf("deleted channel kept on the rule: %v", b["channel_ids"])
+	}
+	rule["channel_ids"] = []int64{chID + 100}
+	if code, b, _ := a.do("PUT", path, rule); code != 400 {
+		t.Fatalf("unknown channel accepted: %d %v", code, b)
+	}
+}
