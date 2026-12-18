@@ -15,6 +15,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Changed
 
+- `NEXUSNOC_JIRA_USER` or `NEXUSNOC_SERVICENOW_USER` set without its token or password, or `NEXUSNOC_SERVICENOW_PASSWORD` without a user, is now refused at start instead of being ignored.
 - `NEXUSNOC_PUBLIC_URL` with user info, a query or a fragment is now refused at start: links built from it (SAML endpoints, ticket links) came out broken.
 - A tenant header (`X-NexusNOC-Tenant`) naming a tenant the caller may not enter now answers 404 instead of silently acting in the caller's own tenant.
 - A monitor whose dependencies are all down now opens a correlated incident attached to the upstream incident, without a notification, instead of opening no incident. Turning correlation off for a tenant restores the previous behaviour. `depends_on` must now name existing monitors of the same tenant.

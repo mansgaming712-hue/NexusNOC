@@ -15,6 +15,13 @@ func TestTicketEnv(t *testing.T) {
 		{"NEXUSNOC_SERVICENOW_PASSWORD": "pw"},
 		{"NEXUSNOC_SERVICENOW_URL": "ftp://sn.example.com"},
 		{"NEXUSNOC_TICKETS_ALLOW_HTTP": "maybe"},
+		// A user name alone is never used: it must come with its secret.
+		{"NEXUSNOC_JIRA_URL": "https://acme.atlassian.net", "NEXUSNOC_JIRA_USER": "noc@example.com"},
+		{"NEXUSNOC_JIRA_USER": "noc@example.com"},
+		{"NEXUSNOC_SERVICENOW_URL": "https://sn.example.com", "NEXUSNOC_SERVICENOW_USER": "svc"},
+		{"NEXUSNOC_SERVICENOW_USER": "svc"},
+		// Basic auth needs the user too.
+		{"NEXUSNOC_SERVICENOW_URL": "https://sn.example.com", "NEXUSNOC_SERVICENOW_PASSWORD": "pw"},
 	} {
 		for k, v := range env {
 			t.Setenv(k, v)

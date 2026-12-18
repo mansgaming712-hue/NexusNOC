@@ -295,6 +295,16 @@ func (c *Config) loadTickets() error {
 	if (t.ServiceNowPassword != "" || t.ServiceNowToken != "") && t.ServiceNowURL == "" {
 		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_PASSWORD and NEXUSNOC_SERVICENOW_TOKEN need NEXUSNOC_SERVICENOW_URL"))
 	}
+	// A user name is only sent with its secret; one set alone would be ignored without a word.
+	if t.JiraUser != "" && t.JiraToken == "" {
+		errs = append(errs, errors.New("NEXUSNOC_JIRA_USER needs NEXUSNOC_JIRA_TOKEN"))
+	}
+	if t.ServiceNowUser != "" && t.ServiceNowPassword == "" && t.ServiceNowToken == "" {
+		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_USER needs NEXUSNOC_SERVICENOW_PASSWORD"))
+	}
+	if t.ServiceNowPassword != "" && t.ServiceNowUser == "" {
+		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_PASSWORD needs NEXUSNOC_SERVICENOW_USER"))
+	}
 	return errors.Join(errs...)
 }
 
