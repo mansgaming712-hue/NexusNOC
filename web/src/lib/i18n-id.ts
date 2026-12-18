@@ -34,6 +34,8 @@ export const ID: Record<string, string> = {
   "operator": "operator",
   "auditor": "auditor",
   "viewer": "pemantau",
+  "msp admin": "admin MSP",
+  "msp operator": "operator MSP",
 
   // Shell
   "Skip to content": "Lompat ke konten",
