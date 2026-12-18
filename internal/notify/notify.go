@@ -134,6 +134,11 @@ var oneLine = strings.NewReplacer("\r", " ", "\n", " ")
 // slackEscape escapes the three characters Slack treats as control characters in message text.
 var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
+// discordEscape backslash-escapes the characters Discord reads as Markdown (masked links, formatting, quotes,
+// headings, spoilers), so text taken from monitors and devices shows literally.
+var discordEscape = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, ">", `\>`, "#", `\#`, "-", `\-`,
+	"[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`, "<", `\<`)
+
 // textChildren is how many children chat and mail messages name.
 const textChildren = 10
 
@@ -289,7 +294,7 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, m Message) err
 		// Slack reads <...> as mentions and links; escaped, the text stays literal.
 		return s.postJSON(ctx, c.URL, map[string]string{"text": slackEscape.Replace(text(m))}, nil)
 	case KindDiscord:
-		return s.postJSON(ctx, c.URL, map[string]any{"content": fit(text(m), discordMax), "allowed_mentions": map[string]any{"parse": []string{}}}, nil)
+		return s.postJSON(ctx, c.URL, map[string]any{"content": fit(discordEscape.Replace(text(m)), discordMax), "allowed_mentions": map[string]any{"parse": []string{}}}, nil)
 	case KindTeams:
 		return s.postJSON(ctx, c.URL, map[string]string{"text": text(m)}, nil)
 	case KindTelegram:

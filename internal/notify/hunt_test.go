@@ -62,9 +62,9 @@ func TestChatTextFitsServiceLimits(t *testing.T) {
 	s := sender(t)
 	s.TelegramBase = srv.URL
 	for _, c := range []struct {
-		kind, field string
-		max         int
-	}{{KindDiscord, "content", 2000}, {KindTelegram, "text", 4096}} {
+		kind, field, prefix string
+		max                 int
+	}{{KindDiscord, "content", `\[CRITICAL\] 路由器\-edge`, 2000}, {KindTelegram, "text", "[CRITICAL] " + long, 4096}} {
 		if err := s.Send(context.Background(), c.kind, Config{URL: srv.URL, BotToken: "1:a", ChatID: "2"}, m); err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +73,7 @@ func TestChatTextFitsServiceLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 		text, _ := got[c.field].(string)
-		if n := len(utf16.Encode([]rune(text))); n > c.max || !utf8.ValidString(text) || !strings.HasPrefix(text, "[CRITICAL] "+long) {
+		if n := len(utf16.Encode([]rune(text))); n > c.max || !utf8.ValidString(text) || !strings.HasPrefix(text, c.prefix) {
 			t.Fatalf("%s: %d UTF-16 units (max %d): %.80q", c.kind, n, c.max, text)
 		}
 	}
@@ -160,5 +160,29 @@ func TestEmailEncodesNonASCIIAndLongLines(t *testing.T) {
 	text, err := io.ReadAll(quotedprintable.NewReader(msg.Body))
 	if err != nil || msg.Header.Get("Content-Transfer-Encoding") != "quoted-printable" || !strings.Contains(string(text), body) {
 		t.Fatalf("body (%s, %v):\n%s", msg.Header.Get("Content-Transfer-Encoding"), err, text)
+	}
+}
+
+// Discord renders Markdown in webhook content, including masked links, so a
+// monitor name or an interface name reported by a device such as
+// "[Reset your password](https://evil.example)" showed as a disguised link,
+// the case escaped for Slack. Markdown characters are now escaped.
+func TestDiscordMarkdownIsEscaped(t *testing.T) {
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+	}))
+	defer srv.Close()
+	m := Message{Title: "sw1 · [Reset your password](https://evil.example) **x**", Severity: "critical", Body: "# big `code` ||spoiler||"}
+	if err := sender(t).Send(context.Background(), KindDiscord, Config{URL: srv.URL}, m); err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Content string }
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := `\[CRITICAL\] sw1 · \[Reset your password\]\(https://evil.example\) \*\*x\*\*` + "\n" + `\# big \` + "`" + `code\` + "`" + ` \|\|spoiler\|\|`
+	if got.Content != want {
+		t.Fatalf("discord content:\n%s\nwant:\n%s", got.Content, want)
 	}
 }
