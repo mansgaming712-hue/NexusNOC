@@ -34,7 +34,8 @@ Traffic appears a minute or two after the device starts sending: each minute is 
   can't be told apart. Changes to enrolment or scope apply within 30 seconds, and at once for changes made in the UI
   or API.
 - **NetFlow v5**: up to 30 records a packet; the header's sampling interval is applied.
-- **NetFlow v9 and IPFIX**: templates and options templates. Records use IPv4 or IPv6 addresses, protocol, ports,
+- **NetFlow v9 and IPFIX**: templates and options templates. Records use IPv4 or IPv6 addresses (from a template
+  with both, the IPv6 ones when the IPv4 fields are zero), protocol, ports,
   input and output interface, bytes and packets (v9 `IN_BYTES`/`IN_PKTS`, falling back to `OUT_BYTES`/`OUT_PKTS`; IPFIX
   delta counters 1, 2, 23 and 24). IPFIX total counters (85, 86) are not used.
   Templates are cached per exporter and observation domain (v9 source id), so two line cards or VRFs with the same

@@ -638,7 +638,10 @@ func (f *fields) set(id uint16, v []byte) {
 func (f *fields) record() Record {
 	r := Record{Proto: f.proto, SrcPort: f.sport, DstPort: f.dport, In: f.in, Out: f.out, Rate: f.sampleRate(),
 		Bytes: f.bytes, Packets: f.packets}
-	if f.src4 != nil || f.dst4 != nil {
+	// A template may carry both families, with the one a record doesn't use
+	// left as zeros: take IPv6 when the IPv4 fields are absent or all zero.
+	v6 := f.src6 != nil || f.dst6 != nil
+	if (f.src4 != nil || f.dst4 != nil) && !(v6 && zero(f.src4) && zero(f.dst4)) {
 		r.Src, r.Dst = addr4(f.src4), addr4(f.dst4)
 	} else {
 		r.Src, r.Dst = addr16(f.src6), addr16(f.dst6)
@@ -651,4 +654,14 @@ func (f *fields) record() Record {
 		r.Packets = f.postPackets
 	}
 	return r
+}
+
+// zero reports whether b is absent or holds only zero bytes.
+func zero(b []byte) bool {
+	for _, c := range b {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
 }
