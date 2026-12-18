@@ -823,12 +823,20 @@ func Validate(m *store.Monitor, pol *policy.Policy) error {
 			return fmt.Errorf("option %q too long", k)
 		}
 	}
-	if _, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, pol); err != nil {
+	p, err := probe.New(probe.Spec{Kind: probe.Kind(m.Kind), Target: m.Target, Port: m.Port, Timeout: time.Duration(m.TimeoutMS) * time.Millisecond, Options: m.Options}, pol)
+	if err != nil {
 		return err
 	}
 	// A literal address is checked now so a denied target is refused when it is
 	// saved. Host names are checked on every probe, after resolution and again
-	// at connect time (DNS rebinding).
+	// at connect time (DNS rebinding). A DNS check contacts the resolver it
+	// names (without one, the system resolver of whoever runs the check).
+	if d, ok := p.(*probe.DNS); ok && m.Options["server"] != "" {
+		host, _, _ := net.SplitHostPort(d.Server)
+		if err := pol.Check(net.ParseIP(host)); err != nil {
+			return err
+		}
+	}
 	if ip := literalIP(m.Kind, m.Target); ip != nil {
 		if err := pol.Check(ip); err != nil {
 			return err

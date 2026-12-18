@@ -56,6 +56,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Alert rule names and incident notes were measured in bytes, so 41 CJK characters in a rule name, or a 2,000-character note in a non-Latin script, were refused as too long. They now count characters, and rule names follow the shared name rule (no line breaks or NUL).
 - After a notification channel was deleted, every alert rule that used it was refused on save ("channel not found"), and the rule editor offered no way to remove the missing channel. A deleted channel is now dropped from the rule when it is saved; naming an unknown channel is still refused.
 - After an SNMP device chosen as a core device for alert correlation was deleted, the correlation settings page could not save any change ("anchor device not found") until the core device list was edited. A deleted core device is now dropped on save.
+- The SLA of a monitor older than the raw retention period (every such monitor on the default 30-day report) left out the checks of the last few minutes, which are not rolled up yet, so a monitor that never failed read about 99.986% available.
+- A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 
 ### Security
 

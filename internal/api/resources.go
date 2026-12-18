@@ -452,12 +452,29 @@ func (s *Server) computeSLA(ctx context.Context, m store.Monitor, from, to int64
 	var c store.Counts
 	// Raw samples are complete from the retention cutoff on, and from the oldest one still stored. A monitor
 	// created before the first sample ever written starts before that oldest sample yet lost nothing.
-	oldest := s.Store.OldestSample(ctx)
-	rawKept := s.Sched != nil && s.Sched.RawRetention > 0 && start >= time.Now().Add(-s.Sched.RawRetention).UnixMilli()
-	if (oldest > 0 && start >= oldest) || rawKept {
+	rawFrom := int64(-1)
+	if oldest := s.Store.OldestSample(ctx); oldest > 0 {
+		rawFrom = oldest
+	}
+	if s.Sched != nil && s.Sched.RawRetention > 0 {
+		if cut := time.Now().Add(-s.Sched.RawRetention).UnixMilli(); rawFrom < 0 || cut < rawFrom {
+			rawFrom = cut
+		}
+	}
+	if rawFrom >= 0 && start >= rawFrom {
 		c, _ = s.Store.CountSamples(ctx, m.TenantID, m.ID, start, to)
 	} else {
-		c, _ = s.Store.CountRollups(ctx, m.TenantID, m.ID, start-start%store.RollupBucketMS, to)
+		// Rollups up to the first bucket whose raw samples are all kept, raw samples after it: the newest
+		// minutes are not rolled up yet.
+		cut := to
+		if rawFrom >= 0 {
+			cut = min(to, rawFrom+(store.RollupBucketMS-rawFrom%store.RollupBucketMS)%store.RollupBucketMS)
+		}
+		c, _ = s.Store.CountRollups(ctx, m.TenantID, m.ID, start-start%store.RollupBucketMS, cut)
+		if cut < to {
+			rc, _ := s.Store.CountSamples(ctx, m.TenantID, m.ID, cut, to)
+			c.Sent, c.OK = c.Sent+rc.Sent, c.OK+rc.OK
+		}
 		out.Note = "computed from 5-minute rollups (raw samples for this range were removed by retention)"
 	}
 	out.Measured, out.Successful, out.Source = c.Sent, c.OK, c.Source
