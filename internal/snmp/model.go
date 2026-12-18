@@ -26,8 +26,9 @@ func (c *Config) Validate() error {
 		return errors.New("enter a numeric IPv4 or IPv6 address without a zone")
 	}
 	c.Address = ip.Unmap().String()
-	if c.Name == "" || !utf8.ValidString(c.Name) || len(c.Name) > 128 {
-		return errors.New("device name must be 1–128 bytes")
+	// Characters, not bytes, like every other name: the form allows 128 of them in any script.
+	if c.Name == "" || !utf8.ValidString(c.Name) || utf8.RuneCountInString(c.Name) > 128 || strings.ContainsAny(c.Name, "\x00\r\n") {
+		return errors.New("device name must be 1–128 characters, without line breaks")
 	}
 	if c.Port == 0 {
 		c.Port = 161

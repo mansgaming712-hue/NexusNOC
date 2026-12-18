@@ -67,6 +67,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - An API token created with a scope repeated (for example `read` thousands of times) stored and listed every copy. Scopes are now stored once each.
 - Discord refuses messages over 2,000 characters and Telegram over 4,096, so a notification with a long check URL, long device or monitor names, or many correlated alerts was not delivered at all (HTTP 400). Such messages are now cut to fit, ending with `…`.
 - Email notifications put a monitor or device name in a non-Latin script into the Subject as raw UTF-8 and sent the body as unencoded 8-bit text with lines of any length, so relays without 8BITMIME or SMTPUTF8 could refuse the mail and clients showed the subject garbled; a long check URL also broke the 998-octet line limit. The subject is now RFC 2047-encoded and folded, and the body quoted-printable.
+- SNMP device names were measured in bytes, so a name of 43 or more characters in a non-Latin script, which the enrollment form accepts, was refused; line breaks and NUL were accepted and carried into incident titles and notifications. Names now count up to 128 characters and refuse line breaks, like other names.
 
 ### Security
 
