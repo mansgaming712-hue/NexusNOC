@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
@@ -121,5 +122,40 @@ func TestRescopingRuleResolvesIncidentsItNoLongerCovers(t *testing.T) {
 	must(t, code, 200, b)
 	if got := open(); len(got) != 0 {
 		t.Fatalf("after switching the rule to a device metric: %v", got)
+	}
+}
+
+// Rule names and incident notes are limited in characters, as their errors
+// say, not in bytes; rule names follow the shared name rule (no line breaks).
+func TestRuleNamesAndNotesCountCharacters(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	a := e.setup()
+	rule := func(name string) map[string]any {
+		return map[string]any{"name": name, "metric": "down", "op": ">=", "threshold": 1, "window": 1, "for_count": 1, "severity": "critical"}
+	}
+	code, b, _ := a.do("POST", "/api/v1/rules", rule(strings.Repeat("监", 100)))
+	must(t, code, 201, b)
+	for _, name := range []string{strings.Repeat("监", 121), "down\nrouter", "down\x00", "down\rx"} {
+		if code, b, _ := a.do("POST", "/api/v1/rules", rule(name)); code != 400 {
+			t.Errorf("rule name %q: %d %v", name, code, b)
+		}
+	}
+	code, b, _ = a.do("POST", "/api/v1/monitors", map[string]any{"name": "web", "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 60, "timeout_ms": 1000})
+	must(t, code, 201, b)
+	m, err := e.st.GetMonitor(ctx, int64(b["tenant_id"].(float64)), int64(b["id"].(float64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.api.Alerts.Observe(ctx, alert.Observation{Monitor: *m, Window: []stats.Sample{{Lost: true}}})
+	inc, _ := e.st.ListIncidents(ctx, m.TenantID, "active", 10)
+	if len(inc) != 1 {
+		t.Fatal(inc)
+	}
+	notePath := "/api/v1/incidents/" + strconv.FormatInt(inc[0].ID, 10) + "/note"
+	code, b, _ = a.do("POST", notePath, map[string]any{"message": strings.Repeat("é", 4000)})
+	must(t, code, 200, b)
+	if code, b, _ := a.do("POST", notePath, map[string]any{"message": strings.Repeat("é", 4001)}); code != 400 {
+		t.Errorf("4001-character note: %d %v", code, b)
 	}
 }

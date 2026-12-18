@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
@@ -745,7 +746,7 @@ func (s *Server) noteIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := strings.TrimSpace(req.Message)
-	if msg == "" || len(msg) > 4000 {
+	if msg == "" || utf8.RuneCountInString(msg) > 4000 {
 		bad(w, "message is required (max 4000 characters)")
 		return
 	}

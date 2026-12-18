@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
@@ -45,8 +46,8 @@ var Severities = []string{"critical", "warning", "info"}
 
 // ValidRule checks a rule's fields.
 func ValidRule(r *store.Rule) error {
-	if strings.TrimSpace(r.Name) == "" || len(r.Name) > 120 {
-		return fmt.Errorf("name is required (max 120 characters)")
+	if strings.TrimSpace(r.Name) == "" || utf8.RuneCountInString(r.Name) > 120 || strings.ContainsAny(r.Name, "\x00\r\n") {
+		return fmt.Errorf("name is required (max 120 characters, no line breaks)")
 	}
 	if !contains(Metrics, r.Metric) {
 		return fmt.Errorf("metric must be one of %s", strings.Join(Metrics, ", "))

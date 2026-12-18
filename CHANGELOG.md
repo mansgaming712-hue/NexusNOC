@@ -48,6 +48,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A server stopping while an incident's ticket was being filed in one ticket integration dropped the same incident's ticket in the integrations not reached yet, without a trace, so it was never filed after the restart. They are now recorded as dropped and filed by the reconciler.
 - Disabling a monitor left its incidents, and their tickets, open forever, since a disabled monitor is never checked again. They are now resolved, like a deleted monitor's. With correlation off, a parent that was down when it was disabled no longer keeps its dependents' alerts suppressed.
 - An alert rule moved to another monitor, narrowed from every monitor to one, or switched between monitor, device and routing metrics left the incidents it no longer evaluates open forever. They are now resolved; incidents the rule still covers stay open.
+- Alert rule names and incident notes were measured in bytes, so 41 CJK characters in a rule name, or a 2,000-character note in a non-Latin script, were refused as too long. They now count characters, and rule names follow the shared name rule (no line breaks or NUL).
 
 ### Security
 
