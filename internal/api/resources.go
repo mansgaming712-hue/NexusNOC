@@ -355,6 +355,9 @@ func (s *Server) timeRange(r *http.Request, defSpan time.Duration) (int64, int64
 	return from, to
 }
 
+// maxCSVSamples bounds a samples CSV export: a day of one-second checks.
+const maxCSVSamples = 86400
+
 func (s *Server) monitorSamples(w http.ResponseWriter, r *http.Request) {
 	p := getP(r)
 	id, ok := pathID(r, "id")
@@ -367,13 +370,18 @@ func (s *Server) monitorSamples(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := s.timeRange(r, time.Hour)
+	csvOut := r.URL.Query().Get("format") == "csv"
 	limit := int(queryInt(r, "limit", 5000, 1, 50000))
+	if csvOut {
+		// An export is the whole range (a day of one-second checks), not the newest page of it.
+		limit = int(queryInt(r, "limit", maxCSVSamples, 1, maxCSVSamples))
+	}
 	rows, err := s.Store.Samples(r.Context(), p.TenantID, id, from, to, limit)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	if r.URL.Query().Get("format") == "csv" {
+	if csvOut {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="monitor-`+idStr(id)+`-samples.csv"`)
 		cw := newCSV(w)
