@@ -48,3 +48,78 @@ func TestDisablingMonitorResolvesItsIncidents(t *testing.T) {
 		t.Fatalf("timeline: %+v", ev)
 	}
 }
+
+// A rule moved to another monitor, or narrowed from every monitor to one, is
+// never evaluated again on the monitors it left: their incidents must resolve.
+// The incident of a monitor the rule still covers stays open.
+func TestRescopingRuleResolvesIncidentsItNoLongerCovers(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	a := e.setup()
+	var mons []int64
+	var tenantID int64
+	for _, name := range []string{"a", "b", "c"} {
+		code, b, _ := a.do("POST", "/api/v1/monitors", map[string]any{"name": name, "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 60, "timeout_ms": 1000})
+		must(t, code, 201, b)
+		tenantID = int64(b["tenant_id"].(float64))
+		mons = append(mons, int64(b["id"].(float64)))
+	}
+	rule := map[string]any{"name": "down", "metric": "down", "op": ">=", "threshold": 1, "window": 1, "for_count": 1, "severity": "critical"}
+	code, b, _ := a.do("POST", "/api/v1/rules", rule)
+	must(t, code, 201, b)
+	path := "/api/v1/rules/" + strconv.FormatInt(int64(b["id"].(float64)), 10)
+	down := func(id int64) {
+		m, err := e.st.GetMonitor(ctx, tenantID, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.api.Alerts.Observe(ctx, alert.Observation{Monitor: *m, Window: []stats.Sample{{Lost: true}}})
+	}
+	open := func() map[int64]bool {
+		t.Helper()
+		inc, err := e.st.ListIncidents(ctx, tenantID, "active", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[int64]bool{}
+		for _, x := range inc {
+			out[*x.MonitorID] = true
+		}
+		return out
+	}
+	for _, id := range mons {
+		down(id)
+	}
+	if len(open()) != 3 {
+		t.Fatalf("want 3 incidents, got %v", open())
+	}
+	// Every monitor -> monitor a: b and c are not covered any more.
+	rule["monitor_id"] = mons[0]
+	code, b, _ = a.do("PUT", path, rule)
+	must(t, code, 200, b)
+	if got := open(); len(got) != 1 || !got[mons[0]] {
+		t.Fatalf("after narrowing the rule to a: %v", got)
+	}
+	// Monitor a -> monitor b: a's incident resolves.
+	rule["monitor_id"] = mons[1]
+	code, b, _ = a.do("PUT", path, rule)
+	must(t, code, 200, b)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("after moving the rule to b: %v", got)
+	}
+	down(mons[1])
+	// Widening to every monitor keeps b's incident.
+	delete(rule, "monitor_id")
+	code, b, _ = a.do("PUT", path, rule)
+	must(t, code, 200, b)
+	if got := open(); len(got) != 1 || !got[mons[1]] {
+		t.Fatalf("after widening the rule: %v", got)
+	}
+	// A device metric is never evaluated on monitors.
+	rule["metric"], rule["window"] = "snmp_poll_failed", 1
+	code, b, _ = a.do("PUT", path, rule)
+	must(t, code, 200, b)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("after switching the rule to a device metric: %v", got)
+	}
+}

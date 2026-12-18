@@ -860,6 +860,7 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	before := *cur
 	wasEnabled := cur.Enabled
 	if !s.ruleFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
@@ -871,6 +872,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	s.Alerts.InvalidateRules(p.TenantID)
 	if wasEnabled && !cur.Enabled {
 		s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *cur, "rule disabled")
+	} else if cur.Enabled {
+		s.Alerts.RuleChanged(context.WithoutCancel(r.Context()), p.TenantID, before, *cur)
 	}
 	s.audit(r, "rule.update", "rule:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
