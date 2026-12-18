@@ -64,6 +64,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 - An API token created with a scope repeated (for example `read` thousands of times) stored and listed every copy. Scopes are now stored once each.
 - Discord refuses messages over 2,000 characters and Telegram over 4,096, so a notification with a long check URL, long device or monitor names, or many correlated alerts was not delivered at all (HTTP 400). Such messages are now cut to fit, ending with `…`.
+- Email notifications put a monitor or device name in a non-Latin script into the Subject as raw UTF-8 and sent the body as unencoded 8-bit text with lines of any length, so relays without 8BITMIME or SMTPUTF8 could refuse the mail and clients showed the subject garbled; a long check URL also broke the 998-octet line limit. The subject is now RFC 2047-encoded and folded, and the body quoted-printable.
 
 ### Security
 

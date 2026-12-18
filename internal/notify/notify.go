@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -356,9 +358,19 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 	if err != nil {
 		return err
 	}
-	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(text(Message{Event: m.Event, Severity: m.Severity, Title: m.Title, Demo: m.Demo}))
-	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nDate: %s\r\n\r\n%s\r\n",
-		c.From, c.To, subject, time.Now().UTC().Format(time.RFC1123Z), strings.ReplaceAll(text(m), "\n", "\r\n"))
+	// Headers must be ASCII and lines short: the subject is RFC 2047-encoded and the body quoted-printable, so
+	// non-Latin names and long URLs reach relays without 8BITMIME or SMTPUTF8 intact.
+	subject := mime.QEncoding.Encode("utf-8", strings.NewReplacer("\r", " ", "\n", " ").Replace(text(Message{Event: m.Event, Severity: m.Severity, Title: m.Title, Demo: m.Demo})))
+	subject = strings.ReplaceAll(subject, "?= =?", "?=\r\n =?") // fold between encoded words
+	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\nDate: %s\r\n\r\n",
+		c.From, c.To, subject, time.Now().UTC().Format(time.RFC1123Z))
+	qp := quotedprintable.NewWriter(w)
+	if _, err := io.WriteString(qp, strings.ReplaceAll(text(m), "\n", "\r\n")+"\r\n"); err != nil {
+		return err
+	}
+	if err := qp.Close(); err != nil {
+		return err
+	}
 	if err := w.Close(); err != nil {
 		return err
 	}
