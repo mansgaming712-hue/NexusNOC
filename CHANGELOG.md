@@ -64,6 +64,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 - SNMP device names were measured in bytes, so a name of 43 or more characters in a non-Latin script, which the enrollment form accepts, was refused; line breaks and NUL were accepted and carried into incident titles and notifications. Names now count up to 128 characters and refuse line breaks, like other names.
 - The monitor page's **CSV (24h)** export held only the newest 5,000 checks, the default page of the samples list, so a monitor checked more often than every 17 seconds lost the older part of the day without a sign. A CSV export of samples now holds up to 86,400 rows (a day of one-second checks) unless `limit` asks for fewer.
+- A discovery scan already running when a super admin narrowed the tenant's target scope went on contacting the addresses the new scope left out until it finished (up to about 50 seconds), although checks and MTR targets restart under the new scope at once. Each address is now checked against the tenant's current scope when its turn comes.
 
 ### Security
 

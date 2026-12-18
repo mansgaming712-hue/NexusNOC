@@ -156,7 +156,7 @@ func New(s *Server) *Server {
 	s.ticketRate = newLimiter(10, time.Minute)
 	s.ticketReqRate = newLimiter(30, time.Minute)
 	if s.Scans == nil && s.Store != nil {
-		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log}
+		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log, PolicyFor: s.policy}
 	}
 	if s.DevLog == nil && s.Store != nil && s.SNMP != nil {
 		s.DevLog = &devlog.Receiver{DB: s.Store.DB, Sources: s.SNMP.Sources, Retention: s.Cfg.RawRetention, Log: s.Log}

@@ -25,7 +25,8 @@ The current address policy is checked for each result, including the reporting S
 **Scan an authorized range** sweeps a CIDR on request. It only touches addresses the destination policy positively
 authorizes: the server's `NEXUSNOC_ALLOW_CIDRS` or the tenant's target scope. With neither set, nothing can be scanned,
 so active discovery is off until an administrator authorizes ranges. Addresses outside them are counted as skipped and
-never contacted.
+never contacted. Each address is checked against the tenant's scope when its turn comes, so narrowing the scope during
+a scan stops it from contacting addresses the new scope leaves out.
 
 Each address gets one ICMP echo and a TCP handshake on up to 8 ports (default 22, 80 and 443); nothing is sent after
 the handshake. A port that answers with a reset counts as a closed port on a live host. Scans are paced at 20 addresses

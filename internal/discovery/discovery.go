@@ -87,6 +87,9 @@ type Runner struct {
 	MaxActive int
 	Timeout   time.Duration
 	Log       *slog.Logger
+	// PolicyFor, when set, gives a tenant's current destination policy. A running scan checks every address
+	// against it, so narrowing the tenant's target scope takes effect mid-scan.
+	PolicyFor func(tenantID int64) *policy.Policy
 
 	mu       sync.Mutex
 	base     context.Context
@@ -291,7 +294,11 @@ func (r *Runner) run(ctx context.Context, tenantID int64, sc Scan, targets []net
 		go func() {
 			defer wwg.Done()
 			for a := range work {
-				hits <- probeFn(ctx, a, sc.Ports, pol, timeout)
+				cur := pol
+				if r.PolicyFor != nil {
+					cur = r.PolicyFor(tenantID)
+				}
+				hits <- probeFn(ctx, a, sc.Ports, cur, timeout)
 			}
 		}()
 	}
