@@ -49,6 +49,8 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Security
 
+- A tenant admin could lift the sign-in domains a super admin set on the tenant's single sign-on, and with them the limit on which emails its identity provider may assert, by deleting the configuration and saving it again. Deleting a configuration that has domains now needs a super admin.
+- Another tenant's administrator could create an account with an address in a domain that a tenant owns for single sign-on, taking that address from it. Only a super admin can now do that, as for identity provider provisioning.
 - A refused SAML sign-in (a local super admin, or an account that outranks the administrator who configured the identity provider) no longer lifts that account's lockout. Before, whoever controlled a tenant's identity provider could keep resetting the lockout of such an account and go on guessing its password.
 - Ticket system requests go through the destination policy at connect time (cloud metadata always refused), don't use an environment proxy or follow redirects, and need `https` unless `NEXUSNOC_TICKETS_ALLOW_HTTP` is set. Changing an integration's URL or authentication requires its credentials again, and server credentials are only sent to their configured URL and can only be assigned by a super admin.
 - First-run setup is refused unless it is opened through the `NEXUSNOC_PUBLIC_URL` host, localhost or an IP address, so a DNS rebinding page can't create the first super admin. With `NEXUSNOC_PUBLIC_URL` set, cookie-authenticated writes from any other DNS name are refused as cross-origin too.

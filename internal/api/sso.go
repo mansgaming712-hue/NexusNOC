@@ -475,6 +475,18 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ssoDelete(w http.ResponseWriter, r *http.Request) {
 	p := getP(r)
+	// Deleting drops the sign-in domains too, which only a super admin may change (they also limit what the IdP may
+	// assert): otherwise a delete and a fresh save would lift the domain limit that PUT refuses to lift.
+	c, err := s.Store.SSOConfig(r.Context(), p.TenantID)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	if len(c.Domains) > 0 && !p.can(auth.PermTenantsManage) {
+		s.audit(r, "sso.config_delete", "tenant:"+idStr(p.TenantID), "denied")
+		fail(w, http.StatusForbidden, "forbidden", "only a super admin can remove a configuration with sign-in domains")
+		return
+	}
 	if err := s.Store.DeleteSSOConfig(r.Context(), p.TenantID); err != nil {
 		storeErr(w, s, err)
 		return
