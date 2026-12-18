@@ -47,6 +47,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A correlated alert stayed hidden, with no notification or ticket, for as long as its root incident stayed open after the root's monitor was disabled, although the dependency graph no longer counted it as explained. It is now re-checked after one correlation window, like the alerts of a root whose node answers again.
 - A server stopping while an incident's ticket was being filed in one ticket integration dropped the same incident's ticket in the integrations not reached yet, without a trace, so it was never filed after the restart. They are now recorded as dropped and filed by the reconciler.
 - The SLA of a monitor older than the raw retention period (every such monitor on the default 30-day report) left out the checks of the last few minutes, which are not rolled up yet, so a monitor that never failed read about 99.986% available.
+- A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 
 ### Security
 
