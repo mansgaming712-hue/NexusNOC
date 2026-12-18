@@ -66,6 +66,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - An unused internal handler wrapper was removed.
 - IPv6 addresses in the NAT64 local-use prefix `64:ff9b:1::/48` are now checked against their embedded IPv4 address, so cloud metadata can't be reached through them.
 - Notification delivery errors no longer echo service banners or raw server replies; tenants see only the HTTP status, SMTP reply code, TLS failure or a generic message.
+- Slack notifications are now sent with `&`, `<` and `>` escaped, as Discord's already ignore mentions. A monitor name, or an interface or sensor name reported by an SNMP device, containing `<!channel>` or `<https://…|text>` pinged the whole channel or showed a disguised link.
 - Traps with a wrong community, junk packets or a syslog flood from a device's address no longer use up that device's trap rate limit.
 - Enrolling an address that already belongs to another tenant no longer silences that tenant's syslog and traps. Traps go by community, syslog goes to the oldest enrolment, and the overlap is counted in `nexusnoc_device_events_tenant_conflicts_total`.
 - A probe agent can no longer upload results far faster than its check's interval. Results less than half an interval apart are rejected, and each tenant's agents may upload at most 60,000 results a minute (HTTP 429 with Retry-After).
