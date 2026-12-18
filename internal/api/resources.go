@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1392,12 +1393,18 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		bad(w, "name, at least one scope and expires_in_days 0-365 are required")
 		return
 	}
+	scopes := make([]string, 0, len(auth.TokenScopes))
 	for _, sc := range req.Scopes {
 		if !auth.ValidScope(sc) || !auth.RoleHas(p.User.Role, auth.Permission(sc)) {
 			bad(w, "scope "+sc+" is not valid for your role")
 			return
 		}
+		// Scopes are a set: a repeated one is stored once, so a long list can't bloat the token.
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
 	}
+	req.Scopes = scopes
 	// A token acts as its owner in the owner's tenant; one made while a super admin is switched to another tenant
 	// would be stored there and never authenticate.
 	if p.TenantID != p.User.TenantID {
