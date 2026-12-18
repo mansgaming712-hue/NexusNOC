@@ -46,6 +46,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A ticket filed for an alert that correlation held and later released lacked the rule and monitor details that other tickets carry.
 - A correlated alert stayed hidden, with no notification or ticket, for as long as its root incident stayed open after the root's monitor was disabled, although the dependency graph no longer counted it as explained. It is now re-checked after one correlation window, like the alerts of a root whose node answers again.
 - A server stopping while an incident's ticket was being filed in one ticket integration dropped the same incident's ticket in the integrations not reached yet, without a trace, so it was never filed after the restart. They are now recorded as dropped and filed by the reconciler.
+- Disabling a monitor left its incidents, and their tickets, open forever, since a disabled monitor is never checked again. They are now resolved, like a deleted monitor's. With correlation off, a parent that was down when it was disabled no longer keeps its dependents' alerts suppressed.
 
 ### Security
 

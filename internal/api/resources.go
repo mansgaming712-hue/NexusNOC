@@ -271,6 +271,7 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	wasEnabled := cur.Enabled
 	if !s.monitorFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
 	}
@@ -280,6 +281,9 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sched.Wake()
 	s.invalidateCorrelation(p.TenantID)
+	if wasEnabled && !cur.Enabled && s.Alerts != nil {
+		s.Alerts.MonitorDisabled(context.WithoutCancel(r.Context()), p.TenantID, id)
+	}
 	s.audit(r, "monitor.update", "monitor:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }

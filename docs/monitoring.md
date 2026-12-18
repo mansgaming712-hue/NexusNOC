@@ -79,8 +79,8 @@ A rule watches one metric over the last `window` samples (1 to 1000) of one moni
 
 ## Incidents
 
-An incident opens when a rule fires and resolves when it recovers or someone resolves it. Operators can acknowledge,
-assign and add notes. Every change is in the incident timeline and the audit log.
+An incident opens when a rule fires and resolves when it recovers or someone resolves it, or when its monitor or rule
+is deleted or disabled. Operators can acknowledge, assign and add notes. Every change is in the incident timeline and the audit log.
 
 ## Notifications
 

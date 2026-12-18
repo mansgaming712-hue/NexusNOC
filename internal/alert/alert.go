@@ -407,7 +407,8 @@ func (e *Engine) dependencySuppressed(ctx context.Context, m subject) string {
 			return ""
 		}
 		parent, err := e.Store.GetMonitor(ctx, m.TenantID, id)
-		if err != nil {
+		if err != nil || !parent.Enabled {
+			// A disabled parent is not checked, so its last state says nothing now.
 			return ""
 		}
 		names = append(names, parent.Name)
@@ -511,6 +512,12 @@ func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64
 // longer recover on their own because the monitor is not observed any more.
 func (e *Engine) MonitorGone(ctx context.Context, tenantID, monitorID int64) {
 	e.retire(ctx, tenantID, "monitor deleted", nil, "r%:m"+strconv.FormatInt(monitorID, 10))
+}
+
+// MonitorDisabled resolves the active incidents of a monitor that was
+// disabled: it is not checked any more, so they could never recover.
+func (e *Engine) MonitorDisabled(ctx context.Context, tenantID, monitorID int64) {
+	e.retire(ctx, tenantID, "monitor disabled", nil, "r%:m"+strconv.FormatInt(monitorID, 10))
 }
 
 // RuleGone resolves the active incidents of a rule that was deleted or
