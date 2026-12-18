@@ -94,11 +94,13 @@ API tokens never switch tenant: a token always acts in the tenant it was created
 - **Audit.** Switching writes `tenant.switch` (with outcome `ok` or `denied`) to the MSP's audit log and
   `tenant.enter` to the customer's. Every change made while switched is recorded in the customer's audit log with the
   actor marked `(MSP)`. Creating a customer writes `msp.customer.create` to the MSP's log and `tenant.create` to the
-  customer's; hierarchy changes write `tenant.hierarchy`.
+  customer's; hierarchy changes write `tenant.hierarchy` to the super admin's own tenant, even while the super admin is
+  switched into another one.
 - **Roll-ups read only the caller's customers.** The customer list and overview query by the MSP's own tenant id taken
   from the session, never from the request.
 - **Live events** follow the tenant the session works in: the event stream re-checks its tenant and closes when the
-  session's tenant changes.
+  session's tenant changes. Its first frame is `event: tenant` with the tenant's id as data, so a browser tab (which can't
+  send the tenant header on a live stream) can tell that its stream reconnected into another tenant and reload.
 
 ### Isolation testing
 

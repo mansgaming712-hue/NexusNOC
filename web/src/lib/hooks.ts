@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, get } from "./api";
+import { ApiError, get, streamTenantOK } from "./api";
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -51,6 +51,11 @@ export function useEvents(onEvent: (e: LiveEvent) => void): "connecting" | "live
   useEffect(() => {
     const es = new EventSource("/api/v1/events", { withCredentials: true });
     es.onopen = () => setState("live");
+    // The first frame names the stream's tenant. A stream of another tenant (the session switched in another tab and
+    // the stream reconnected there) is closed before it shows anything; the tab reloads (see streamTenantOK).
+    es.addEventListener("tenant", (m) => {
+      if (!streamTenantOK((m as MessageEvent<string>).data)) es.close();
+    });
     es.onerror = () => setState(es.readyState === EventSource.CLOSED ? "offline" : "connecting");
     es.onmessage = (m) => {
       try {

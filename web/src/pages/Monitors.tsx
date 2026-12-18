@@ -7,7 +7,7 @@ import { useSession } from "../lib/session";
 import { ago, availability, dateTime, kindLabel, ms, pct } from "../lib/format";
 import type { Agent, Incident, Live, Monitor, Point, Rollup, SLA, Site } from "../lib/types";
 import { AvailBar, LatencyChart } from "../components/charts";
-import { Async, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
+import { Async, DownloadLink, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
 import { PublicationSettings } from "./PublicStatus";
 import { Icon } from "../components/Icons";
 
@@ -481,9 +481,9 @@ export function MonitorDetail({ id }: { id: number }) {
               }
               actions={
                 <>
-                  <a className="btn" href={`/api/v1/monitors/${m.id}/samples?format=csv&from=${now - 86400e3}`} download>
+                  <DownloadLink className="btn" href={`/api/v1/monitors/${m.id}/samples?format=csv&from=${now - 86400e3}`} name="samples.csv">
                     <Icon name="download" /> CSV (24h)
-                  </a>
+                  </DownloadLink>
                   {write && (
                     <>
                       <button className="btn" onClick={() => setEdit(true)}>
