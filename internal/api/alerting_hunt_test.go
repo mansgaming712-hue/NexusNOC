@@ -186,3 +186,25 @@ func TestRuleStaysEditableAfterItsChannelIsDeleted(t *testing.T) {
 		t.Fatalf("unknown channel accepted: %d %v", code, b)
 	}
 }
+
+// The settings page sends the stored core devices back with every save. One
+// that was deleted since must not make the settings impossible to save.
+func TestCorrelationSettingsSaveAfterAnchorDeviceDeleted(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	dev := corrDevice(t, e.st, 1, "core-1", "192.0.2.1")
+	keep := corrDevice(t, e.st, 1, "core-2", "192.0.2.2")
+	code, b, _ := owner.do("PUT", "/api/v1/correlation/settings", map[string]any{"anchor_device_ids": []int64{dev, keep}})
+	must(t, code, 200, b)
+	if _, err := e.st.DB.Exec(`DELETE FROM snmp_devices WHERE id = ?`, dev); err != nil {
+		t.Fatal(err)
+	}
+	code, b, _ = owner.do("PUT", "/api/v1/correlation/settings", map[string]any{"window_s": 300, "anchor_device_ids": []int64{dev, keep}})
+	must(t, code, 200, b)
+	if jsonString(b["anchor_device_ids"]) != "["+strconv.FormatInt(keep, 10)+"]" || b["window_s"] != float64(300) {
+		t.Fatalf("settings: %v", b)
+	}
+	// A device that was never an anchor is still refused.
+	code, b, _ = owner.do("PUT", "/api/v1/correlation/settings", map[string]any{"anchor_device_ids": []int64{keep, dev}})
+	must(t, code, 400, b)
+}

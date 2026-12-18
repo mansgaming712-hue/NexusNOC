@@ -50,6 +50,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - An alert rule moved to another monitor, narrowed from every monitor to one, or switched between monitor, device and routing metrics left the incidents it no longer evaluates open forever. They are now resolved; incidents the rule still covers stay open.
 - Alert rule names and incident notes were measured in bytes, so 41 CJK characters in a rule name, or a 2,000-character note in a non-Latin script, were refused as too long. They now count characters, and rule names follow the shared name rule (no line breaks or NUL).
 - After a notification channel was deleted, every alert rule that used it was refused on save ("channel not found"), and the rule editor offered no way to remove the missing channel. A deleted channel is now dropped from the rule when it is saved; naming an unknown channel is still refused.
+- After an SNMP device chosen as a core device for alert correlation was deleted, the correlation settings page could not save any change ("anchor device not found") until the core device list was edited. A deleted core device is now dropped on save.
 
 ### Security
 
