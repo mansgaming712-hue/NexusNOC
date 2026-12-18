@@ -63,6 +63,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - The SLA of a monitor older than the raw retention period (every such monitor on the default 30-day report) left out the checks of the last few minutes, which are not rolled up yet, so a monitor that never failed read about 99.986% available.
 - A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 - SNMP device names were measured in bytes, so a name of 43 or more characters in a non-Latin script, which the enrollment form accepts, was refused; line breaks and NUL were accepted and carried into incident titles and notifications. Names now count up to 128 characters and refuse line breaks, like other names.
+- The monitor page's **CSV (24h)** export held only the newest 5,000 checks, the default page of the samples list, so a monitor checked more often than every 17 seconds lost the older part of the day without a sign. A CSV export of samples now holds up to 86,400 rows (a day of one-second checks) unless `limit` asks for fewer.
 
 ### Security
 
