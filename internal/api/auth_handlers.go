@@ -390,6 +390,12 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	// An account created by single sign-on has no password to check, so nothing here is a guess: refuse it without
+	// counting toward the lockout, which would also block its directory sign-in.
+	if p.User.PasswordHash == "" {
+		fail(w, http.StatusForbidden, "forbidden", "this account signs in with single sign-on and has no password")
+		return
+	}
 	if !s.passwordAttempt(w, p) {
 		return
 	}
