@@ -340,9 +340,15 @@ func (s *Server) clientIP(r *http.Request) string {
 	// of extending the last one, so every line counts, in order: the first may be the client's own claim.
 	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(parts) - 1; i >= 0; i-- {
-		c, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		v := strings.TrimSpace(parts[i])
+		c, err := netip.ParseAddr(v)
 		if err != nil {
-			break
+			// Some proxies write the client's port too.
+			ap, perr := netip.ParseAddrPort(v)
+			if perr != nil {
+				break
+			}
+			c = ap.Addr()
 		}
 		if !s.isTrusted(c) {
 			return c.String()

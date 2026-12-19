@@ -65,6 +65,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - An image built with `docker compose up --build` or a plain `docker build .` reported itself as version 0.2.1, because the Dockerfile's default `VERSION` was never updated. It now matches the release, and a test keeps the Dockerfile, the Helm chart and the web package in step with it.
 - A primary stopped while it served a high-availability snapshot, or a standby stopped while it downloaded one (a crash, or a shutdown that did not wait for a slow transfer), left a whole copy of the database in the data directory for good, one more for every interrupted transfer. They are now deleted when the node starts.
 - `NEXUSNOC_SNMP_WORKERS` was missing from the configuration reference (docs/configuration.md); a test now checks that every variable the server reads is listed there.
+- Behind a proxy that writes the client's port into `X-Forwarded-For` (`203.0.113.9:51234`, as Azure Application Gateway does), every client was taken to be the proxy itself and shared one sign-in rate limit. An address with a port is now read as that address.
 
 ### Security
 

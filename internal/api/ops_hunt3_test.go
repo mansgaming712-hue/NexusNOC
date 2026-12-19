@@ -35,3 +35,24 @@ func TestClientIPReadsEveryForwardedForLine(t *testing.T) {
 		}
 	}
 }
+
+// Some proxies (Azure Application Gateway, IIS ARR) write the client's port
+// next to its address. Such an entry stopped the walk, so every client of the
+// proxy shared the proxy's own address and its sign-in rate limit.
+func TestClientIPForwardedForWithPort(t *testing.T) {
+	s := New(&Server{Cfg: &config.Config{TrustedProxies: []string{"10.0.0.0/8"}}})
+	for line, want := range map[string]string{
+		"203.0.113.9:51234":            "203.0.113.9",
+		"[2001:db8::9]:443":            "2001:db8::9",
+		"6.6.6.6, 203.0.113.9:51234":   "203.0.113.9",
+		"203.0.113.9:51234, 10.0.0.7":  "203.0.113.9",
+		"not-an-address, 203.0.113.10": "203.0.113.10",
+	} {
+		r := httptest.NewRequest("GET", "/api/v1/setup", nil)
+		r.RemoteAddr = "10.0.0.2:4000"
+		r.Header.Set("X-Forwarded-For", line)
+		if got := s.clientIP(r); got != want {
+			t.Errorf("%q: client address %s, want %s", line, got, want)
+		}
+	}
+}
