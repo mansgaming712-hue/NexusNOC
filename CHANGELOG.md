@@ -70,6 +70,10 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - SNMP device names were measured in bytes, so a name of 43 or more characters in a non-Latin script, which the enrollment form accepts, was refused; line breaks and NUL were accepted and carried into incident titles and notifications. Names now count up to 128 characters and refuse line breaks, like other names. A device enrolled earlier with a line break in its name goes on being polled; the name must be fixed only when the device is next edited.
 - The monitor page's **CSV (24h)** export held only the newest 5,000 checks, the default page of the samples list, so a monitor checked more often than every 17 seconds lost the older part of the day without a sign. A CSV export of samples now holds up to 86,400 rows (a day of one-second checks) unless `limit` asks for fewer.
 - A discovery scan already running when a super admin narrowed the tenant's target scope went on contacting the addresses the new scope left out until it finished (up to about 50 seconds), although checks and MTR targets restart under the new scope at once. Each address is now checked against the tenant's current scope when its turn comes.
+- An image built with `docker compose up --build` or a plain `docker build .` reported itself as version 0.2.1, because the Dockerfile's default `VERSION` was never updated. It now matches the release, and a test keeps the Dockerfile, the Helm chart and the web package in step with it.
+- A primary stopped while it served a high-availability snapshot, or a standby stopped while it downloaded one (a crash, or a shutdown that did not wait for a slow transfer), left a whole copy of the database in the data directory for good, one more for every interrupted transfer. They are now deleted when the node starts.
+- `NEXUSNOC_SNMP_WORKERS` was missing from the configuration reference (docs/configuration.md); a test now checks that every variable the server reads is listed there.
+- Behind a proxy that writes the client's port into `X-Forwarded-For` (`203.0.113.9:51234`, as Azure Application Gateway does), every client was taken to be the proxy itself and shared one sign-in rate limit. An address with a port is now read as that address.
 
 ### Security
 
@@ -93,6 +97,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Enrolling an address that already belongs to another tenant no longer silences that tenant's syslog and traps. Traps go by community, syslog goes to the oldest enrolment, and the overlap is counted in `nexusnoc_device_events_tenant_conflicts_total`.
 - A super admin's tenant changes (creating a tenant, setting a tenant's target scope or its place in the MSP hierarchy) made while switched into a tenant were written to that tenant's audit log, where its admins and its MSP's staff could read other tenants' ids, scopes and hierarchy. They now go to the super admin's own tenant.
 - A probe agent can no longer upload results far faster than its check's interval. Results less than half an interval apart are rejected, and each tenant's agents may upload at most 60,000 results a minute (HTTP 429 with Retry-After).
+- Behind a trusted proxy that adds its own `X-Forwarded-For` header line instead of extending the client's (HAProxy's `option forwardfor`, for one), the client's own line was read as its address, so a client could choose the address its sign-in attempts were rate limited and audited under. Every line is now read, and the rightmost untrusted address counts.
 
 ## [0.3.0] - 2026-12-14
 

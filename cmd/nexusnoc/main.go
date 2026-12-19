@@ -220,6 +220,10 @@ func serve() error {
 	if generated {
 		log.Warn("no NEXUSNOC_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
 	}
+	// A snapshot copy or partial download that an earlier run stopped in the middle of is a whole database on disk.
+	if err := ha.RemoveStale(cfg.DataDir); err != nil {
+		log.Warn("high availability: removing leftover snapshot files", "error", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

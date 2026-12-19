@@ -225,3 +225,53 @@ func TestPullGivesUpWhenStalled(t *testing.T) {
 		t.Fatal("synced from a partial transfer")
 	}
 }
+
+// A primary stopped while it served a snapshot, or a standby stopped while it
+// downloaded one, left a whole copy of the database in the data directory for
+// good. RemoveStale clears those and nothing else.
+func TestRemoveStaleSnapshotFiles(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "p.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	snap, err := Snapshot(context.Background(), st.DB, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(dir, incomingPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	keep := []string{"nexusnoc.db", "nexusnoc.db-wal", "secret.key", ".key-init-123", ".ha-incoming-dir"}
+	for _, n := range keep {
+		if strings.HasSuffix(n, "-dir") || strings.HasPrefix(n, ".key-init-") {
+			if err := os.Mkdir(filepath.Join(dir, n), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveStale(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(snap)); !os.IsNotExist(err) {
+		t.Errorf("snapshot directory left behind: %v", err)
+	}
+	if _, err := os.Stat(f.Name()); !os.IsNotExist(err) {
+		t.Errorf("partial download left behind: %v", err)
+	}
+	for _, n := range keep {
+		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s removed: %v", n, err)
+		}
+	}
+	if err := RemoveStale(filepath.Join(dir, "missing")); err != nil {
+		t.Errorf("missing data directory: %v", err)
+	}
+}

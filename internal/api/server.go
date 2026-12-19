@@ -336,12 +336,19 @@ func (s *Server) clientIP(r *http.Request) string {
 	if !s.isTrusted(a) {
 		return a.String()
 	}
-	// Walk X-Forwarded-For from the right, skipping trusted proxies.
-	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	// Walk X-Forwarded-For from the right, skipping trusted proxies. A proxy may append its own header line instead
+	// of extending the last one, so every line counts, in order: the first may be the client's own claim.
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(parts) - 1; i >= 0; i-- {
-		c, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		v := strings.TrimSpace(parts[i])
+		c, err := netip.ParseAddr(v)
 		if err != nil {
-			break
+			// Some proxies write the client's port too.
+			ap, perr := netip.ParseAddrPort(v)
+			if perr != nil {
+				break
+			}
+			c = ap.Addr()
 		}
 		if !s.isTrusted(c) {
 			return c.String()
