@@ -17,14 +17,57 @@ type Channel struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
+// CreateChannel creates a channel with an id never used before. Rules keep the
+// ids of deleted channels until they are saved again, so a reused id would
+// send their alerts to an unrelated channel.
 func (s *Store) CreateChannel(ctx context.Context, c *Channel) error {
+	if err := s.initChannelSequence(ctx); err != nil {
+		return err
+	}
 	c.CreatedAt = Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO channels(tenant_id, name, kind, config_enc, enabled, created_at) VALUES (?, ?, ?, '', ?, ?)`, c.TenantID, c.Name, c.Kind, b2i(c.Enabled), c.CreatedAt)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO channels(id, tenant_id, name, kind, config_enc, enabled, created_at)
+		VALUES ((SELECT max(last_id, coalesce((SELECT max(id) FROM channels), 0)) + 1 FROM object_sequences WHERE kind = 'channels'), ?, ?, ?, '', ?, ?)`,
+		c.TenantID, c.Name, c.Kind, b2i(c.Enabled), c.CreatedAt)
 	if err != nil {
 		return err
 	}
 	c.ID, _ = res.LastInsertId()
-	return nil
+	_, err = s.DB.ExecContext(ctx, `UPDATE object_sequences SET last_id = max(last_id, ?) WHERE kind = 'channels'`, c.ID)
+	return err
+}
+
+// initChannelSequence starts the channel id sequence above every channel id
+// that exists or that a rule or incident still names.
+func (s *Store) initChannelSequence(ctx context.Context) error {
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM object_sequences WHERE kind = 'channels'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	var last int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM channels`).Scan(&last); err != nil {
+		return err
+	}
+	for _, q := range []string{`SELECT channel_ids FROM alert_rules WHERE channel_ids != ''`, `SELECT channel_ids FROM incidents WHERE channel_ids != ''`} {
+		rows, err := s.DB.QueryContext(ctx, q)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var ids string
+			if err := rows.Scan(&ids); err != nil {
+				rows.Close()
+				return err
+			}
+			for _, id := range splitIDs(ids) {
+				last = max(last, id)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO object_sequences(kind, last_id) VALUES ('channels', ?) ON CONFLICT(kind) DO NOTHING`, last)
+	return err
 }
 
 func (s *Store) SetChannelConfig(ctx context.Context, tenantID, id int64, enc string) error {
