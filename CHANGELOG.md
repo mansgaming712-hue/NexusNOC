@@ -62,6 +62,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - After an SNMP device chosen as a core device for alert correlation was deleted, the correlation settings page could not save any change ("anchor device not found") until the core device list was edited. A deleted core device is now dropped on save.
 - The SLA of a monitor older than the raw retention period (every such monitor on the default 30-day report) left out the checks of the last few minutes, which are not rolled up yet, so a monitor that never failed read about 99.986% available.
 - A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
+- An image built with `docker compose up --build` or a plain `docker build .` reported itself as version 0.2.1, because the Dockerfile's default `VERSION` was never updated. It now matches the release, and a test keeps the Dockerfile, the Helm chart and the web package in step with it.
 
 ### Security
 
