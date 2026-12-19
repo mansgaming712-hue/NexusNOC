@@ -1,6 +1,7 @@
 package snmp
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -21,5 +22,19 @@ func TestDeviceNameCountsCharactersAndRefusesLineBreaks(t *testing.T) {
 		if err := c.Validate(); err == nil {
 			t.Errorf("name %q accepted", n)
 		}
+	}
+}
+
+// Poll checks a stored device's settings again before every poll. A device enrolled before names refused line
+// breaks keeps its name, so the name rule must not stop it from being polled after an upgrade.
+func TestPollKeepsPollingADeviceWithAnOldStyleName(t *testing.T) {
+	c := Config{Name: "core\nsw\x00old", Address: "192.0.2.1", Port: 161, Interval: 60, Timeout: 2, WalkMode: "bulk"}
+	_, err := Poll(t.Context(), c, Credential{Version: "2c", Community: "public"}, func() bool { return false })
+	if !errors.Is(err, ErrDenied) {
+		t.Fatalf("a device enrolled with an old-style name is refused before polling: %v", err)
+	}
+	c.Interval = 5
+	if _, err := Poll(t.Context(), c, Credential{Version: "2c", Community: "public"}, func() bool { return false }); err == nil || errors.Is(err, ErrDenied) {
+		t.Fatalf("bad settings must still be refused: %v", err)
 	}
 }

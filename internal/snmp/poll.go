@@ -111,7 +111,8 @@ func octets(high, low g.SnmpPDU) *Counter {
 
 func Poll(ctx context.Context, c Config, cred Credential, allowed func() bool) (Snapshot, error) {
 	var snap Snapshot
-	if err := c.Validate(); err != nil {
+	// Not Validate: a stored device's name may predate the name rules, and the name plays no part in polling.
+	if err := c.validatePolling(); err != nil {
 		return snap, err
 	}
 	if err := cred.Validate(); err != nil {

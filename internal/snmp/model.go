@@ -30,6 +30,17 @@ func (c *Config) Validate() error {
 	if c.Name == "" || !utf8.ValidString(c.Name) || utf8.RuneCountInString(c.Name) > 128 || strings.ContainsAny(c.Name, "\x00\r\n") {
 		return errors.New("device name must be 1–128 characters, without line breaks")
 	}
+	return c.validatePolling()
+}
+
+// validatePolling checks the address and polling settings, not the name. Poll uses it on stored devices, whose
+// names may predate the name rules.
+func (c *Config) validatePolling() error {
+	ip, err := netip.ParseAddr(c.Address)
+	if err != nil || ip.Zone() != "" {
+		return errors.New("enter a numeric IPv4 or IPv6 address without a zone")
+	}
+	c.Address = ip.Unmap().String()
 	if c.Port == 0 {
 		c.Port = 161
 	}
