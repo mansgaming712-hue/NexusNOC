@@ -52,7 +52,8 @@ NEXUSNOC_HA_TOKEN_FILE=/run/secrets/ha_token NEXUSNOC_SECRET_KEY_FILE=/run/secre
 The snapshot is the whole database: password and token hashes, sealed credentials and all monitoring data. The HA
 endpoints exist only when a role is set, accept only the HA token (compared in constant time, never a session or API
 token), are rate-limited to 12 requests a minute per address, and the peer URL must be HTTPS. The standby writes
-snapshots with owner-only permissions and verifies each one before use. Keep the HA token as secret as the database
+snapshots with owner-only permissions and verifies each one before use. Snapshot copies and partial downloads left
+in the data directory by a node that stopped in the middle of a transfer are deleted when it starts again. Keep the HA token as secret as the database
 itself.
 
 ## Limits

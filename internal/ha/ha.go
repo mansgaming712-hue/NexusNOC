@@ -112,7 +112,7 @@ func PeerStatus(ctx context.Context, c *http.Client, peer, token string) (Status
 // Snapshot writes a consistent copy of db to a new private file in dir and
 // returns its path. The caller removes it.
 func Snapshot(ctx context.Context, db *sql.DB, dir string) (string, error) {
-	tmp, err := os.MkdirTemp(dir, ".ha-snapshot-")
+	tmp, err := os.MkdirTemp(dir, snapshotPrefix)
 	if err != nil {
 		return "", err
 	}
@@ -126,6 +126,35 @@ func Snapshot(ctx context.Context, db *sql.DB, dir string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+// Prefixes of the temporary files HA writes into the data directory.
+const (
+	snapshotPrefix = ".ha-snapshot-"
+	incomingPrefix = ".ha-incoming-"
+)
+
+// RemoveStale deletes snapshot copies and partial downloads that a node
+// stopped in the middle of (a crash, or a shutdown that did not wait for a
+// slow transfer) left in dir. Each is a whole copy of the database, so
+// without this every interrupted transfer kept one on disk for good. Call it
+// before the node serves or pulls snapshots.
+func RemoveStale(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		n := e.Name()
+		if (e.IsDir() && strings.HasPrefix(n, snapshotPrefix)) || (!e.IsDir() && strings.HasPrefix(n, incomingPrefix)) {
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, n)))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Standby pulls snapshots from the primary and decides when to take over.
@@ -290,7 +319,7 @@ func (s *Standby) pull(ctx context.Context, prog *progress) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".ha-incoming-")
+	f, err := os.CreateTemp(dir, incomingPrefix)
 	if err != nil {
 		return err
 	}
