@@ -27,6 +27,7 @@ secrets. Don't put secrets in the Compose file; use an untracked `.env` file or 
 | `NEXUSNOC_SMTP_ALLOW_PLAINTEXT` | `false` | Allow email channels to send without TLS. Leave off except for a local relay |
 | `NEXUSNOC_LDAP_ALLOW_PLAINTEXT` | `false` | Allow tenants to use plain `ldap://` without StartTLS for directory sign-in (each tenant must also opt in). Passwords then cross the network in clear text. See [sso.md](sso.md) |
 | `NEXUSNOC_WORKERS` | `128` | Probe worker pool size (1 to 4096) |
+| `NEXUSNOC_SNMP_WORKERS` | `2` | SNMP polling workers (1 to 32). See [snmp.md](snmp.md) |
 | `NEXUSNOC_RETENTION_RAW_DAYS` | `7` | Days of raw samples (1 to 365) |
 | `NEXUSNOC_RETENTION_AGG_DAYS` | `90` | Days of one-minute rollups (1 to 3650) |
 | `NEXUSNOC_CORRELATION_WINDOW_S` | `120` | Default [alert correlation](correlation.md) window in seconds for tenants that have not saved their own: 10 to 3600, or `0` to turn correlation off by default |

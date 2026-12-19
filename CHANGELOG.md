@@ -64,6 +64,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - A DNS check whose resolver (`server` option) the destination policy refuses, or whose resolver port is not a number from 1 to 65535, was saved and then failed on every attempt. It is now refused when saved, like the address of every other kind of check.
 - An image built with `docker compose up --build` or a plain `docker build .` reported itself as version 0.2.1, because the Dockerfile's default `VERSION` was never updated. It now matches the release, and a test keeps the Dockerfile, the Helm chart and the web package in step with it.
 - A primary stopped while it served a high-availability snapshot, or a standby stopped while it downloaded one (a crash, or a shutdown that did not wait for a slow transfer), left a whole copy of the database in the data directory for good, one more for every interrupted transfer. They are now deleted when the node starts.
+- `NEXUSNOC_SNMP_WORKERS` was missing from the configuration reference (docs/configuration.md); a test now checks that every variable the server reads is listed there.
 
 ### Security
 
