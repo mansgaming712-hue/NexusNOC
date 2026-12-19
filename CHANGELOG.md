@@ -87,6 +87,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 - Enrolling an address that already belongs to another tenant no longer silences that tenant's syslog and traps. Traps go by community, syslog goes to the oldest enrolment, and the overlap is counted in `nexusnoc_device_events_tenant_conflicts_total`.
 - A super admin's tenant changes (creating a tenant, setting a tenant's target scope or its place in the MSP hierarchy) made while switched into a tenant were written to that tenant's audit log, where its admins and its MSP's staff could read other tenants' ids, scopes and hierarchy. They now go to the super admin's own tenant.
 - A probe agent can no longer upload results far faster than its check's interval. Results less than half an interval apart are rejected, and each tenant's agents may upload at most 60,000 results a minute (HTTP 429 with Retry-After).
+- Behind a trusted proxy that adds its own `X-Forwarded-For` header line instead of extending the client's (HAProxy's `option forwardfor`, for one), the client's own line was read as its address, so a client could choose the address its sign-in attempts were rate limited and audited under. Every line is now read, and the rightmost untrusted address counts.
 
 ## [0.3.0] - 2026-12-14
 
