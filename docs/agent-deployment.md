@@ -1,20 +1,71 @@
-# Agent deployment
+# Probe agents
 
-**Status: planned, not implemented.** NexusNOC 0.1 has no remote probe agents. All checks run from the server itself.
+A probe agent runs a tenant's checks from another network, such as a branch office or a second data center, and reports
+the results to the server. It is the same binary: `nexusnoc agent`.
 
-To measure from several places today, run a separate NexusNOC instance at each place. They don't share data.
+## How it works
 
-## Planned design
+- **Outbound only.** The agent connects to the server over HTTPS. Nothing has to reach the agent, so it works behind
+  NAT and firewalls. Plain `http://` is refused except for a loopback server address (testing).
+- **Enrolment.** In **Administer → Probe agents** an admin with `tokens:manage` creates an agent and gets a one-time
+  enrolment token (`nne_…`). It works once and expires after 24 hours. The agent exchanges it for its own credential
+  (`nna_…`), saved in its state directory with owner-only permissions. The server stores only SHA-256 hashes of both.
+  Creating or revoking an agent needs a browser session; API tokens can't mint agent credentials.
+- **Assignment.** When you create or edit a monitor, choose the agent under **Run from**. The server then never contacts
+  that target itself. The agent polls for its checks every 30 seconds and starts, restarts or stops them to match.
+- **Two policies.** The server validates an agent check against the default destination rules (cloud metadata,
+  multicast and reserved ranges always refused; loopback and link-local refused) narrowed by the tenant's target
+  scope. The agent applies its own policy from its own environment as well, narrowed by the tenant scope the server
+  sends. A compromised server can't make an agent probe outside the ranges set on the agent, and an agent can't be
+  pointed outside its tenant's scope.
+- **Offline buffering.** Results are kept in `buffer.jsonl` in the state directory while the server can't be reached
+  and sent in order later with their original timestamps. The buffer holds 100,000 results; beyond that the oldest
+  are dropped. The server refuses results older than 7 days. Gaps a buffer can't cover stay gaps: nothing is filled in.
+- **Exactly once.** The server refuses a result that is not newer than the newest one stored for that check, so a batch
+  that is resent after a lost response is not stored twice.
+- **Stale checks.** If an agent-run check has no result for three intervals plus 30 seconds, its live status reads
+  **Stale**. No sample is invented for the gap.
+- **Revocation.** Revoking an agent disables its credential and any unused enrolment token at once. Its checks stay
+  assigned and show as stale until you move them to another agent or back to the server.
 
-The design below is a plan for review, not a description of working software.
+## Run an agent
 
-- **Outbound only.** An agent connects to the server over HTTPS; nothing needs to reach the agent.
-- **Enrolment:** an admin creates a one-time enrolment token for a site. The agent exchanges it for its own credential,
-  which is stored hashed on the server and can be revoked.
-- **Assignment:** the server sends each agent the checks for its site. The agent applies its own destination policy too,
-  so a compromised server can't make an agent probe outside the ranges set on the agent.
-- **Offline buffering:** results are queued on disk while the server is unreachable and sent in order later, with
-  their original timestamps. Gaps that a buffer can't cover stay gaps.
-- **Same binary:** `nexusnoc agent` instead of `nexusnoc serve`, with the same probe engine.
+```bash
+# First start: enrol with the one-time token shown in the UI.
+NEXUSNOC_AGENT_SERVER=https://noc.example.com \
+NEXUSNOC_AGENT_TOKEN=nne_... \
+NEXUSNOC_AGENT_STATE=/var/lib/nexusnoc-agent \
+nexusnoc agent
 
-Progress is tracked under §16 in [IMPLEMENTATION_MATRIX.md](../IMPLEMENTATION_MATRIX.md).
+# Later starts need no token; the credential is read from the state directory.
+```
+
+| Variable | Meaning |
+|---|---|
+| `NEXUSNOC_AGENT_SERVER` | Server URL. `https://` required (plain `http://` only for a loopback address). |
+| `NEXUSNOC_AGENT_TOKEN` | One-time enrolment token. Needed only while the state directory has no credential. |
+| `NEXUSNOC_AGENT_STATE` | State directory for the credential and result buffer (default `./nexusnoc-agent`, mode 0700). |
+| `NEXUSNOC_ALLOW_CIDRS`, `NEXUSNOC_DENY_CIDRS`, `NEXUSNOC_ALLOW_LOOPBACK`, `NEXUSNOC_ALLOW_LINK_LOCAL` | The agent's own destination policy, as for the server ([configuration](configuration.md)). |
+
+ICMP checks need the same privileges as on the server (unprivileged ping sockets or `CAP_NET_RAW`).
+
+## API
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /api/v1/agents` | `read` | List agents (no hashes or tokens). |
+| `POST /api/v1/agents` | `tokens:manage`, browser session | Create an agent; returns the enrolment token once. |
+| `DELETE /api/v1/agents/{id}` | `tokens:manage`, browser session | Revoke an agent. |
+| `POST /api/v1/agent/enroll` | enrolment token in the body | Exchange the token for a credential. 10 failed attempts per address per 5 minutes. |
+| `GET /api/v1/agent/assignments` | `Authorization: Bearer nna_…` | The agent's checks and its tenant scope. |
+| `POST /api/v1/agent/results` | `Authorization: Bearer nna_…` | Up to 500 results per request, in time order. |
+
+Each agent may make 120 requests a minute. A result is accepted only for an enabled check of the agent's own tenant
+that is assigned to that agent. Error text is capped at 512 bytes and detail at 16 scalar values.
+
+## Limits
+
+- An agent going silent shows as **Stale** but doesn't raise an incident yet.
+- The result buffer is per agent and in plain JSON on the agent's disk; protect the state directory like the credential.
+- A stolen agent credential lets someone report false results for that agent's checks (and so trigger or hide their
+  alerts) until you revoke it. It gives no access to the rest of the API.

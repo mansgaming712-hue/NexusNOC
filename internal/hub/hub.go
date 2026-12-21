@@ -29,8 +29,29 @@ func New() *Hub { return &Hub{subs: map[int64]map[chan []byte]struct{}{}} }
 
 // Subscribe returns a channel of encoded events for one tenant and a cancel func.
 func (h *Hub) Subscribe(tenantID int64) (<-chan []byte, func()) {
-	ch := make(chan []byte, 256)
+	ch, cancel, _ := h.SubscribeLimited(tenantID, 0, 0)
+	return ch, cancel
+}
+
+// SubscribeLimited is Subscribe with caps checked and applied under one lock: at most total subscriptions overall and
+// perTenant for this tenant (0 means no cap). ok is false, with nil channel and cancel, when a cap is reached.
+func (h *Hub) SubscribeLimited(tenantID int64, total, perTenant int) (<-chan []byte, func(), bool) {
 	h.mu.Lock()
+	if perTenant > 0 && len(h.subs[tenantID]) >= perTenant {
+		h.mu.Unlock()
+		return nil, nil, false
+	}
+	if total > 0 {
+		n := 0
+		for _, m := range h.subs {
+			n += len(m)
+		}
+		if n >= total {
+			h.mu.Unlock()
+			return nil, nil, false
+		}
+	}
+	ch := make(chan []byte, 256)
 	if h.subs[tenantID] == nil {
 		h.subs[tenantID] = map[chan []byte]struct{}{}
 	}
@@ -43,7 +64,7 @@ func (h *Hub) Subscribe(tenantID int64) (<-chan []byte, func()) {
 			close(ch)
 		}
 		h.mu.Unlock()
-	}
+	}, true
 }
 
 // Publish sends e to the tenant's subscribers without blocking.

@@ -15,7 +15,7 @@ Samples, the audit log and the SLA report can be downloaded as CSV with `?format
 
 ## Browser and dashboard contributions
 
-Responsive table containers and the Grafana JSON now ship on the development branch. Useful next checks include navigation with a physical screen reader and dashboard imports across supported Grafana versions. [Verification](phase-a-verification.md)
+Responsive table containers and the Grafana JSON ship in 0.2.0. Useful next checks include navigation with a physical screen reader and dashboard imports across supported Grafana versions. [Verification](phase-a-verification.md)
 
 ## 4. Test the systemd unit
 

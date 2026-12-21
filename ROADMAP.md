@@ -1,10 +1,9 @@
 # Roadmap
 
-This is a plan, not a promise. Order can change with feedback from people running NexusNOC. Each item links back to
-the product plan in [docs/DIRECTIVE.md](docs/DIRECTIVE.md); its status lives in
-[IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md).
+This is a plan, not a promise. Order can change with feedback from people running NexusNOC. What isn't built yet, and
+what is only partly built, is listed in [docs/limitations.md](docs/limitations.md).
 
-The current review branch includes scheduled routing validation, read-only neighbor collection, scoped address discovery, joint ISP evidence and strict hybrid HTTPS. The remaining hardware and release gates are listed in the [network intelligence verification matrix](IMPLEMENTATION_MATRIX.md).
+0.3.0 adds probe agents, opt-in active discovery, an active/passive high-availability pair and syslog/SNMP trap intake. 0.2.0 included read-only SNMP, passive routing lookups with scheduled routing watches and RPKI validation, read-only LLDP/CDP neighbor collection, scoped address discovery from retained observations, joint ISP evidence and strict hybrid HTTPS. Hardware interoperability and some release gates remain open; see the [verification record](docs/phase-a-verification.md) and [limitations](docs/limitations.md).
 
 ## How the order was chosen
 
@@ -36,7 +35,7 @@ from the one server.
 | F · Quality | Browser, accessibility and security regressions, mixed-workload measurements, deployment and project documentation | Publish reproducible methods, tested environments and limits |
 | G · Release candidate | Reviewed changes, verified deployment and upgrade paths, release notes and artifacts | Publish a prerelease only after review and passing quality gates |
 
-Distributed probe agents, flows, SSO, streaming telemetry and high availability remain longer-term work. The distributed probe design is in [agent-deployment.md](docs/agent-deployment.md).
+Probe agents, active discovery, an active/passive high-availability pair and syslog/trap intake arrived in 0.3. SSO (SAML, LDAP/AD), MSP tenancy, flow analytics, alert correlation and Jira/ServiceNow tickets are on main and not yet released. Streaming telemetry, OIDC and SCIM remain longer-term work. [Probe agents](docs/agent-deployment.md) · [High availability](docs/high-availability.md)
 
 ## Not planned
 

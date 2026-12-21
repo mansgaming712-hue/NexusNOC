@@ -1,7 +1,7 @@
 # Architecture
 
 NexusNOC is a single process. This page describes its parts, how data moves, and the decisions behind them.
-Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md).
+Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 
 ![Architecture](../.github/assets/diagrams/architecture.png)
 
@@ -11,7 +11,7 @@ Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md
 |---|---|
 | `cmd/nexusnoc` | Entry point: `serve`, `healthcheck`, `migrate`, `reset-password`, `version` |
 | `internal/config` | Reads `NEXUSNOC_*` environment variables, validates them, creates the secret key if none is given |
-| `internal/api` | HTTP server, route table, auth middleware, REST handlers, OpenAPI, SSE, Prometheus metrics, static UI |
+| `internal/api` | HTTP server, route table, auth middleware, tenant resolution and MSP switching ([msp.md](msp.md)), REST handlers, OpenAPI, SSE, Prometheus metrics, static UI |
 | `internal/auth` | Argon2id hashing, password policy, TOTP (RFC 6238), recovery codes, roles and permissions |
 | `internal/monitor` | Scheduler: one loop per monitor with jitter, a bounded worker pool, missed-tick accounting, MTR runner |
 | `internal/probe` | ICMP, TCP, HTTP, TLS, DNS, NTP probes. Each resolves, checks the policy, then connects to that address |
@@ -19,10 +19,13 @@ Decisions with their alternatives are recorded in [DECISIONS.md](../DECISIONS.md
 | `internal/enrich` | Optional ASN and owner lookup for public hop addresses, cached, never for private ranges |
 | `internal/policy` | Destination allow/deny decisions, also enforced at socket connect time |
 | `internal/stats` | Loss, min/avg/max, standard deviation, jitter, nearest-rank percentiles |
-| `internal/alert` | Rule evaluation, hysteresis, EWMA baseline, incidents, maintenance and dependency suppression |
+| `internal/alert` | Rule evaluation, hysteresis, EWMA baseline, incidents, maintenance, and dependency and topology alert correlation ([correlation.md](correlation.md)) |
 | `internal/notify` | Delivery queue with retries for webhook, Slack, Discord, Teams, Telegram, email |
 | `internal/hub` | In-memory publish/subscribe for live events, partitioned by tenant, drops slow subscribers |
 | `internal/secret` | AES-256-GCM sealing of stored credentials, key derived with HKDF-SHA256 |
+| `internal/flow` | NetFlow v5/v9, IPFIX and sFlow v5 collector: decoders, template caches, per-minute top-N aggregation, flow queries |
+| `internal/sso` | SAML 2.0 service provider and LDAP sign-in, group-to-role mapping, just-in-time accounts ([sso.md](sso.md)) |
+| `internal/ticket` | Jira and ServiceNow ticket integrations: delivery worker, rate limits, reconciler ([tickets.md](tickets.md)) |
 | `internal/store` | SQLite (pure Go, WAL mode), migrations, batched writes, rollups, retention |
 | `internal/demo` | Labelled demo: a local lab of simulated hosts on loopback and a seeded tenant |
 | `web/` | React + TypeScript UI built with Vite and embedded in the binary |
@@ -52,7 +55,7 @@ revealed. `TestTenantIsolation` covers this in both the store and the API.
 ## Why one process
 
 A single binary with SQLite starts with one command, needs no external database, and handled 1,000 checks every
-10 seconds on four cores with no missed ticks ([BENCHMARK_REPORT.md](../BENCHMARK_REPORT.md)). The cost is no high
+10 seconds on four cores with no missed ticks ([BENCHMARK_REPORT.md](BENCHMARK_REPORT.md)). The cost is no high
 availability; see [high-availability.md](high-availability.md). Distributed agents and an external database are on the
 [roadmap](../ROADMAP.md).
 

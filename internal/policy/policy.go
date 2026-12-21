@@ -33,6 +33,41 @@ type Policy struct {
 	// Per-tenant scope set by a super admin (Restrict): when non-empty the
 	// address must also be inside it.
 	scope []netip.Prefix
+	// scopePublic lets public addresses through outside scope (ForNotify):
+	// a tenant's scope limits what it may reach on private networks, while
+	// chat and webhook services live on the public internet.
+	scopePublic bool
+	// allowPublic lets public addresses through outside the operator allow
+	// list (ForNotify): NEXUSNOC_ALLOW_CIDRS bounds what may be probed, and
+	// must not cut off Slack, Discord, Teams or Telegram.
+	allowPublic bool
+}
+
+// ForNotify returns the policy for a tenant's outbound notifications. The
+// operator allow list and a tenant scope still bound private, loopback and
+// link-local destinations, but public addresses outside them are allowed, so
+// a server or tenant limited to one subnet can still post to a chat service.
+// The hard-deny and deny lists apply unchanged. Without an allow list or a
+// scope p is returned unchanged.
+func (p *Policy) ForNotify() *Policy {
+	if p == nil || len(p.scope) == 0 && len(p.allow) == 0 {
+		return p
+	}
+	c := *p
+	c.scopePublic = len(p.scope) > 0
+	c.allowPublic = len(p.allow) > 0
+	return &c
+}
+
+var sharedAddr = netip.MustParsePrefix("100.64.0.0/10")
+
+// isPublic reports whether a is a globally routable unicast address, checking
+// any IPv4 address embedded in an IPv6 one too.
+func isPublic(a netip.Addr) bool {
+	if v4, ok := embeddedV4(a); ok && !isPublic(v4) {
+		return false
+	}
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !sharedAddr.Contains(a)
 }
 
 // Restrict returns a copy of p that additionally requires every address to be
@@ -185,11 +220,11 @@ func (p *Policy) Check(ip net.IP) error {
 		return fmt.Errorf("%w: %s is a reserved or metadata address", ErrDenied, a)
 	case contains(p.deny, a):
 		return fmt.Errorf("%w: %s is in the deny list", ErrDenied, a)
-	case len(p.allow) > 0 && !contains(p.allow, a):
+	case len(p.allow) > 0 && !contains(p.allow, a) && !(p.allowPublic && isPublic(a)):
 		return fmt.Errorf("%w: %s is not in the allow list", ErrDenied, a)
 	case contains(p.defaultDeny, a) && !contains(p.allow, a):
 		return fmt.Errorf("%w: %s is loopback or link-local (enable it explicitly)", ErrDenied, a)
-	case len(p.scope) > 0 && !contains(p.scope, a):
+	case len(p.scope) > 0 && !contains(p.scope, a) && !(p.scopePublic && isPublic(a)):
 		return fmt.Errorf("%w: %s is outside this tenant's allowed targets", ErrDenied, a)
 	}
 	return nil
@@ -197,19 +232,21 @@ func (p *Policy) Check(ip net.IP) error {
 
 var (
 	nat64WKP  = netip.MustParsePrefix("64:ff9b::/96")
+	nat64LU   = netip.MustParsePrefix("64:ff9b:1::/48")
 	sixToFour = netip.MustParsePrefix("2002::/16")
 	v4Compat  = netip.MustParsePrefix("::/96")
 )
 
 // embeddedV4 returns the IPv4 address carried inside a NAT64 (RFC 6052 well-known
-// prefix), 6to4 (RFC 3056) or IPv4-compatible IPv6 address.
+// prefix or RFC 8215 local-use prefix, IPv4 in the last 32 bits), 6to4
+// (RFC 3056) or IPv4-compatible IPv6 address.
 func embeddedV4(a netip.Addr) (netip.Addr, bool) {
 	if !a.Is6() {
 		return netip.Addr{}, false
 	}
 	b := a.As16()
 	switch {
-	case nat64WKP.Contains(a):
+	case nat64WKP.Contains(a), nat64LU.Contains(a):
 		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}), true
 	case sixToFour.Contains(a):
 		return netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}), true

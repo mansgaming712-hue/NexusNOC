@@ -1,8 +1,9 @@
 // Charts drawn as plain SVG. A lost probe is a red tick on the baseline, a gap
 // with no data is a grey band. Nothing is interpolated across missing data.
 import { useMemo, useState } from "react";
-import type { Point, Rollup } from "../lib/types";
-import { clockTime, ms, niceMax, pct } from "../lib/format";
+import type { FlowRatePoint, Point, Rollup } from "../lib/types";
+import { bitRate, clockTime, ms, niceMax, pct } from "../lib/format";
+import { t } from "../lib/i18n";
 
 export function Sparkline({ points, width = 220, height = 34 }: { points: Point[]; width?: number; height?: number }) {
   const d = useMemo(() => {
@@ -170,6 +171,97 @@ export function AvailBar({ value, coverage }: { value: number | null; coverage: 
   return (
     <div className="hop-bar" title={value === null ? "No data" : `${value.toFixed(3)}% available, ${coverage?.toFixed(1) ?? "?"}% of the period measured`}>
       {value !== null && <i style={{ width: `${100 - value}%`, marginLeft: `${value}%` }} />}
+    </div>
+  );
+}
+
+/**
+ * Traffic rate over time. Buckets with no flow records are grey gaps, not
+ * zeros: an exporter that stopped sending is not an idle link.
+ */
+export function BandwidthChart({ points, from, to, stepMs, height = 180 }: { points: Pick<FlowRatePoint, "ts_ms" | "bps" | "minutes">[]; from: number; to: number; stepMs: number; height?: number }) {
+  const W = 800;
+  const H = height;
+  const padL = 64;
+  const padB = 20;
+  const [hover, setHover] = useState<number | null>(null);
+  if (points.length === 0) return <div className="empty small">{t("No flow records in this period.")}</div>;
+  const span = Math.max(1, to - from);
+  const max = niceMax(Math.max(1, ...points.map((p) => p.bps)));
+  const x = (v: number) => padL + ((Math.min(Math.max(v, from), to) - from) / span) * (W - padL - 4);
+  const y = (v: number) => 6 + (1 - v / max) * (H - padB - 10);
+  const base = H - padB;
+  const stepMin = Math.max(1, Math.round(stepMs / 60000));
+
+  // Each bucket is drawn across its own width, so a lone bucket still shows.
+  let line = "";
+  let area = "";
+  let run: { x0: number; x1: number; y: number }[] = [];
+  const gaps: { x0: number; x1: number }[] = [];
+  const flush = () => {
+    if (run.length) {
+      line += "M" + run.map((r) => `${r.x0.toFixed(1)},${r.y.toFixed(1)}L${r.x1.toFixed(1)},${r.y.toFixed(1)}`).join("L");
+      area += `M${run[0].x0.toFixed(1)},${base}L` + run.map((r) => `${r.x0.toFixed(1)},${r.y.toFixed(1)}L${r.x1.toFixed(1)},${r.y.toFixed(1)}`).join("L") + `L${run[run.length - 1].x1.toFixed(1)},${base}Z`;
+    }
+    run = [];
+  };
+  let cursor = from;
+  points.forEach((p) => {
+    if (p.ts_ms > cursor) {
+      gaps.push({ x0: x(cursor), x1: x(p.ts_ms) });
+      flush();
+    }
+    run.push({ x0: x(p.ts_ms), x1: x(p.ts_ms + stepMs), y: y(p.bps) });
+    cursor = p.ts_ms + stepMs;
+  });
+  flush();
+  if (cursor < to) gaps.push({ x0: x(cursor), x1: x(to) });
+  const ticks = [0, 0.5, 1].map((f) => f * max);
+  const timeTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => from + f * span);
+  const hv = hover !== null ? points[hover] : null;
+
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    let best: number | null = null;
+    points.forEach((p, i) => {
+      if (px >= x(p.ts_ms) && px <= x(p.ts_ms + stepMs)) best = i;
+    });
+    setHover(best);
+  };
+
+  return (
+    <div>
+      <svg className="chart" viewBox={`0 0 ${W} ${H}`} height={H} preserveAspectRatio="none" onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img" aria-label={t("Bandwidth over time")}>
+        {ticks.map((v) => (
+          <g key={v}>
+            <line className="grid-line" x1={padL} x2={W} y1={y(v)} y2={y(v)} />
+            <text className="axis" x={padL - 6} y={y(v) + 3} textAnchor="end">
+              {bitRate(v)}
+            </text>
+          </g>
+        ))}
+        {gaps.map((g, i) => (
+          <rect key={i} className="gap" x={g.x0} width={Math.max(1, g.x1 - g.x0)} y={6} height={base - 6} opacity={0.7} />
+        ))}
+        {area && <path className="band" d={area} />}
+        <path className="line" d={line} vectorEffect="non-scaling-stroke" />
+        {timeTicks.map((v, i) => (
+          <text key={i} className="axis" x={x(v)} y={H - 4} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"}>
+            {clockTime(v)}
+          </text>
+        ))}
+        {hv && <rect className="cursor" fill="none" x={x(hv.ts_ms)} width={Math.max(1, x(hv.ts_ms + stepMs) - x(hv.ts_ms))} y={6} height={base - 6} />}
+      </svg>
+      <div className="chart-tip" aria-live="polite">
+        {hv ? (
+          <>
+            {new Date(hv.ts_ms).toLocaleString()} · {bitRate(hv.bps)} · {t("{n} of {m} minutes with flow records", { n: hv.minutes, m: stepMin })}
+          </>
+        ) : (
+          <span className="faint">{t("Average bit rate per bucket. Grey bands are periods with no flow records.")}</span>
+        )}
+      </div>
     </div>
   );
 }

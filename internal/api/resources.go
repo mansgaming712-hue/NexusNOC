@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
@@ -78,6 +81,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 
 type monitorReq struct {
 	SiteID    *int64            `json:"site_id"`
+	AgentID   *int64            `json:"agent_id"`
 	Name      string            `json:"name"`
 	Kind      string            `json:"kind"`
 	Target    string            `json:"target"`
@@ -90,6 +94,14 @@ type monitorReq struct {
 }
 
 func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req monitorReq, m *store.Monitor) bool {
+	// Parents this monitor already had: one deleted since is dropped on save instead of making the monitor
+	// impossible to edit (a new reference to a missing monitor is still refused).
+	stored := map[int64]bool{}
+	if ids, err := alert.ParseDependsOn(m.Options["depends_on"]); err == nil {
+		for _, id := range ids {
+			stored[id] = true
+		}
+	}
 	m.TenantID, m.Name, m.Kind, m.Target, m.Port = tenantID, strings.TrimSpace(req.Name), req.Kind, strings.TrimSpace(req.Target), req.Port
 	m.IntervalS, m.TimeoutMS, m.Options, m.Tags = req.IntervalS, req.TimeoutMS, req.Options, strings.TrimSpace(req.Tags)
 	if m.IntervalS == 0 {
@@ -113,18 +125,53 @@ func (s *Server) monitorFromReq(ctx context.Context, w http.ResponseWriter, tena
 		return false
 	}
 	m.SiteID = req.SiteID
-	if dep := m.Options["depends_on"]; dep != "" {
-		id, err := strconv.ParseInt(dep, 10, 64)
-		if err != nil || id == m.ID {
-			bad(w, "depends_on must be another monitor's id")
+	if dep, ok := m.Options["depends_on"]; ok {
+		ids, err := alert.ParseDependsOn(dep)
+		if err != nil {
+			bad(w, err.Error())
 			return false
 		}
-		if _, err := s.Store.GetMonitor(ctx, tenantID, id); err != nil {
-			bad(w, "depends_on monitor not found")
-			return false
+		kept := ids[:0]
+		for _, id := range ids {
+			if id == m.ID {
+				bad(w, "depends_on must list other monitors, not this one")
+				return false
+			}
+			if _, err := s.Store.GetMonitor(ctx, tenantID, id); err != nil {
+				if errors.Is(err, store.ErrNotFound) && stored[id] {
+					continue
+				}
+				bad(w, "depends_on monitor not found")
+				return false
+			}
+			kept = append(kept, id)
+		}
+		ids = kept
+		if len(ids) == 0 {
+			delete(m.Options, "depends_on")
+		} else {
+			parts := make([]string, len(ids))
+			for i, id := range ids {
+				parts[i] = idStr(id)
+			}
+			m.Options["depends_on"] = strings.Join(parts, ",")
 		}
 	}
-	if err := monitor.Validate(m, s.policy(tenantID)); err != nil {
+	pol := s.policy(tenantID)
+	m.AgentID = nil
+	if req.AgentID != nil {
+		if !s.Store.AgentUsable(ctx, tenantID, *req.AgentID) {
+			bad(w, "agent not found or revoked")
+			return false
+		}
+		ap, _, err := s.agentPolicy(ctx, tenantID)
+		if err != nil {
+			internal(w, s, err)
+			return false
+		}
+		pol, m.AgentID = ap, req.AgentID
+	}
+	if err := monitor.Validate(m, pol); err != nil {
 		bad(w, err.Error())
 		return false
 	}
@@ -177,6 +224,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(p.TenantID)
 	s.audit(r, "monitor.create", "monitor:"+idStr(m.ID), "ok")
 	writeJSON(w, 201, m)
 }
@@ -225,6 +273,7 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	wasEnabled := cur.Enabled
 	if !s.monitorFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
 	}
@@ -233,6 +282,10 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(p.TenantID)
+	if wasEnabled && !cur.Enabled && s.Alerts != nil {
+		s.Alerts.MonitorDisabled(context.WithoutCancel(r.Context()), p.TenantID, id)
+	}
 	s.audit(r, "monitor.update", "monitor:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }
@@ -243,11 +296,16 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if err := s.Store.DeleteMonitor(r.Context(), getP(r).TenantID, id); err != nil {
+	tenantID := getP(r).TenantID
+	if err := s.Store.DeleteMonitor(r.Context(), tenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}
 	s.Sched.Wake()
+	s.invalidateCorrelation(tenantID)
+	if s.Alerts != nil {
+		s.Alerts.MonitorGone(context.WithoutCancel(r.Context()), tenantID, id)
+	}
 	s.audit(r, "monitor.delete", "monitor:"+idStr(id), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -261,6 +319,10 @@ func (s *Server) testMonitorSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Name == "" {
 		req.Name = "test"
+	}
+	if req.AgentID != nil {
+		bad(w, "a test runs from this server; checks assigned to an agent are run by that agent")
+		return
 	}
 	m := &store.Monitor{}
 	if !s.monitorFromReq(r.Context(), w, p.TenantID, req, m) {
@@ -293,6 +355,9 @@ func (s *Server) timeRange(r *http.Request, defSpan time.Duration) (int64, int64
 	return from, to
 }
 
+// maxCSVSamples bounds a samples CSV export: a day of one-second checks.
+const maxCSVSamples = 86400
+
 func (s *Server) monitorSamples(w http.ResponseWriter, r *http.Request) {
 	p := getP(r)
 	id, ok := pathID(r, "id")
@@ -305,13 +370,18 @@ func (s *Server) monitorSamples(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := s.timeRange(r, time.Hour)
+	csvOut := r.URL.Query().Get("format") == "csv"
 	limit := int(queryInt(r, "limit", 5000, 1, 50000))
+	if csvOut {
+		// An export is the whole range (a day of one-second checks), not the newest page of it.
+		limit = int(queryInt(r, "limit", maxCSVSamples, 1, maxCSVSamples))
+	}
 	rows, err := s.Store.Samples(r.Context(), p.TenantID, id, from, to, limit)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	if r.URL.Query().Get("format") == "csv" {
+	if csvOut {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="monitor-`+idStr(id)+`-samples.csv"`)
 		cw := newCSV(w)
@@ -335,6 +405,11 @@ func (s *Server) monitorRollups(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		notFound(w)
+		return
+	}
+	// Another tenant's id answers 404 like every other object lookup, not an empty list.
+	if _, err := s.Store.GetMonitor(r.Context(), p.TenantID, id); err != nil {
+		storeErr(w, s, err)
 		return
 	}
 	from, to := s.timeRange(r, 24*time.Hour)
@@ -381,13 +456,34 @@ func (s *Server) computeSLA(ctx context.Context, m store.Monitor, from, to int64
 		return out
 	}
 	iv := int64(max(m.IntervalS, 1)) * 1000
-	out.Expected = (to - start) / iv
+	// Checks that have not happened yet are not expected.
+	out.Expected = max(min(to, time.Now().UnixMilli())-start, 0) / iv
 	var c store.Counts
-	oldest := s.Store.OldestSample(ctx)
-	if oldest > 0 && start >= oldest {
+	// Raw samples are complete from the retention cutoff on, and from the oldest one still stored. A monitor
+	// created before the first sample ever written starts before that oldest sample yet lost nothing.
+	rawFrom := int64(-1)
+	if oldest := s.Store.OldestSample(ctx); oldest > 0 {
+		rawFrom = oldest
+	}
+	if s.Sched != nil && s.Sched.RawRetention > 0 {
+		if cut := time.Now().Add(-s.Sched.RawRetention).UnixMilli(); rawFrom < 0 || cut < rawFrom {
+			rawFrom = cut
+		}
+	}
+	if rawFrom >= 0 && start >= rawFrom {
 		c, _ = s.Store.CountSamples(ctx, m.TenantID, m.ID, start, to)
 	} else {
-		c, _ = s.Store.CountRollups(ctx, m.TenantID, m.ID, start-start%store.RollupBucketMS, to)
+		// Rollups up to the first bucket whose raw samples are all kept, raw samples after it: the newest
+		// minutes are not rolled up yet.
+		cut := to
+		if rawFrom >= 0 {
+			cut = min(to, rawFrom+(store.RollupBucketMS-rawFrom%store.RollupBucketMS)%store.RollupBucketMS)
+		}
+		c, _ = s.Store.CountRollups(ctx, m.TenantID, m.ID, start-start%store.RollupBucketMS, cut)
+		if cut < to {
+			rc, _ := s.Store.CountSamples(ctx, m.TenantID, m.ID, cut, to)
+			c.Sent, c.OK = c.Sent+rc.Sent, c.OK+rc.OK
+		}
 		out.Note = "computed from 5-minute rollups (raw samples for this range were removed by retention)"
 	}
 	out.Measured, out.Successful, out.Source = c.Sent, c.OK, c.Source
@@ -470,6 +566,12 @@ func (s *Server) createMTR(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
+	// An address literal names its own family; the IPv6 flag only chooses
+	// how a hostname is resolved. A mismatch would trace with the wrong
+	// socket and fail on every round.
+	if ip := net.ParseIP(req.Target); ip != nil {
+		req.IPv6 = ip.To4() == nil
+	}
 	if req.IntervalS == 0 {
 		req.IntervalS = 2
 	}
@@ -540,6 +642,10 @@ func (s *Server) mtrHistory(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	if _, err := s.Store.GetMTRTarget(r.Context(), getP(r).TenantID, id); err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	from, to := s.timeRange(r, 6*time.Hour)
 	rows, err := s.Store.MTRHistory(r.Context(), getP(r).TenantID, id, from, to, int(queryInt(r, "limit", 200, 1, 2000)))
 	if err != nil {
@@ -553,6 +659,10 @@ func (s *Server) mtrChanges(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		notFound(w)
+		return
+	}
+	if _, err := s.Store.GetMTRTarget(r.Context(), getP(r).TenantID, id); err != nil {
+		storeErr(w, s, err)
 		return
 	}
 	rows, err := s.Store.RouteChanges(r.Context(), getP(r).TenantID, id, int(queryInt(r, "limit", 200, 1, 2000)))
@@ -618,7 +728,10 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request, kind str
 		internal(w, s, err)
 		return
 	}
-	_ = s.Store.AddIncidentEvent(r.Context(), store.IncidentEvent{IncidentID: id, Kind: kind, Actor: p.actor(), Message: msg})
+	_ = s.Store.AddIncidentEvent(r.Context(), store.IncidentEvent{TenantID: p.TenantID, IncidentID: id, Kind: kind, Actor: p.actor(), Message: msg})
+	if s.Tickets != nil {
+		s.Tickets.IncidentChanged(p.TenantID, id, kind, p.User.Name, msg)
+	}
 	inc, _ := s.Store.GetIncident(r.Context(), p.TenantID, id)
 	s.Hub.Publish(hubEvent(p.TenantID, "incident.updated", inc))
 	s.audit(r, "incident."+kind, "incident:"+idStr(id), "ok")
@@ -659,7 +772,7 @@ func (s *Server) noteIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msg := strings.TrimSpace(req.Message)
-	if msg == "" || len(msg) > 4000 {
+	if msg == "" || utf8.RuneCountInString(msg) > 4000 {
 		bad(w, "message is required (max 4000 characters)")
 		return
 	}
@@ -668,7 +781,14 @@ func (s *Server) noteIncident(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) resolveIncident(w http.ResponseWriter, r *http.Request) {
 	s.incidentAction(w, r, "resolved", func(ctx context.Context, p *principal, id int64) (string, error) {
-		return "Resolved manually by " + p.User.Name, s.Store.ResolveIncident(ctx, p.TenantID, id)
+		if err := s.Store.ResolveIncident(ctx, p.TenantID, id); err != nil {
+			return "", err
+		}
+		// Alerts correlated to this incident are re-checked instead of staying hidden.
+		if s.Alerts != nil {
+			s.Alerts.RootResolved(context.WithoutCancel(ctx), p.TenantID, id)
+		}
+		return "Resolved manually by " + p.User.Name, nil
 	})
 }
 
@@ -698,6 +818,12 @@ type ruleReq struct {
 }
 
 func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req ruleReq, rule *store.Rule) bool {
+	// Channels the rule already had: one deleted since is dropped on save instead of making the rule
+	// impossible to edit (a new reference to a missing channel is still refused).
+	stored := map[int64]bool{}
+	for _, c := range rule.ChannelIDs {
+		stored[c] = true
+	}
 	rule.TenantID, rule.Name, rule.MonitorID, rule.Metric, rule.Op, rule.Threshold = tenantID, strings.TrimSpace(req.Name), req.MonitorID, req.Metric, req.Op, req.Threshold
 	rule.Window, rule.ForCount, rule.Severity, rule.CooldownS, rule.ChannelIDs = req.Window, req.ForCount, req.Severity, req.CooldownS, req.ChannelIDs
 	if rule.Window == 0 {
@@ -723,11 +849,19 @@ func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantI
 		bad(w, "at most 20 channels per rule")
 		return false
 	}
+	kept := make([]int64, 0, len(rule.ChannelIDs))
 	for _, c := range rule.ChannelIDs {
 		if _, err := s.Store.GetChannel(ctx, tenantID, c); err != nil {
+			if errors.Is(err, store.ErrNotFound) && stored[c] {
+				continue
+			}
 			bad(w, "channel "+idStr(c)+" not found")
 			return false
 		}
+		kept = append(kept, c)
+	}
+	if len(kept) != len(rule.ChannelIDs) {
+		rule.ChannelIDs = kept
 	}
 	return true
 }
@@ -767,6 +901,8 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	before := *cur
+	wasEnabled := cur.Enabled
 	if !s.ruleFromReq(r.Context(), w, p.TenantID, req, cur) {
 		return
 	}
@@ -775,6 +911,11 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Alerts.InvalidateRules(p.TenantID)
+	if wasEnabled && !cur.Enabled {
+		s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *cur, "rule disabled")
+	} else if cur.Enabled {
+		s.Alerts.RuleChanged(context.WithoutCancel(r.Context()), p.TenantID, before, *cur)
+	}
 	s.audit(r, "rule.update", "rule:"+idStr(id), "ok")
 	writeJSON(w, 200, cur)
 }
@@ -786,11 +927,17 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	rule, err := s.Store.GetRule(r.Context(), p.TenantID, id)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
 	if err := s.Store.DeleteRule(r.Context(), p.TenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}
 	s.Alerts.InvalidateRules(p.TenantID)
+	s.Alerts.RuleGone(context.WithoutCancel(r.Context()), p.TenantID, *rule, "rule deleted")
 	s.audit(r, "rule.delete", "rule:"+idStr(id), "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -1057,13 +1204,33 @@ func (s *Server) deleteMaintenance(w http.ResponseWriter, r *http.Request) {
 
 // ---------- users, roles, tokens ----------
 
+// userRow is a user as listed to administrators, with where the account signs in.
+type userRow struct {
+	store.User
+	AuthSource string `json:"auth_source"` // local, saml or ldap
+}
+
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListUsers(r.Context(), getP(r).TenantID)
+	tenant := getP(r).TenantID
+	list, err := s.Store.ListUsers(r.Context(), tenant)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, emptyIfNil(list))
+	sources, err := s.Store.UserAuthSources(r.Context(), tenant)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	out := make([]userRow, 0, len(list))
+	for _, u := range list {
+		src := sources[u.ID]
+		if src == "" {
+			src = "local"
+		}
+		out = append(out, userRow{User: u, AuthSource: src})
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
@@ -1087,6 +1254,20 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "forbidden", "you cannot grant a role above your own")
 		return
 	}
+	if !s.roleAllowedHere(r.Context(), w, p.TenantID, req.Role) {
+		return
+	}
+	// An email domain that another tenant owns (sso_domains) is that organization's, as for single sign-on
+	// provisioning: an administrator elsewhere must not take its addresses. Same answer as a used address.
+	owner, err := s.Store.SSOTenantByDomain(r.Context(), req.Email[strings.LastIndexByte(req.Email, '@')+1:])
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		internal(w, s, err)
+		return
+	}
+	if err == nil && owner != p.TenantID && !p.can(auth.PermTenantsManage) {
+		bad(w, "this email cannot be used")
+		return
+	}
 	if err := auth.PasswordPolicy(req.Password, req.Email); err != nil {
 		bad(w, err.Error())
 		return
@@ -1098,6 +1279,12 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request) {
 	}
 	u := &store.User{TenantID: p.TenantID, Email: req.Email, Name: name, Role: req.Role, PasswordHash: hash}
 	if err := s.Store.CreateUser(r.Context(), u); err != nil {
+		// Emails are unique across all tenants; saying "already exists" would tell a tenant admin which addresses
+		// have accounts in other tenants.
+		if strings.Contains(err.Error(), "UNIQUE constraint") {
+			bad(w, "this email cannot be used")
+			return
+		}
 		storeErr(w, s, err)
 		return
 	}
@@ -1128,14 +1315,18 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "forbidden", "you cannot change your own role or disable yourself")
 		return
 	}
-	if auth.RoleRank(u.Role) > auth.RoleRank(p.User.Role) {
-		fail(w, http.StatusForbidden, "forbidden", "you cannot change a user above your own role")
+	// Below super admin, peers are off limits too: one tenant admin must not disable or demote another.
+	if rank, own := auth.RoleRank(u.Role), auth.RoleRank(p.User.Role); rank > own || (rank == own && p.User.Role != store.RoleSuperAdmin) {
+		fail(w, http.StatusForbidden, "forbidden", "you cannot change a user at or above your own role")
 		return
 	}
 	role := u.Role
 	if req.Role != "" {
 		if !store.ValidRole(req.Role) || auth.RoleRank(req.Role) > auth.RoleRank(p.User.Role) {
 			fail(w, http.StatusForbidden, "forbidden", "invalid role or above your own")
+			return
+		}
+		if req.Role != u.Role && !s.roleAllowedHere(r.Context(), w, p.TenantID, req.Role) {
 			return
 		}
 		role = req.Role
@@ -1164,13 +1355,31 @@ func (s *Server) roles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"roles": out, "token_scopes": auth.TokenScopes})
 }
 
+// listTokens hides tokens whose owner ranks above the caller, such as a super admin's in their home tenant.
 func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Store.ListTokens(r.Context(), getP(r).TenantID)
+	p := getP(r)
+	list, err := s.Store.ListTokens(r.Context(), p.TenantID)
 	if err != nil {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, emptyIfNil(list))
+	users, err := s.Store.ListUsers(r.Context(), p.TenantID)
+	if err != nil {
+		internal(w, s, err)
+		return
+	}
+	rank := map[int64]int{}
+	for _, u := range users {
+		rank[u.ID] = auth.RoleRank(u.Role)
+	}
+	own := auth.RoleRank(p.User.Role)
+	out := []store.APIToken{}
+	for _, t := range list {
+		if rank[t.UserID] <= own {
+			out = append(out, t)
+		}
+	}
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
@@ -1192,11 +1401,23 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		bad(w, "name, at least one scope and expires_in_days 0-365 are required")
 		return
 	}
+	scopes := make([]string, 0, len(auth.TokenScopes))
 	for _, sc := range req.Scopes {
 		if !auth.ValidScope(sc) || !auth.RoleHas(p.User.Role, auth.Permission(sc)) {
 			bad(w, "scope "+sc+" is not valid for your role")
 			return
 		}
+		// Scopes are a set: a repeated one is stored once, so a long list can't bloat the token.
+		if !slices.Contains(scopes, sc) {
+			scopes = append(scopes, sc)
+		}
+	}
+	req.Scopes = scopes
+	// A token acts as its owner in the owner's tenant; one made while a super admin is switched to another tenant
+	// would be stored there and never authenticate.
+	if p.TenantID != p.User.TenantID {
+		bad(w, "switch back to your own tenant to create an API token")
+		return
 	}
 	prefix := strings.ToLower(auth.RandomToken(6))[:8]
 	raw := "nxn_" + prefix + "_" + auth.RandomToken(32)
@@ -1218,7 +1439,17 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if err := s.Store.RevokeToken(r.Context(), getP(r).TenantID, id); err != nil {
+	p := getP(r)
+	t, err := s.Store.TenantToken(r.Context(), p.TenantID, id)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	if owner, err := s.Store.TenantUser(r.Context(), t.TenantID, t.UserID); err == nil && auth.RoleRank(owner.Role) > auth.RoleRank(p.User.Role) {
+		fail(w, http.StatusForbidden, "forbidden", "you cannot revoke a token of a user above your own role")
+		return
+	}
+	if err := s.Store.RevokeToken(r.Context(), p.TenantID, id); err != nil {
 		storeErr(w, s, err)
 		return
 	}
@@ -1258,6 +1489,9 @@ func (s *Server) listTenants(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
+		// MSP creates a managed service provider; ParentID creates a customer of one. Both are optional.
+		MSP      bool   `json:"msp"`
+		ParentID *int64 `json:"parent_tenant_id"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -1267,12 +1501,35 @@ func (s *Server) createTenant(w http.ResponseWriter, r *http.Request) {
 		bad(w, "name is required")
 		return
 	}
-	t, err := s.Store.CreateTenant(r.Context(), name, slugify(name))
+	if req.MSP && req.ParentID != nil {
+		bad(w, "an MSP cannot have a parent tenant")
+		return
+	}
+	var t *store.Tenant
+	var err error
+	switch {
+	case req.ParentID != nil:
+		t, err = s.Store.CreateChildTenant(r.Context(), *req.ParentID, name, slugify(name))
+		if !s.childCreated(w, r, t, err) {
+			return
+		}
+	case req.MSP:
+		t, err = s.Store.CreateMSP(r.Context(), name, slugify(name))
+	default:
+		t, err = s.Store.CreateTenant(r.Context(), name, slugify(name))
+	}
 	if err != nil {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "tenant.create", "tenant:"+idStr(t.ID), "ok")
+	target := "tenant:" + idStr(t.ID)
+	if t.MSP {
+		target += " msp"
+	}
+	if t.ParentID != nil {
+		target += " parent:" + idStr(*t.ParentID)
+	}
+	s.auditPlatform(r, "tenant.create", target, "ok")
 	writeJSON(w, 201, t)
 }
 
@@ -1318,7 +1575,12 @@ func (s *Server) setTenantTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Sched.RestartTenant(id)
 	s.MTR.RestartTenant(id)
-	s.audit(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
+	// Syslog, traps and flows from devices outside the new scope stop now, not at the next periodic reload.
+	s.reloadDeviceSources(r)
+	if s.Flows != nil {
+		s.Flows.Reload(r.Context())
+	}
+	s.auditPlatform(r, "tenant.targets", "tenant:"+idStr(id)+" allow="+strings.Join(allow, ","), "ok")
 	t, err := s.Store.GetTenant(r.Context(), id)
 	if err != nil {
 		internal(w, s, err)

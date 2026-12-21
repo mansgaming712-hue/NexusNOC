@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import type { ApiError } from "../lib/api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { download, type ApiError } from "../lib/api";
 import { Icon } from "./Icons";
+import { t } from "../lib/i18n";
 
 export function Card({ title, right, children, flush, className }: { title?: ReactNode; right?: ReactNode; children: ReactNode; flush?: boolean; className?: string }) {
   return (
@@ -22,6 +23,7 @@ const STATUS_LABEL: Record<string, string> = {
   degraded: "Degraded",
   pending: "Pending",
   paused: "Paused",
+  stale: "Stale",
   open: "Open",
   acknowledged: "Acknowledged",
   resolved: "Resolved",
@@ -36,14 +38,14 @@ export function Pill({ status, children }: { status: string; children?: ReactNod
   return (
     <span className={"pill " + status}>
       <span className={"dot " + status} aria-hidden="true" />
-      {children ?? STATUS_LABEL[status] ?? status}
+      {children ?? (STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status)}
     </span>
   );
 }
 
 export function DemoTag() {
   return (
-    <span className="tag-demo" title="Measured from the built-in demo lab, not a real network">
+    <span className="tag-demo" title={t("Measured from the built-in demo lab, not a real network")}>
       DEMO
     </span>
   );
@@ -62,11 +64,11 @@ export function Empty({ title, children, action }: { title: string; children?: R
 export function ErrorState({ error, retry }: { error: ApiError | Error; retry?: () => void }) {
   return (
     <div className="empty" role="alert">
-      <h3>Could not load this</h3>
+      <h3>{t("Could not load this")}</h3>
       <p>{error.message}</p>
       {retry && (
         <button className="btn" onClick={retry}>
-          <Icon name="refresh" /> Try again
+          <Icon name="refresh" /> {t("Try again")}
         </button>
       )}
     </div>
@@ -75,7 +77,7 @@ export function ErrorState({ error, retry }: { error: ApiError | Error; retry?: 
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="card-body stack" aria-busy="true" aria-label="Loading">
+    <div className="card-body stack" aria-busy="true" aria-label={t("Loading")}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="skeleton" style={{ width: `${90 - i * 12}%` }} />
       ))}
@@ -108,7 +110,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
       <div className={"dialog" + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className="dialog-head">
           <h2>{title}</h2>
-          <button className="btn ghost sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label="Close">
+          <button className="btn ghost sm" style={{ marginLeft: "auto" }} onClick={onClose} aria-label={t("Close")}>
             <Icon name="close" />
           </button>
         </div>
@@ -150,5 +152,24 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * A file export button. The click downloads through the API layer so the file comes from the tenant this tab shows
+ * (the tenant header), not from whatever tenant the browser session was switched to last in another tab. It is a
+ * button, not a link to the export: opening a link in a new tab or saving it ("Save link as") would fetch the export
+ * without the header.
+ */
+export function DownloadLink({ href, name, className, children }: { href: string; name: string; className?: string; children: ReactNode }) {
+  const [err, setErr] = useState("");
+  const onClick = () => {
+    setErr("");
+    download(href, name).catch((x: Error) => setErr(x.message));
+  };
+  return (
+    <button type="button" className={className} onClick={onClick} title={err || undefined} aria-invalid={err ? true : undefined}>
+      {children}
+    </button>
   );
 }

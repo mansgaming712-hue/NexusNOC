@@ -88,6 +88,18 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// How often an open live-update stream re-checks its caller: own tenant, and a switched-into tenant.
+const (
+	LiveRecheck         = 60 * time.Second
+	LiveRecheckSwitched = 5 * time.Second
+)
+
+// Live-update stream caps: instance-wide and per tenant.
+const (
+	MaxLiveStreams          = 2000
+	MaxLiveStreamsPerTenant = 250
+)
+
 // events streams live updates for the caller's tenant (Server-Sent Events).
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
@@ -96,26 +108,46 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := getP(r)
-	if s.Hub.Subscribers() > 2000 {
+	select {
+	case <-s.streamsDone:
+		fail(w, http.StatusServiceUnavailable, "shutting_down", "the server is shutting down")
+		return
+	default:
+	}
+	// One tenant cannot take every live slot on the instance; the caps are checked and taken atomically.
+	ch, cancel, ok := s.Hub.SubscribeLimited(p.TenantID, MaxLiveStreams, MaxLiveStreamsPerTenant)
+	if !ok {
 		fail(w, http.StatusServiceUnavailable, "busy", "too many live connections")
 		return
 	}
-	ch, cancel := s.Hub.Subscribe(p.TenantID)
 	defer cancel()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
-	_, _ = io.WriteString(w, "retry: 3000\n\n")
+	// The first frame names the tenant the stream serves. A browser's EventSource can't send the tenant header, so a
+	// tab pinned to one tenant checks this and reloads when its session moved elsewhere (a switch in another tab).
+	_, _ = fmt.Fprintf(w, "retry: 3000\n\nevent: tenant\ndata: %d\n\n", p.TenantID)
 	fl.Flush()
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
-	// Re-check the session periodically so a revoked session stops streaming.
-	recheck := time.NewTicker(60 * time.Second)
+	// Re-check the session periodically so a revoked session stops streaming. A stream in a tenant other than the
+	// caller's own (a super admin's or MSP's switch) is re-checked more often: losing that tenant (the customer moved
+	// to another MSP, two-factor turned off) must stop its live events quickly, not a minute later.
+	every := LiveRecheck
+	if p.switched() {
+		every = LiveRecheckSwitched
+		if s.liveRecheckSwitched > 0 {
+			every = s.liveRecheckSwitched
+		}
+	}
+	recheck := time.NewTicker(every)
 	defer recheck.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.streamsDone:
 			return
 		case b := <-ch:
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
@@ -147,16 +179,17 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		"demo":         s.Cfg.Demo,
 		"capabilities": map[string]any{"raw_icmp": s.RawSocket, "mtr": s.RawSocket, "asn_lookup": s.Cfg.ASNLookup},
 		"crypto":       cryptoSummary(s.Cfg.Transport.Mode, s.Cfg.PublicURL),
-		"scheduler": map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
+		"retention":    map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
+	}
+	// Scheduler, notification, live-stream and storage counters cover every tenant, so only platform admins see them.
+	if getP(r).can(auth.PermSettingsManage) {
+		out["scheduler"] = map[string]any{"workers": s.Sched.Workers(), "running_loops": m.Running.Load(), "in_flight": m.InFlight.Load(),
 			"probes_total": probes, "probe_failures_total": m.ProbeFails.Load(), "missed_ticks_total": m.Missed.Load(),
 			"avg_schedule_delay_ms": avgDelay, "max_schedule_delay_ms": float64(m.DelayMaxUS.Load()) / 1000,
 			"write_queue": s.Sched.QueueDepth(), "writes_ok_total": m.WritesOK.Load(), "writes_failed_total": m.WritesFailed.Load(), "writes_dropped_total": m.WriteDropped.Load(),
-			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())},
-		"notifications": map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()},
-		"live":          map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()},
-		"retention":     map[string]any{"raw_days": int(s.Cfg.RawRetention.Hours() / 24), "aggregate_days": int(s.Cfg.AggRetention.Hours() / 24)},
-	}
-	if getP(r).can(auth.PermSettingsManage) {
+			"write_pending": m.WritePending.Load(), "write_failing_s": int(s.Sched.WriteFailingFor().Seconds())}
+		out["notifications"] = map[string]any{"queue": s.Queue.Pending(), "sent_total": s.Queue.Sent.Load(), "failed_total": s.Queue.Failed.Load(), "dropped_total": s.Queue.Dropped.Load()}
+		out["live"] = map[string]any{"subscribers": s.Hub.Subscribers(), "sent_total": s.Hub.Sent.Load(), "dropped_total": s.Hub.Dropped.Load()}
 		if st, err := s.Store.StorageStats(r.Context()); err == nil {
 			out["storage"] = st
 		}
@@ -190,6 +223,34 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		line("nexusnoc_snmp_in_flight", "Devices being polled by SNMP workers.", "gauge", s.SNMP.M.InFlight.Load())
 		line("nexusnoc_snmp_interface_samples_total", "Interface observations committed by SNMP workers.", "counter", s.SNMP.M.InterfaceSamples.Load())
 		line("nexusnoc_snmp_store_errors_total", "SNMP worker database errors.", "counter", s.SNMP.M.StoreErrors.Load())
+	}
+	if d := s.DevLog; d != nil {
+		line("nexusnoc_device_events_received_total", "Syslog and trap packets received.", "counter", d.M.Received.Load())
+		line("nexusnoc_device_events_stored_total", "Syslog messages and traps stored.", "counter", d.M.Stored.Load())
+		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not an enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("nexusnoc_device_events_tenant_conflicts_total", "Packets kept from an address enrolled in more than one tenant.", "counter", d.M.Conflicts.Load())
+		line("nexusnoc_device_events_bad_community_total", "Traps dropped for a community that does not match the device.", "counter", d.M.BadCommunity.Load())
+		line("nexusnoc_device_events_unsupported_total", "SNMPv3 traps and informs dropped.", "counter", d.M.Unsupported.Load())
+		line("nexusnoc_device_events_malformed_total", "Packets dropped as unreadable.", "counter", d.M.Malformed.Load())
+		line("nexusnoc_device_events_rate_limited_total", "Packets dropped by the per-source rate limit.", "counter", d.M.RateLimited.Load())
+		line("nexusnoc_device_events_queue_full_total", "Packets dropped because the write queue was full.", "counter", d.M.QueueFull.Load())
+		line("nexusnoc_device_events_store_errors_total", "Failed event batch writes.", "counter", d.M.StoreErrors.Load())
+	}
+	if f := s.Flows; f != nil {
+		line("nexusnoc_flow_packets_received_total", "NetFlow, IPFIX and sFlow packets received.", "counter", f.M.Received.Load())
+		line("nexusnoc_flow_unknown_source_total", "Flow packets dropped: source is not one tenant's enrolled, in-scope exporter.", "counter", f.M.Unknown.Load())
+		line("nexusnoc_flow_rate_limited_total", "Flow packets dropped by the per-exporter rate limit.", "counter", f.M.RateLimited.Load())
+		line("nexusnoc_flow_unsupported_total", "Flow packets in no supported format.", "counter", f.M.Unsupported.Load())
+		line("nexusnoc_flow_malformed_total", "Flow packets with an invalid structure.", "counter", f.M.Malformed.Load())
+		line("nexusnoc_flow_no_template_total", "NetFlow v9 and IPFIX data sets received before their template.", "counter", f.M.NoTemplate.Load())
+		line("nexusnoc_flow_templates_refused_total", "Templates, domains or samplers refused by a cap.", "counter", f.M.TemplatesRefused.Load())
+		line("nexusnoc_flow_records_total", "Flow records counted.", "counter", f.M.Records.Load())
+		line("nexusnoc_flow_records_invalid_total", "Flow records without addresses or counters.", "counter", f.M.Invalid.Load())
+		line("nexusnoc_flow_records_truncated_total", "Flow records past the per-packet cap.", "counter", f.M.Truncated.Load())
+		line("nexusnoc_flow_records_overflow_total", "Flow records dropped because too many minutes were open.", "counter", f.M.Overflow.Load())
+		line("nexusnoc_flow_rows_stored_total", "Per-minute flow rows stored.", "counter", f.M.Rows.Load())
+		line("nexusnoc_flow_store_errors_total", "Failed flow row writes.", "counter", f.M.StoreErrors.Load())
+		line("nexusnoc_flow_listeners", "Running flow listeners.", "gauge", f.Listening.Load())
 	}
 	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
 	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())

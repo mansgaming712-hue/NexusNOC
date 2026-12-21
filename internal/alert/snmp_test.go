@@ -74,3 +74,60 @@ func TestSNMPMissingSignals(t *testing.T) {
 		t.Fatal("out-of-scope device evaluated")
 	}
 }
+
+func TestSNMPIncidentResolvesWhenMetricOrDeviceGoes(t *testing.T) {
+	st, e, notifications, m := setup(t)
+	ctx := context.Background()
+	res, err := st.DB.Exec(`INSERT INTO snmp_devices(tenant_id,name,address,port,interval_s,timeout_s,retries,walk_mode,version,sealed) VALUES(?,'fixture','192.0.2.1',161,60,1,0,'bulk','3','')`, m.TenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	d := snmp.Device{ID: id, Config: snmp.Config{Name: "fixture", Address: "192.0.2.1"}}
+	rule := store.Rule{TenantID: m.TenantID, Name: "uplink", Metric: "snmp_interface_down", Op: ">=", Threshold: 1, Window: 1, ForCount: 2, Severity: "warning", ChannelIDs: []int64{1}, Enabled: true}
+	if err := st.CreateRule(ctx, &rule); err != nil {
+		t.Fatal(err)
+	}
+	fp := snmpPrefix(m.TenantID, id) + itoa(rule.ID)
+	iface := func(admin, oper uint32) snmp.Snapshot {
+		return snmp.Snapshot{Interfaces: []snmp.Interface{{Index: 1, Name: "ge-0/0/0", Admin: &admin, Oper: &oper}}}
+	}
+	status := func() string {
+		var s string
+		_ = st.DB.QueryRow(`SELECT status FROM incidents WHERE fingerprint = ? ORDER BY id DESC LIMIT 1`, fp).Scan(&s)
+		return s
+	}
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(1, 2))
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(1, 2))
+	if status() != store.IncidentOpen {
+		t.Fatal("interface down did not fire")
+	}
+	// An unreachable device says nothing about the interface.
+	e.ObserveSNMP(ctx, m.TenantID, d, "poll_failed", snmp.Snapshot{})
+	e.ObserveSNMP(ctx, m.TenantID, d, "poll_failed", snmp.Snapshot{})
+	if status() != store.IncidentOpen {
+		t.Fatal("poll failure resolved an interface incident")
+	}
+	// The only admin-up interface is shut: the metric is gone for ForCount polls.
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(2, 2))
+	if status() != store.IncidentOpen {
+		t.Fatal("resolved before for_count")
+	}
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(2, 2))
+	if status() != store.IncidentResolved || notifications.msgs[len(notifications.msgs)-1].Event != "incident.resolved" {
+		t.Fatal("incident kept open after its metric stopped being reported")
+	}
+	// Removing the device resolves an open incident whose device id the delete cleared.
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(1, 2))
+	e.ObserveSNMP(ctx, m.TenantID, d, "available", iface(1, 2))
+	if status() != store.IncidentOpen {
+		t.Fatal("did not fire again")
+	}
+	if _, err := st.DB.Exec(`DELETE FROM snmp_devices WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.ForgetSNMP(m.TenantID, id)
+	if status() != store.IncidentResolved || len(e.state) != 0 {
+		t.Fatal("removed device left its incident open")
+	}
+}

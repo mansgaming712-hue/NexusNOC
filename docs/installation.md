@@ -10,7 +10,8 @@ docker compose ps          # wait for "healthy"
 ```
 
 Open <http://localhost:8080> and create the super admin. The first-run setup is accepted only once; after that the
-setup endpoint refuses.
+setup endpoint refuses. Setup must be opened through localhost, the server's IP address or the `NEXUSNOC_PUBLIC_URL`
+host; any other DNS name is refused, so a DNS rebinding page can't run it.
 
 What the Compose file sets up:
 
@@ -19,9 +20,19 @@ What the Compose file sets up:
 - A named volume `nexusnoc-data` for the database and the generated secret key.
 - Log rotation at 10 MB, three files.
 
+Without a certificate, NexusNOC serves plain HTTP. Before exposing it beyond the host, pick one of the two TLS setups
+below.
+
+### Native hybrid post-quantum HTTPS
+
+Give NexusNOC a certificate and key (`NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE`, with an `https`
+`NEXUSNOC_PUBLIC_URL`). The binary then serves HTTPS itself and accepts only TLS 1.3 with X25519MLKEM768; classical-only
+clients are refused. Compose and Helm instructions are in [post-quantum-tls.md](post-quantum-tls.md).
+
 ### Behind a reverse proxy
 
-Expose NexusNOC only through TLS. Example for Caddy:
+Without a certificate, expose NexusNOC only through a TLS proxy. Configure the proxy to offer X25519MLKEM768 (see
+[post-quantum-tls.md](post-quantum-tls.md#behind-a-reverse-proxy)). Example for Caddy:
 
 ```
 noc.example.com {
@@ -55,9 +66,9 @@ Release archives contain one static binary per platform, plus `SHA256SUMS` and a
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
-tar xzf nexusnoc_0.1.0_linux_amd64.tar.gz
-sudo setcap cap_net_raw+ep nexusnoc_0.1.0_linux_amd64/nexusnoc   # only for ICMP and MTR
-NEXUSNOC_DATA_DIR=/var/lib/nexusnoc ./nexusnoc_0.1.0_linux_amd64/nexusnoc serve
+tar xzf nexusnoc_0.3.0_linux_amd64.tar.gz
+sudo setcap cap_net_raw+ep nexusnoc_0.3.0_linux_amd64/nexusnoc   # only for ICMP and MTR
+NEXUSNOC_DATA_DIR=/var/lib/nexusnoc ./nexusnoc_0.3.0_linux_amd64/nexusnoc serve
 ```
 
 A minimal systemd unit:
@@ -90,7 +101,7 @@ The systemd unit above hasn't been tested by the maintainers yet; treat it as a 
 ## From source
 
 ```bash
-make build      # needs Go 1.26.11+ and Node.js 22
+make build      # needs Go 1.26.12+ and Node.js 22
 ./bin/nexusnoc serve
 ```
 

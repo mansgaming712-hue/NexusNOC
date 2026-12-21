@@ -1,4 +1,5 @@
 // Formatting helpers. A missing measurement is shown as an em dash, never as 0.
+import { getLang } from "./i18n";
 
 export const DASH = "—";
 
@@ -26,23 +27,25 @@ export function ago(ts: number | string | null | undefined, now = Date.now()): s
   const t = typeof ts === "string" ? Date.parse(ts) : ts;
   if (!t || Number.isNaN(t)) return DASH;
   const s = Math.round((now - t) / 1000);
-  if (s < 5) return "just now";
-  if (s < 60) return `${s}s ago`;
+  const id = getLang() === "id";
+  if (s < 5) return id ? "baru saja" : "just now";
+  if (s < 60) return id ? `${s} dtk lalu` : `${s}s ago`;
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return id ? `${m} mnt lalu` : `${m}m ago`;
   const h = Math.round(m / 60);
-  if (h < 48) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
+  if (h < 48) return id ? `${h} jam lalu` : `${h}h ago`;
+  return id ? `${Math.round(h / 24)} hari lalu` : `${Math.round(h / 24)}d ago`;
 }
 
 export function duration(fromMs: number, toMs = Date.now()): string {
   const s = Math.max(0, Math.round((toMs - fromMs) / 1000));
-  if (s < 60) return `${s}s`;
+  const [us, um, uh, ud] = getLang() === "id" ? [" dtk", " mnt", " j", " hr"] : ["s", "m", "h", "d"];
+  if (s < 60) return `${s}${us}`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
+  if (m < 60) return `${m}${um} ${s % 60}${us}`;
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h}h ${m % 60}m`;
-  return `${Math.floor(h / 24)}d ${h % 24}h`;
+  if (h < 48) return `${h}${uh} ${m % 60}${um}`;
+  return `${Math.floor(h / 24)}${ud} ${h % 24}${uh}`;
 }
 
 export function dateTime(ts: number | null | undefined): string {
@@ -68,4 +71,33 @@ export function niceMax(v: number): number {
 
 export function kindLabel(kind: string): string {
   return ({ icmp: "ICMP", tcp: "TCP", http: "HTTP", tls: "TLS", dns: "DNS", ntp: "NTP" } as Record<string, string>)[kind] ?? kind.toUpperCase();
+}
+
+function scaled(v: number, units: string[]): string {
+  let i = 0;
+  while (Math.abs(v) >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  const d = i === 0 || Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+  return `${v.toFixed(d)} ${units[i]}`;
+}
+
+/** A bit rate in decimal units (1 Mbps = 1,000,000 bit/s). */
+export function bitRate(bps: number | null | undefined): string {
+  if (bps === null || bps === undefined || Number.isNaN(bps)) return DASH;
+  return scaled(bps, ["bps", "kbps", "Mbps", "Gbps", "Tbps", "Pbps"]);
+}
+
+/** A byte count in decimal units (1 MB = 1,000,000 bytes). */
+export function byteCount(b: number | null | undefined): string {
+  if (b === null || b === undefined || Number.isNaN(b)) return DASH;
+  return scaled(b, ["B", "kB", "MB", "GB", "TB", "PB", "EB"]);
+}
+
+/** A large count, abbreviated (12.3k, 4.56M). */
+export function count(n: number | null | undefined): string {
+  if (n === null || n === undefined || Number.isNaN(n)) return DASH;
+  if (Math.abs(n) < 1000) return String(Math.round(n));
+  return scaled(n, ["", "k", "M", "G", "T", "P"]).replace(" ", "");
 }

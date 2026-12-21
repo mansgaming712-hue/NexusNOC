@@ -1,6 +1,6 @@
 # Kubernetes deployment
 
-The chart runs one NexusNOC process with a ReadWriteOnce data volume, a Recreate deployment strategy and a ClusterIP service. SQLite requires a single writer instance. Use a dedicated namespace with a storage class that provisions RWO volumes. The static manifest is the default Helm rendering. The branch verification record tracks cluster smoke-test status. [Verification](phase-a-verification.md)
+The chart runs one NexusNOC process with a ReadWriteOnce data volume, a Recreate deployment strategy and a ClusterIP service. SQLite requires a single writer instance. Use a dedicated namespace with a storage class that provisions RWO volumes. The static manifest is the default Helm rendering. The verification record tracks cluster smoke-test status. [Verification](phase-a-verification.md)
 
 ## Install
 

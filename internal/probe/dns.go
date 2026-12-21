@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,9 +51,12 @@ func NewDNS(name string, timeout time.Duration, opt map[string]string, pol *poli
 	if _, _, err := net.SplitHostPort(server); err != nil {
 		server = net.JoinHostPort(server, "53")
 	}
-	host, _, _ := net.SplitHostPort(server)
+	host, port, _ := net.SplitHostPort(server)
 	if net.ParseIP(host) == nil {
 		return nil, errors.New("dns server must be an IP address")
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return nil, errors.New("dns server port must be 1-65535")
 	}
 	return &DNS{Name: dns.Fqdn(name), Type: qt, Server: server, Timeout: timeout, Expect: opt["expect"], TCP: opt["tcp"] == "true", Policy: pol}, nil
 }

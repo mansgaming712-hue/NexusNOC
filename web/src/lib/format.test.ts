@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DASH, ago, availability, duration, ms, niceMax, pct } from "./format";
+import { DASH, ago, availability, bitRate, byteCount, count, duration, ms, niceMax, pct } from "./format";
 
 describe("format", () => {
   it("never turns a missing value into zero", () => {
@@ -31,5 +31,19 @@ describe("format", () => {
     expect(niceMax(7)).toBe(10);
     expect(niceMax(0.3)).toBe(0.5);
     expect(niceMax(120)).toBe(200);
+  });
+  it("formats traffic in decimal units", () => {
+    expect(bitRate(null)).toBe(DASH);
+    expect(bitRate(0)).toBe("0 bps");
+    expect(bitRate(999)).toBe("999 bps");
+    expect(bitRate(1500)).toBe("1.50 kbps");
+    expect(bitRate(2_066.6667)).toBe("2.07 kbps");
+    expect(bitRate(10_000_000_000)).toBe("10.0 Gbps");
+    expect(byteCount(undefined)).toBe(DASH);
+    expect(byteCount(15500)).toBe("15.5 kB");
+    expect(byteCount(123_456_789)).toBe("123 MB");
+    expect(count(42)).toBe("42");
+    expect(count(12_345)).toBe("12.3k");
+    expect(count(null)).toBe(DASH);
   });
 });

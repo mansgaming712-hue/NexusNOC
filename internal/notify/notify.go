@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -24,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
@@ -89,6 +92,18 @@ func Validate(kind string, c Config) error {
 	return nil
 }
 
+// Errors whose text NexusNOC wrote itself, so it may be shown to a tenant as is.
+var (
+	ErrNoSTARTTLS = errors.New("smtp server does not offer STARTTLS")
+	ErrRedirect   = errors.New("redirects are not followed")
+	ErrBadURL     = errors.New("invalid channel URL")
+)
+
+// StatusError is a non-2xx HTTP reply from a channel's endpoint.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("http %d", e.Code) }
+
 // Message is a rendered notification.
 type Message struct {
 	Event    string    `json:"event"` // incident.opened, incident.resolved, test
@@ -99,6 +114,63 @@ type Message struct {
 	Incident int64     `json:"incident_id"`
 	At       time.Time `json:"at"`
 	Demo     bool      `json:"demo,omitempty"`
+	// Correlated lists alerts suppressed because this incident is their root cause.
+	Correlated []CorrelatedAlert `json:"correlated,omitempty"`
+	// CorrelatedTotal counts them when the list was cut to MaxCorrelatedListed.
+	CorrelatedTotal int `json:"correlated_total,omitempty"`
+}
+
+// CorrelatedAlert is one correlated child incident in a root notification.
+type CorrelatedAlert struct {
+	Incident int64  `json:"incident_id"`
+	Title    string `json:"title"`
+}
+
+// MaxCorrelatedListed bounds the children carried in one notification.
+const MaxCorrelatedListed = 50
+
+var oneLine = strings.NewReplacer("\r", " ", "\n", " ")
+
+// slackEscape escapes the three characters Slack treats as control characters in message text.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// discordEscape backslash-escapes the brackets of Discord's masked links ([text](url)), and the backslash itself so a
+// name can't cancel an escape, so text taken from monitors and devices can't show a disguised link. Nothing else is
+// escaped: Discord keeps a backslash inside a URL as part of the link, so escaping "-", "_", "#" or parentheses would
+// break the check URLs and host names that messages carry.
+var discordEscape = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`)
+
+// discordText is m's text escaped for Discord and cut to its limit, without leaving half an escape before the "…".
+func discordText(m Message) string {
+	s := fit(discordEscape.Replace(text(m)), discordMax)
+	if cut, ok := strings.CutSuffix(s, "…"); ok && (len(cut)-len(strings.TrimRight(cut, `\`)))%2 == 1 {
+		s = cut[:len(cut)-1] + "…"
+	}
+	return s
+}
+
+// textChildren is how many children chat and mail messages name.
+const textChildren = 10
+
+// Longest text Discord (content) and Telegram (text) accept; longer messages are refused with HTTP 400.
+const (
+	discordMax  = 2000
+	telegramMax = 4096
+)
+
+// fit cuts s to at most max UTF-16 code units (the unit chat services count in), ending it with "…" when cut.
+func fit(s string, max int) string {
+	if len(utf16.Encode([]rune(s))) <= max {
+		return s
+	}
+	n := 0
+	for i, r := range s {
+		n += utf16.RuneLen(r)
+		if n > max-1 {
+			return s[:i] + "…"
+		}
+	}
+	return s
 }
 
 // Sender delivers to one channel.
@@ -111,18 +183,34 @@ type Sender struct {
 	SMTPInsecure bool
 }
 
-func (s *Sender) client() *http.Client {
+func (s *Sender) client() *http.Client { return Client(s.Policy, s.Timeout) }
+
+// Client returns an HTTP client for user-supplied destinations: every socket
+// it opens is checked against p at connect time (so DNS rebinding and cloud
+// metadata addresses are refused), environment proxies are ignored, redirects
+// are not followed and hybrid post-quantum key exchange is offered first.
+func Client(p *policy.Policy, timeout time.Duration) *http.Client {
+	if p == nil {
+		p = deny
+	}
 	return &http.Client{
-		Timeout: s.Timeout,
+		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy:             nil,
-			DialContext:       (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext,
+			DialContext:       (&net.Dialer{Timeout: timeout, Control: p.Control}).DialContext,
 			TLSClientConfig:   pqtls.Client(tls.VersionTLS12),
 			DisableKeepAlives: true,
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirects are not followed") },
+		CheckRedirect: func(*http.Request, []*http.Request) error { return ErrRedirect },
 	}
 }
+
+// deny refuses every address; it stands in for a missing policy so a nil
+// policy can never mean "no checks".
+var deny = func() *policy.Policy {
+	p, _ := policy.New(policy.Config{Allow: []string{"255.255.255.255/32"}})
+	return p
+}()
 
 func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers map[string]string) error {
 	b, err := json.Marshal(body)
@@ -131,7 +219,7 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, bytes.NewReader(b))
 	if err != nil {
-		return err
+		return ErrBadURL
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "NexusNOC-notify/1")
@@ -143,14 +231,24 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 	}
 	resp, err := s.client().Do(req)
 	if err != nil {
-		return err
+		return withoutURL(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("http %d", resp.StatusCode)
+		return &StatusError{Code: resp.StatusCode}
 	}
 	return nil
+}
+
+// withoutURL drops the request URL from a client error. The URL of a webhook,
+// Slack or Telegram channel is itself the credential, and url.Error prints it.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", strings.ToLower(ue.Op), ue.Err)
+	}
+	return err
 }
 
 // Sign computes the webhook signature: hex(HMAC-SHA256(secret, timestamp + "." + body)).
@@ -173,6 +271,19 @@ func text(m Message) string {
 	if m.Body != "" {
 		t += "\n" + m.Body
 	}
+	if total := max(m.CorrelatedTotal, len(m.Correlated)); total > 0 {
+		names := make([]string, 0, textChildren)
+		for i, c := range m.Correlated {
+			if i == textChildren {
+				break
+			}
+			names = append(names, oneLine.Replace(c.Title))
+		}
+		t += fmt.Sprintf("\nCorrelated alerts (%d): %s", total, strings.Join(names, "; "))
+		if total > len(names) {
+			t += fmt.Sprintf(" and %d more", total-len(names))
+		}
+	}
 	return t
 }
 
@@ -190,9 +301,10 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, m Message) err
 		}
 		return s.postJSON(ctx, c.URL, json.RawMessage(body), h)
 	case KindSlack:
-		return s.postJSON(ctx, c.URL, map[string]string{"text": text(m)}, nil)
+		// Slack reads <...> as mentions and links; escaped, the text stays literal.
+		return s.postJSON(ctx, c.URL, map[string]string{"text": slackEscape.Replace(text(m))}, nil)
 	case KindDiscord:
-		return s.postJSON(ctx, c.URL, map[string]any{"content": text(m), "allowed_mentions": map[string]any{"parse": []string{}}}, nil)
+		return s.postJSON(ctx, c.URL, map[string]any{"content": discordText(m), "allowed_mentions": map[string]any{"parse": []string{}}}, nil)
 	case KindTeams:
 		return s.postJSON(ctx, c.URL, map[string]string{"text": text(m)}, nil)
 	case KindTelegram:
@@ -200,7 +312,7 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, m Message) err
 		if base == "" {
 			base = "https://api.telegram.org"
 		}
-		return s.postJSON(ctx, base+"/bot"+url.PathEscape(c.BotToken)+"/sendMessage", map[string]any{"chat_id": c.ChatID, "text": text(m), "disable_web_page_preview": true}, nil)
+		return s.postJSON(ctx, base+"/bot"+url.PathEscape(c.BotToken)+"/sendMessage", map[string]any{"chat_id": c.ChatID, "text": fit(text(m), telegramMax), "disable_web_page_preview": true}, nil)
 	case KindEmail:
 		return s.sendMail(ctx, c, m)
 	}
@@ -240,7 +352,7 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 				return err
 			}
 		} else if !s.SMTPInsecure {
-			return errors.New("smtp server does not offer STARTTLS")
+			return ErrNoSTARTTLS
 		}
 	}
 	if c.Username != "" {
@@ -261,9 +373,19 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 	if err != nil {
 		return err
 	}
-	subject := strings.NewReplacer("\r", " ", "\n", " ").Replace(text(Message{Event: m.Event, Severity: m.Severity, Title: m.Title, Demo: m.Demo}))
-	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nDate: %s\r\n\r\n%s\r\n",
-		c.From, c.To, subject, time.Now().UTC().Format(time.RFC1123Z), strings.ReplaceAll(text(m), "\n", "\r\n"))
+	// Headers must be ASCII and lines short: the subject is RFC 2047-encoded and the body quoted-printable, so
+	// non-Latin names and long URLs reach relays without 8BITMIME or SMTPUTF8 intact.
+	subject := mime.QEncoding.Encode("utf-8", strings.NewReplacer("\r", " ", "\n", " ").Replace(text(Message{Event: m.Event, Severity: m.Severity, Title: m.Title, Demo: m.Demo})))
+	subject = strings.ReplaceAll(subject, "?= =?", "?=\r\n =?") // fold between encoded words
+	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\nDate: %s\r\n\r\n",
+		c.From, c.To, subject, time.Now().UTC().Format(time.RFC1123Z))
+	qp := quotedprintable.NewWriter(w)
+	if _, err := io.WriteString(qp, strings.ReplaceAll(text(m), "\n", "\r\n")+"\r\n"); err != nil {
+		return err
+	}
+	if err := qp.Close(); err != nil {
+		return err
+	}
 	if err := w.Close(); err != nil {
 		return err
 	}

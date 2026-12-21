@@ -47,12 +47,17 @@ var setupLock = make(chan struct{}, 1)
 // setup creates the first organisation and super admin. It works only while
 // no user exists, so it cannot be used to take over an installed system.
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
-	if !s.loginIP.allow("setup:" + s.clientIP(r)) {
+	if !s.loginIP.allow("setup:" + rateKey(s.clientIP(r))) {
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many attempts")
 		return
 	}
 	if !s.sameOrigin(r) {
 		fail(w, http.StatusForbidden, "csrf", "cross-origin request refused")
+		return
+	}
+	// Setup needs no credentials, so a page reached under another DNS name (DNS rebinding) must not be able to run it.
+	if !s.hostAllowed(r) {
+		fail(w, http.StatusForbidden, "host_not_allowed", "open setup through the NEXUSNOC_PUBLIC_URL host, localhost or the server's IP address")
 		return
 	}
 	var req setupReq
@@ -142,7 +147,7 @@ const loginFailed = "invalid email or password"
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
-	if !s.loginIP.allow("login:" + ip) {
+	if !s.loginIP.allow("login:" + rateKey(ip)) {
 		w.Header().Set("Retry-After", "300")
 		fail(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts; try again in a few minutes")
 		return
@@ -163,7 +168,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Store.UserByEmail(ctx, req.Email)
 	if err != nil || u.Disabled {
 		auth.VerifyDummy(req.Password) // equalise timing for unknown accounts
-		s.auditAnon(ctx, 0, req.Email, "auth.login", ip, "failed")
+		tenant := int64(0)
+		if err == nil {
+			tenant = u.TenantID // a disabled account: its administrators see the attempt
+		}
+		s.auditAnon(ctx, tenant, req.Email, "auth.login", ip, "failed")
+		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
+		return
+	}
+	if u.PasswordHash == "" {
+		// Accounts created by single sign-on have no password. Refuse like an
+		// unknown account, without counting a failure, so guessing can't lock
+		// them out of their identity provider sign-in.
+		auth.VerifyDummy(req.Password)
+		s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "failed")
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
@@ -185,6 +203,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
 		return
 	}
+	// A tenant that requires single sign-on refuses password sign-in, except
+	// for super admins (the break-glass accounts). This is checked only after
+	// the password, so it reveals nothing about accounts to a guesser.
+	if u.Role != store.RoleSuperAdmin {
+		required, err := s.ssoRequiredFor(ctx, u)
+		if err != nil {
+			internal(w, s, err)
+			return
+		}
+		if required {
+			s.loginIP.refund("login:" + rateKey(ip))
+			s.auditAnon(ctx, u.TenantID, u.Email, "auth.login", ip, "sso_required")
+			fail(w, http.StatusForbidden, "sso_required", "your organization signs in with single sign-on")
+			return
+		}
+	}
 	csrf, err := s.startSession(w, r, u, !u.MFAEnabled)
 	if errors.Is(err, store.ErrNotFound) {
 		fail(w, http.StatusUnauthorized, "invalid_credentials", loginFailed)
@@ -195,8 +229,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only failed attempts count against the address budget: operators sharing one office or VPN address must not
-	// lock each other out by signing in.
-	s.loginIP.refund("login:" + ip)
+	// lock each other out by signing in. With MFA the refund waits for the second factor.
+	if !u.MFAEnabled {
+		s.loginIP.refund("login:" + rateKey(ip))
+	}
 	outcome := "ok"
 	if u.MFAEnabled {
 		outcome = "mfa_pending"
@@ -216,7 +252,8 @@ type codeReq struct {
 	Code string `json:"code"`
 }
 
-// MFATries is how many second-factor attempts one session may make.
+// MFATries is how many second-factor attempts one session may make. Failed attempts also count toward the account
+// lockout (LockAfter), together with failed passwords, so signing in again does not reset the budget.
 const MFATries = 5
 
 func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +271,12 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	now := store.Now()
+	if p.User.LockedUntil > now {
+		s.audit(r, "auth.mfa", "", "locked")
+		fail(w, http.StatusUnauthorized, "unauthenticated", "too many attempts; sign in again")
+		return
+	}
 	if err := s.Store.ReserveMFAAttempt(ctx, p.Session.IDHash, MFATries); err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			internal(w, s, err)
@@ -248,9 +291,15 @@ func (s *Server) mfaVerify(w http.ResponseWriter, r *http.Request) {
 			storeErr(w, s, err)
 			return
 		}
+		_ = s.Store.ClearLoginFailures(ctx, p.User.ID, now)
+		s.loginIP.refund("login:" + rateKey(s.clientIP(r)))
 		s.audit(r, "auth.mfa", "", "ok")
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
+	}
+	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
+		_ = s.Store.SetLock(ctx, p.User.ID, now+LockFor.Milliseconds())
+		s.audit(r, "auth.lockout", "", "locked")
 	}
 	s.audit(r, "auth.mfa", "", "failed")
 	fail(w, http.StatusUnauthorized, "invalid_code", "invalid code")
@@ -294,7 +343,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
 		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	s.audit(r, "auth.logout", "", "ok")
+	s.auditAccount(r, "auth.logout", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -312,10 +361,17 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]any{"user": p.User, "tenant": t, "permissions": perms, "demo": s.Cfg.Demo, "version": version.Version,
-		"mfa_pending": p.Session != nil && !p.Session.MFAOK}
+		"mfa_pending": p.Session != nil && !p.Session.MFAOK, "home_tenant_id": p.User.TenantID, "switched": p.switched()}
 	if p.Session != nil {
 		out["csrf"] = p.Session.CSRF
 	}
+	// Where the account signs in, so the interface can hide the password
+	// form from accounts that only sign in through single sign-on.
+	src, _, err := s.Store.UserAuthSource(r.Context(), p.User.TenantID, p.User.ID)
+	if err != nil || src == "" {
+		src = "local"
+	}
+	out["auth_source"], out["password_login"] = src, p.User.PasswordHash != ""
 	writeJSON(w, 200, out)
 }
 
@@ -334,11 +390,22 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
+	// An account created by single sign-on has no password to check, so nothing here is a guess: refuse it without
+	// counting toward the lockout, which would also block its directory sign-in.
+	if p.User.PasswordHash == "" {
+		fail(w, http.StatusForbidden, "forbidden", "this account signs in with single sign-on and has no password")
+		return
+	}
+	if !s.passwordAttempt(w, p) {
+		return
+	}
 	if ok, _ := auth.VerifyPassword(req.Current, p.User.PasswordHash); !ok {
-		s.audit(r, "auth.password_change", "", "failed")
+		s.passwordFailed(r, p)
+		s.auditAccount(r, "auth.password_change", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "current password is wrong")
 		return
 	}
+	s.loginIP.refund(passwordKey(p))
 	if err := auth.PasswordPolicy(req.New, p.User.Email); err != nil {
 		bad(w, err.Error())
 		return
@@ -353,8 +420,30 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.password_change", "", "ok")
+	s.auditAccount(r, "auth.password_change", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func passwordKey(p *principal) string { return "pw:" + strconv.FormatInt(p.User.ID, 10) }
+
+// passwordAttempt limits password re-checks by a signed-in user (password change, turning MFA off) the way sign-in
+// is limited, so a stolen session cannot guess the password at full speed. A locked account is refused outright.
+func (s *Server) passwordAttempt(w http.ResponseWriter, p *principal) bool {
+	if !s.loginIP.allow(passwordKey(p)) || p.User.LockedUntil > store.Now() {
+		w.Header().Set("Retry-After", "300")
+		fail(w, http.StatusTooManyRequests, "rate_limited", "too many attempts; try again in a few minutes")
+		return false
+	}
+	return true
+}
+
+// passwordFailed counts a wrong password from a signed-in user toward the account lockout.
+func (s *Server) passwordFailed(r *http.Request, p *principal) {
+	ctx := r.Context()
+	if n, _ := s.Store.RecordLoginFailure(ctx, p.User.ID, 0); n >= LockAfter {
+		_ = s.Store.SetLock(ctx, p.User.ID, store.Now()+LockFor.Milliseconds())
+		s.auditAccount(r, "auth.lockout", "", "locked")
+	}
 }
 
 func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +499,7 @@ func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_enable", "", "ok")
+	s.auditAccount(r, "auth.mfa_enable", "", "ok")
 	writeJSON(w, 200, map[string]any{"recovery_codes": codes})
 }
 
@@ -430,16 +519,28 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if ok, _ := auth.VerifyPassword(req.Password, p.User.PasswordHash); !ok || !s.checkSecondFactor(ctx, p.User, req.Code) {
-		s.audit(r, "auth.mfa_disable", "", "failed")
+	if !s.passwordAttempt(w, p) {
+		return
+	}
+	// An account created by directory (LDAP) sign-in has no local password;
+	// for it the second factor alone confirms the change.
+	passwordOK := p.User.PasswordHash == ""
+	if !passwordOK {
+		passwordOK, _ = auth.VerifyPassword(req.Password, p.User.PasswordHash)
+	}
+	if !passwordOK || !s.checkSecondFactor(ctx, p.User, req.Code) {
+		s.passwordFailed(r, p)
+		s.auditAccount(r, "auth.mfa_disable", "", "failed")
 		fail(w, http.StatusForbidden, "invalid_credentials", "password or code is wrong")
 		return
 	}
+	s.loginIP.refund(passwordKey(p))
+	_ = s.Store.ClearLoginFailures(ctx, p.User.ID, store.Now())
 	if err := s.Store.SetMFA(ctx, p.User, false, nil, p.Session.IDHash); err != nil {
 		storeErr(w, s, err)
 		return
 	}
-	s.audit(r, "auth.mfa_disable", "", "ok")
+	s.auditAccount(r, "auth.mfa_disable", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -476,6 +577,6 @@ func (s *Server) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	s.audit(r, "auth.sessions_revoke", "", "ok")
+	s.auditAccount(r, "auth.sessions_revoke", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }

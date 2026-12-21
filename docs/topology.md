@@ -2,7 +2,9 @@
 
 Open **Network topology** for a paged inventory of the tenant's configured monitors, MTR targets and enrolled SNMP devices. Each entry links to its source record. Matching names or addresses can represent separate services and are displayed separately.
 
-Search for a reporting device by name or address and expand it to inspect the latest LLDP-MIB and CISCO-CDP-MIB advertisements. Zoom with the slider. Pan by dragging, using touch or scrolling the keyboard-focusable map. The page shows the reporting device, local LLDP port number, remote system name when supplied, typed chassis and port identifiers in hex, last successful poll time and most recent poll state. The LLDP port number belongs to LLDP-MIB and can differ from IF-MIB ifIndex. A failed poll can leave a previous observation visible with its original timestamp.
+The page opens on a map. Enrolled SNMP devices sit on an inner ring and the neighbors each one reports fan out around it; a neighbor reported by several devices sits between them. A reported LLDP system name or CDP device ID that matches an enrolled device's name exactly (ignoring case) is drawn as that device, so two devices that advertise each other share one link. Any other neighbor is drawn as reported, never enrolled. Links on an interface whose CDP state is down are drawn as down. Drag the background to pan, use the zoom buttons or Ctrl and the scroll wheel to zoom, and use fit to bring everything back. Select a device with a click, Enter or Space to see its links, ports and CDP utilization in the side panel; double-click an enrolled device to open its SNMP page. The layout is deterministic, so the same observations draw the same map.
+
+Switch to **List** to search for a reporting device by name or address and expand it to inspect the latest LLDP-MIB and CISCO-CDP-MIB advertisements. Zoom with the slider. Pan by dragging, using touch or scrolling the keyboard-focusable map. The page shows the reporting device, local LLDP port number, remote system name when supplied, typed chassis and port identifiers in hex, last successful poll time and most recent poll state. The LLDP port number belongs to LLDP-MIB and can differ from IF-MIB ifIndex. A failed poll can leave a previous observation visible with its original timestamp.
 
 Only explicitly enrolled devices are queried, using the existing read-only SNMP credentials and destination guard. A neighbor advertisement never enrolls a new target. An agent without readable neighbor rows shows an unavailable observation. A walk exceeding 64 neighbor rows is discarded to bound per-poll work. Link observations are one-sided advertisements. Validate both endpoints when confirming physical wiring.
 
@@ -16,4 +18,25 @@ Standard IP-MIB address-to-interface rows populate interface IP addresses for IP
 
 Operators can reconcile an authorized IPv4 or IPv6 CIDR with retained measurements. The discovery view groups the latest successful ICMP observation of a numeric monitor, the last measured SNMP management address, and IP-MIB interface addresses by exact IP. Each source provides the reporting object and timestamp. A failed latest ICMP check removes that source. Identical addresses on different monitored objects are possible, so source records stay distinct.
 
-The current address policy is checked for each result, including the reporting SNMP agent. The query sends no new packets to candidate addresses. New, silent and never-monitored hosts may be absent. The session-authenticated `POST /api/v1/inventory/discovery` accepts `cidr` and `offset`, requires monitor-write permission, and records an audit event. Results are paged in numeric address order with a maximum of 2,048 addresses and 16 sources per address.
+The current address policy is checked for each result, including the reporting SNMP agent. The query sends no new packets to candidate addresses. New, silent and never-monitored hosts may be absent; use an active scan to find them. The session-authenticated `POST /api/v1/inventory/discovery` accepts `cidr` and `offset`, requires monitor-write permission, and records an audit event. Results are paged in numeric address order with a maximum of 2,048 addresses and 16 sources per address.
+
+## Active scan
+
+**Scan an authorized range** sweeps a CIDR on request. It only touches addresses the destination policy positively
+authorizes: the server's `NEXUSNOC_ALLOW_CIDRS` or the tenant's target scope. With neither set, nothing can be scanned,
+so active discovery is off until an administrator authorizes ranges. Addresses outside them are counted as skipped and
+never contacted. Each address is checked against the tenant's scope when its turn comes, so narrowing the scope during
+a scan stops it from contacting addresses the new scope leaves out.
+
+Each address gets one ICMP echo and a TCP handshake on up to 8 ports (default 22, 80 and 443); nothing is sent after
+the handshake. A port that answers with a reset counts as a closed port on a live host. Scans are paced at 20 addresses
+a second with at most 1,024 addresses (an IPv4 /22 or IPv6 /118). One scan runs per tenant and two per server; each
+tenant may start six an hour. Starting and stopping a scan needs monitor-write permission and a browser session, and
+both are audited. The last 20 scans per tenant are kept. A scan interrupted by a restart is marked as interrupted and is
+not resumed.
+
+Results list each responding address with its ping time and open ports, whether a monitor already targets it, and a
+button to add a ping check. Scans run from the server only, not from probe agents.
+
+API: `POST /api/v1/inventory/scans` with `cidr` and optional `ports`, `GET /api/v1/inventory/scans`,
+`GET /api/v1/inventory/scans/{id}` (scan and hits), `DELETE /api/v1/inventory/scans/{id}` (stop).

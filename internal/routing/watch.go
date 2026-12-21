@@ -210,9 +210,11 @@ func (a *Watches) Tick(ctx context.Context, now time.Time) error {
 	result, lookupErr := a.Routing.Lookup(ctx, q)
 	state := result.Status
 	due := now.Add(time.Hour)
+	if lookupErr != nil || result.cacheFallback {
+		due = now.Add(15 * time.Minute)
+	}
 	if lookupErr != nil {
 		state = "unavailable"
-		due = now.Add(15 * time.Minute)
 		if errors.Is(lookupErr, ErrLimited) {
 			state = "rate_limited"
 		}
@@ -224,7 +226,7 @@ func (a *Watches) Tick(ctx context.Context, now time.Time) error {
 		if state == "available" && len(s.Values) == 0 {
 			state = "no_evidence"
 		}
-		res, err := a.DB.ExecContext(ctx, "UPDATE routing_watches SET status=?,due_ms=? WHERE id=? AND due_ms=?", state, due.UnixMilli(), w.ID, lease)
+		res, err := a.DB.ExecContext(ctx, "UPDATE routing_watches SET status=?,due_ms=? WHERE id=? AND tenant_id=? AND due_ms=?", state, due.UnixMilli(), w.ID, t, lease)
 		if err == nil && len(s.Values) == 0 && a.Observe != nil {
 			if n, _ := res.RowsAffected(); n == 1 {
 				a.Observe(ctx, t, w, s)
@@ -236,7 +238,7 @@ func (a *Watches) Tick(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	res, err := a.DB.ExecContext(ctx, "UPDATE routing_watches SET status=?,due_ms=?,observed_ms=?,evidence=? WHERE id=? AND due_ms=?", state, due.UnixMilli(), s.At, string(raw), w.ID, lease)
+	res, err := a.DB.ExecContext(ctx, "UPDATE routing_watches SET status=?,due_ms=?,observed_ms=?,evidence=? WHERE id=? AND tenant_id=? AND due_ms=?", state, due.UnixMilli(), s.At, string(raw), w.ID, t, lease)
 	if err != nil {
 		return err
 	}

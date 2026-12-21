@@ -109,3 +109,15 @@ func TestRBAC(t *testing.T) {
 		t.Fatal("token scopes")
 	}
 }
+
+// A password of one repeated character is refused whatever the character, including ones that take several bytes.
+func TestPasswordPolicyRepeatedMultibyteCharacter(t *testing.T) {
+	for _, pw := range []string{strings.Repeat("é", 14), strings.Repeat("密", 12), strings.Repeat("🔒", 12)} {
+		if PasswordPolicy(pw, "ops@x.test") == nil {
+			t.Errorf("repeated-character password accepted: %q", pw)
+		}
+	}
+	if err := PasswordPolicy("ééééééééééééx", "ops@x.test"); err != nil {
+		t.Fatalf("mixed password refused: %v", err)
+	}
+}

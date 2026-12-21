@@ -235,7 +235,7 @@ func TestUnauthenticatedRefused(t *testing.T) {
 	e.setup()
 	c := e.client()
 	for _, rt := range e.api.table() {
-		if rt.Auth == "public" || rt.Auth == "metrics" {
+		if rt.Auth == "public" || rt.Auth == "metrics" || rt.Auth == "ha" { // own token checks: TestMetricsTokenProtects, TestHAEndpoints
 			continue
 		}
 		path := strings.ReplaceAll(rt.Path, "{id}", "1")
@@ -541,6 +541,33 @@ func TestOpenAPICoversRoutes(t *testing.T) {
 	}
 }
 
+// Every route that needs a permission documents it, including the routes that
+// also need a browser session, and operation ids are unique.
+func TestOpenAPIDocumentsPermissions(t *testing.T) {
+	e := newEnv(t)
+	_, b, _ := e.client().do("GET", "/api/v1/openapi.json", nil)
+	paths, _ := b["paths"].(map[string]any)
+	ids := map[string]string{}
+	for _, rt := range e.api.table() {
+		item, _ := paths[rt.Path].(map[string]any)
+		op, _ := item[strings.ToLower(rt.Method)].(map[string]any)
+		if op == nil {
+			continue
+		}
+		if rt.Perm != "" && op["x-required-permission"] != string(rt.Perm) {
+			t.Errorf("%s %s: x-required-permission %v, want %s", rt.Method, rt.Path, op["x-required-permission"], rt.Perm)
+		}
+		id, _ := op["operationId"].(string)
+		if strings.ContainsAny(id, "{}") {
+			t.Errorf("%s %s: operationId %q keeps a path parameter's braces", rt.Method, rt.Path, id)
+		}
+		if prev, dup := ids[id]; dup {
+			t.Errorf("operationId %q used by %s and %s %s", id, prev, rt.Method, rt.Path)
+		}
+		ids[id] = rt.Method + " " + rt.Path
+	}
+}
+
 func TestAuditTrail(t *testing.T) {
 	e := newEnv(t)
 	c := e.setup()
@@ -674,5 +701,193 @@ func TestTenantTargetScope(t *testing.T) {
 	must(t, code, 200, b)
 	if code, b := mon(br, "203.0.113.10"); code != 201 {
 		t.Fatalf("after clearing the scope: %d %v", code, b)
+	}
+}
+
+// A known password must not give an attacker fresh second-factor guesses: failed codes count toward the account
+// lockout across sessions, and a correct password alone does not reset that count.
+func TestMFAGuessesCountTowardLockout(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/auth/mfa/setup", map[string]any{"password": testPassword})
+	must(t, code, 200, b)
+	sec := b["secret"].(string)
+	step := time.Now().Unix() / 30
+	prev, _ := auth.TOTPCode(sec, step-1)
+	code, b, _ = owner.do("POST", "/api/v1/auth/mfa/enable", map[string]string{"code": prev})
+	must(t, code, 200, b)
+
+	cur, _ := auth.TOTPCode(sec, step)
+	wrong := "000000"
+	if wrong == cur {
+		wrong = "111111"
+	}
+	guesses := 0
+	for guesses < LockAfter {
+		c, lb := e.login("owner@example.com", testPassword)
+		if lb["mfa_required"] != true {
+			t.Fatalf("login %d: %v", guesses, lb)
+		}
+		for i := 0; i < 2 && guesses < LockAfter; i++ {
+			if code, _, _ := c.do("POST", "/api/v1/auth/mfa", map[string]string{"code": wrong}); code == 200 {
+				t.Fatal("wrong code accepted")
+			}
+			guesses++
+		}
+	}
+	// The account is now locked: the password is refused, and so is the right code on an existing pending session.
+	if _, b := e.login("owner@example.com", testPassword); b["_status"] != float64(401) {
+		t.Fatalf("login after MFA lockout: %v", b)
+	}
+	u, err := e.st.UserByEmail(context.Background(), "owner@example.com")
+	if err != nil || u.LockedUntil <= store.Now() {
+		t.Fatalf("account not locked after %d wrong codes: %v %+v", LockAfter, err, u)
+	}
+}
+
+func TestRateKeyGroupsIPv6By64(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.7":            "192.0.2.7",
+		"2001:db8:1:2:aaaa::1": "2001:db8:1:2::/64",
+		"2001:db8:1:2:bbbb::9": "2001:db8:1:2::/64",
+		"::ffff:192.0.2.7":     "::ffff:192.0.2.7",
+		"not-an-ip":            "not-an-ip",
+	} {
+		if got := rateKey(in); got != want {
+			t.Errorf("rateKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// First-run setup needs no credentials, so it must refuse a Host that a DNS rebinding page could have sent.
+func TestSetupRefusesRebindableHost(t *testing.T) {
+	e := newEnv(t)
+	post := func(host, origin string) int {
+		b, _ := json.Marshal(map[string]string{"organization": "Acme", "name": "Owner", "email": "owner@example.com", "password": testPassword})
+		req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/setup", bytes.NewReader(b))
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		resp, err := e.client().hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post("evil.example:80", "http://evil.example:80"); code != 403 {
+		t.Fatalf("setup through a foreign DNS name: %d", code)
+	}
+	e.api.Cfg.PublicURL = "https://noc.example.com"
+	if code := post("rebind.example", "http://rebind.example"); code != 403 {
+		t.Fatalf("setup through another name with a public URL set: %d", code)
+	}
+	if code := post("noc.example.com", "https://noc.example.com"); code != 201 {
+		t.Fatalf("setup through the public URL host: %d", code)
+	}
+}
+
+func TestSetupAllowsIPAndLocalhost(t *testing.T) {
+	for _, host := range []string{"127.0.0.1:8080", "[::1]:8080", "localhost:8080", "192.0.2.4", "noc.example.com."} {
+		r := httptest.NewRequest("POST", "/api/v1/setup", nil)
+		r.Host = host
+		s := &Server{Cfg: &config.Config{PublicURL: "https://noc.example.com"}}
+		if !s.hostAllowed(r) {
+			t.Errorf("host %q refused", host)
+		}
+	}
+	r := httptest.NewRequest("POST", "/api/v1/setup", nil)
+	r.Host = "attacker.example"
+	if (&Server{Cfg: &config.Config{}}).hostAllowed(r) {
+		t.Error("foreign DNS name allowed")
+	}
+}
+
+func TestTenantAdminCannotTouchHigherOrPeerAccounts(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	ta := createTenantUser(t, owner, "T", "ta@example.com", store.RoleTenantAdmin)
+	_, me, _ := ta.do("GET", "/api/v1/auth/me", nil)
+	tid := strconv.FormatInt(int64(me["tenant"].(map[string]any)["id"].(float64)), 10)
+	code, peer, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": "peer@example.com", "name": "Peer", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	must(t, code, 201, peer)
+	peerID := strconv.FormatInt(int64(peer["id"].(float64)), 10)
+	code, b, _ := ta.do("PUT", "/api/v1/users/"+peerID, map[string]any{"disabled": true})
+	must(t, code, 403, b)
+	code, b, _ = ta.do("PUT", "/api/v1/users/"+peerID, map[string]any{"role": store.RoleViewer})
+	must(t, code, 403, b)
+	code, op, _ := ta.do("POST", "/api/v1/users", map[string]string{"email": "op@example.com", "name": "Op", "role": store.RoleOperator, "password": testPassword})
+	must(t, code, 201, op)
+	code, b, _ = ta.do("PUT", "/api/v1/users/"+strconv.FormatInt(int64(op["id"].(float64)), 10), map[string]any{"disabled": true})
+	must(t, code, 200, b)
+
+	// An existing address in another tenant gets a plain validation error, not "already exists".
+	code, b, _ = ta.do("POST", "/api/v1/users", map[string]string{"email": "owner@example.com", "name": "X", "role": store.RoleViewer, "password": testPassword})
+	must(t, code, 400, b)
+	if strings.Contains(jsonString(b), "exist") {
+		t.Fatalf("duplicate email revealed: %v", b)
+	}
+
+	// The tenant admin cannot see or revoke a super admin's token in the same tenant.
+	_, ownerMe, _ := owner.do("GET", "/api/v1/auth/me", nil)
+	homeID := strconv.FormatInt(int64(ownerMe["tenant"].(map[string]any)["id"].(float64)), 10)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "home-ta@example.com", "name": "Home", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", homeID)
+	must(t, code, 201, b)
+	home, _ := e.login("home-ta@example.com", testPassword)
+	code, tok, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})
+	must(t, code, 201, tok)
+	tokID := strconv.FormatInt(int64(tok["info"].(map[string]any)["id"].(float64)), 10)
+	_, list, _ := home.do("GET", "/api/v1/tokens", nil)
+	if items, _ := list["items"].([]any); len(items) != 0 {
+		t.Fatalf("tenant admin sees a super admin's token: %v", list)
+	}
+	code, b, _ = home.do("DELETE", "/api/v1/tokens/"+tokID, nil)
+	must(t, code, 403, b)
+	_, list, _ = owner.do("GET", "/api/v1/tokens", nil)
+	if items, _ := list["items"].([]any); len(items) != 1 {
+		t.Fatalf("super admin token list: %v", list)
+	}
+}
+
+func TestPasswordChangeRevokesTokensAndIsLimited(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	code, b, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})
+	must(t, code, 201, b)
+	tc := e.client()
+	tc.auth = b["token"].(string)
+	newPw := "another-long-passphrase-99"
+	code, b, _ = owner.do("POST", "/api/v1/auth/password", map[string]string{"current": testPassword, "new": newPw})
+	must(t, code, 204, b)
+	if code, _, _ := tc.do("GET", "/api/v1/monitors", nil); code != 401 {
+		t.Fatalf("token survived a password change: %d", code)
+	}
+
+	// Wrong current passwords count toward the lockout and are then refused outright.
+	for i := 0; i < LockAfter; i++ {
+		code, b, _ := owner.do("POST", "/api/v1/auth/password", map[string]string{"current": "wrong-password-xyz", "new": testPassword})
+		must(t, code, 403, b)
+	}
+	code, b, _ = owner.do("POST", "/api/v1/auth/password", map[string]string{"current": newPw, "new": testPassword})
+	must(t, code, 429, b)
+	if _, lb := e.login("owner@example.com", newPw); lb["_status"] != float64(401) {
+		t.Fatalf("account not locked after wrong current passwords: %v", lb)
+	}
+}
+
+func TestSystemHidesInstanceCountersFromTenantUsers(t *testing.T) {
+	e := newEnv(t)
+	owner := e.setup()
+	_, b, _ := owner.do("GET", "/api/v1/system", nil)
+	if b["scheduler"] == nil || b["live"] == nil {
+		t.Fatalf("super admin system view: %v", b)
+	}
+	ta := createTenantUser(t, owner, "T", "ta@example.com", store.RoleTenantAdmin)
+	code, b, _ := ta.do("GET", "/api/v1/system", nil)
+	must(t, code, 200, b)
+	for _, k := range []string{"scheduler", "notifications", "live", "storage"} {
+		if _, ok := b[k]; ok {
+			t.Errorf("tenant admin sees instance-wide %s", k)
+		}
 	}
 }

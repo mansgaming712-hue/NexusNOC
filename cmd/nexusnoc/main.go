@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,12 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mansgaming712-hue/nexusnoc/internal/agent"
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/api"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
 	"github.com/mansgaming712-hue/nexusnoc/internal/demo"
 	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
@@ -29,6 +32,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 	"github.com/mansgaming712-hue/nexusnoc/internal/version"
 	"github.com/mansgaming712-hue/nexusnoc/web"
 )
@@ -48,6 +52,8 @@ func main() {
 		err = healthcheck("/healthz")
 	case "readinesscheck":
 		err = healthcheck("/readyz")
+	case "agent":
+		err = runAgent()
 	case "migrate":
 		err = migrate()
 	case "reset-password":
@@ -69,6 +75,7 @@ func usage() {
 
 Commands:
   serve            run the server (default)
+  agent            run a remote probe agent (see docs/agent-deployment.md)
   migrate          apply database migrations and exit
   reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NEXUSNOC_NEW_PASSWORD)
   healthcheck      exit 0 if the local server answers /healthz (for container health checks)
@@ -213,8 +220,17 @@ func serve() error {
 	if generated {
 		log.Warn("no NEXUSNOC_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
 	}
+	// A snapshot copy or partial download that an earlier run stopped in the middle of is a whole database on disk.
+	if err := ha.RemoveStale(cfg.DataDir); err != nil {
+		log.Warn("high availability: removing leftover snapshot files", "error", err)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	haRole, err := startHA(ctx, cfg, webTLS, log)
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
 
 	st, err := openStore(ctx, cfg)
 	if err != nil {
@@ -276,12 +292,25 @@ func serve() error {
 	}
 	policyFor = scopes.For
 
+	// Background workers run on their own context, cancelled only after the
+	// HTTP server has stopped, so what it accepts while draining (agent
+	// results, alerts) is still written and delivered.
+	wctx, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
 	h := hub.New()
-	notifyPol := pol
-	sender := &notify.Sender{Policy: notifyPol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
-	queue := alert.NewQueue(ctx, st, box, sender, 4)
+	sender := &notify.Sender{Policy: pol, Timeout: 10 * time.Second, SMTPInsecure: cfg.SMTPInsecure}
+	queue := alert.NewQueue(wctx, st, box, sender, 4)
+	queue.PolicyFor = policyFor
 	engine := alert.New(st, queue, h)
 	engine.Demo = cfg.Demo
+	engine.CorrelationWindow = cfg.CorrelationWindow
+	tickets := &ticket.Worker{Store: st, Box: box, Policy: pol, PolicyFor: policyFor, AllowHTTP: cfg.Tickets.AllowHTTP,
+		Env: ticket.EnvCredentials{JiraURL: cfg.Tickets.JiraURL, JiraUser: cfg.Tickets.JiraUser, JiraToken: cfg.Tickets.JiraToken,
+			ServiceNowURL: cfg.Tickets.ServiceNowURL, ServiceNowUser: cfg.Tickets.ServiceNowUser,
+			ServiceNowPassword: cfg.Tickets.ServiceNowPassword, ServiceNowToken: cfg.Tickets.ServiceNowToken},
+		CorrelationKey: ticket.InstallationKey(cfg.SecretKey), PublicURL: cfg.PublicURL, Demo: cfg.Demo, Log: log, Retention: cfg.AggRetention}
+	tickets.Start(wctx, 4)
+	engine.Hook = tickets
 	sched := monitor.New(st, pol, engine, h, log, cfg.Workers)
 	sched.PolicyFor = policyFor
 	sched.RawRetention, sched.AggRetention = cfg.RawRetention, cfg.AggRetention
@@ -293,20 +322,49 @@ func serve() error {
 	}
 
 	srv := api.New(&api.Server{Cfg: cfg, Store: st, Box: box, Policy: pol, PolicyFor: policyFor, Scopes: scopes, Hub: h, Sched: sched, MTR: runner,
-		Alerts: engine, Queue: queue, Log: log, Static: web.FS(), RawSocket: raw})
+		Alerts: engine, Queue: queue, Tickets: tickets, Log: log, Static: web.FS(), RawSocket: raw, HARole: haRole})
+	var fenced error
+	if haRole == ha.RolePrimary {
+		go ha.Fence(ctx, ha.Client(10*time.Second), cfg.HAPeer, cfg.HAToken, cfg.HACheck, func(p ha.Status) {
+			fenced = fmt.Errorf("high availability: the standby has taken over (%s); stopping so only one node is active. Copy its data before starting this node again", p.Role)
+			log.Error(fenced.Error())
+			stop()
+		})
+	}
 	srv.SNMP.Observe = engine.ObserveSNMP
 	srv.SNMP.Forget = engine.ForgetSNMP
 	httpSrv := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 120 * time.Second, MaxHeaderBytes: 64 << 10}
+	httpSrv.RegisterOnShutdown(srv.CloseStreams)
 
-	done := make(chan struct{}, 4)
-	go func() {
-		srv.Watches.Run(ctx, func(err error) { log.Error("routing watch worker", "error", err) })
-		done <- struct{}{}
-	}()
-	go func() { srv.SNMP.Run(ctx); done <- struct{}{} }()
-	go func() { sched.Run(ctx); done <- struct{}{} }()
-	go func() { runner.Run(ctx); done <- struct{}{} }()
+	syslogConn, trapConn, err := listenDeviceEvents(cfg, log)
+	if err != nil {
+		return err
+	}
+	flowConns, err := listenFlows(cfg, log)
+	if err != nil {
+		for _, c := range []net.PacketConn{syslogConn, trapConn} {
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+		return err
+	}
+	// Every background worker reports on done when it has stopped; shutdown waits for all of them.
+	done := make(chan struct{}, 16)
+	workers := 0
+	start := func(run func()) {
+		workers++
+		go func() { run(); done <- struct{}{} }()
+	}
+	start(func() { srv.Watches.Run(wctx, func(err error) { log.Error("routing watch worker", "error", err) }) })
+	start(func() { srv.SNMP.Run(wctx) })
+	start(func() { sched.Run(wctx) })
+	start(func() { runner.Run(wctx) })
+	start(func() { srv.Scans.Run(wctx) })
+	start(func() { srv.DevLog.Run(wctx, syslogConn, trapConn) })
+	start(func() { srv.Flows.Run(wctx, flowConns) })
+	start(func() { engine.RunCorrelation(wctx) })
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
@@ -320,19 +378,158 @@ func serve() error {
 			errc <- err
 		}
 	}()
+	var serveErr error
 	select {
-	case err := <-errc:
+	case serveErr = <-errc:
 		stop()
-		return err
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(sctx)
-	for range 4 {
+	// Only now stop the workers: the scheduler flushes every sample it
+	// accepted, including results agents sent while the server drained.
+	stopWorkers()
+	for range workers {
 		<-done
 	}
 	queue.Wait()
+	tickets.Wait()
+	if serveErr != nil {
+		return serveErr
+	}
+	if fenced != nil {
+		return fenced
+	}
 	return nil
+}
+
+// runAgent runs a remote probe agent. Configuration:
+//
+//	NEXUSNOC_AGENT_SERVER  server URL (https://; http only for loopback)
+//	NEXUSNOC_AGENT_TOKEN   one-time enrolment token, needed on first start only
+//	NEXUSNOC_AGENT_STATE   state directory (credential and result buffer)
+//
+// The agent's own destination policy uses the same NEXUSNOC_ALLOW_CIDRS,
+// NEXUSNOC_DENY_CIDRS, NEXUSNOC_ALLOW_LOOPBACK and NEXUSNOC_ALLOW_LINK_LOCAL
+// variables as the server.
+func runAgent() error {
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: cfg.AllowLoopback, AllowLinkLocal: cfg.AllowLinkLocal})
+	if err != nil {
+		return err
+	}
+	state := os.Getenv("NEXUSNOC_AGENT_STATE")
+	if state == "" {
+		state = "nexusnoc-agent"
+	}
+	a, err := agent.New(agent.Config{
+		Server: os.Getenv("NEXUSNOC_AGENT_SERVER"), StateDir: state, EnrollToken: os.Getenv("NEXUSNOC_AGENT_TOKEN"),
+		Policy: pol, Version: version.Version, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("agent starting", "version", version.Version, "server", os.Getenv("NEXUSNOC_AGENT_SERVER"))
+	return a.Run(ctx)
+}
+
+// startHA runs the high-availability role before the server starts. A primary
+// refuses to start while its peer is active. A standby stays passive, pulling
+// snapshots, until it decides to take over; it then returns "promoted" and the
+// caller starts the full server on the latest snapshot.
+func startHA(ctx context.Context, cfg *config.Config, webTLS *tls.Config, log *slog.Logger) (string, error) {
+	if cfg.HARole == "" {
+		return "", nil
+	}
+	if err := ha.CheckPeerURL(cfg.HAPeer); err != nil {
+		return "", err
+	}
+	client := ha.Client(10 * time.Second)
+	if cfg.HARole == ha.RolePrimary {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		p, err := ha.PeerStatus(cctx, client, cfg.HAPeer, cfg.HAToken)
+		cancel()
+		if err == nil && p.Active {
+			return "", errors.New("high availability: the peer is active (it took over); copy its data directory here, or start this node as the standby")
+		}
+		return ha.RolePrimary, nil
+	}
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return "", err
+	}
+	passive := &http.Server{TLSConfig: webTLS, Addr: cfg.Addr, Handler: ha.StandbyHandler(cfg.HAToken), ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		var err error
+		if webTLS != nil {
+			err = passive.ListenAndServeTLS("", "")
+		} else {
+			err = passive.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("standby listener", "error", err)
+		}
+	}()
+	log.Warn("high availability: running as standby", "peer", cfg.HAPeer)
+	sb := &ha.Standby{Peer: cfg.HAPeer, Token: cfg.HAToken, DBPath: filepath.Join(cfg.DataDir, "nexusnoc.db"), Sync: cfg.HASync, Check: cfg.HACheck,
+		FailAfter: cfg.HAFailAfter, Client: ha.Client(30 * time.Minute), Log: log}
+	err := sb.Run(ctx)
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_ = passive.Shutdown(sctx)
+	cancel()
+	if err != nil {
+		return "", nil // shutting down
+	}
+	log.Warn("high availability: primary unreachable; taking over with the latest snapshot")
+	return ha.RolePromoted, nil
+}
+
+// listenFlows opens the optional UDP listeners for NetFlow, IPFIX and sFlow.
+// Each listener accepts all four formats.
+func listenFlows(cfg *config.Config, log *slog.Logger) ([]net.PacketConn, error) {
+	var conns []net.PacketConn
+	for _, addr := range cfg.FlowListen {
+		c, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			for _, o := range conns {
+				_ = o.Close()
+			}
+			return nil, fmt.Errorf("flow listener %s: %w", addr, err)
+		}
+		if u, ok := c.(*net.UDPConn); ok {
+			// Exporters send in bursts at the end of each active timeout.
+			_ = u.SetReadBuffer(4 << 20)
+		}
+		log.Info("flow listener", "addr", c.LocalAddr().String())
+		conns = append(conns, c)
+	}
+	return conns, nil
+}
+
+// listenDeviceEvents opens the optional UDP listeners for syslog and SNMP
+// traps. Either may be nil.
+func listenDeviceEvents(cfg *config.Config, log *slog.Logger) (syslog, trap net.PacketConn, err error) {
+	if cfg.SyslogAddr != "" {
+		if syslog, err = net.ListenPacket("udp", cfg.SyslogAddr); err != nil {
+			return nil, nil, fmt.Errorf("syslog listener: %w", err)
+		}
+		log.Info("syslog listener", "addr", syslog.LocalAddr().String())
+	}
+	if cfg.TrapAddr != "" {
+		if trap, err = net.ListenPacket("udp", cfg.TrapAddr); err != nil {
+			if syslog != nil {
+				_ = syslog.Close()
+			}
+			return nil, nil, fmt.Errorf("SNMP trap listener: %w", err)
+		}
+		log.Info("SNMP trap listener", "addr", trap.LocalAddr().String())
+	}
+	return syslog, trap, nil
 }

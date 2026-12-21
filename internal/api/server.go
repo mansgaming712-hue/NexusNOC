@@ -27,6 +27,9 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
 	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
 	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
+	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
+	"github.com/mansgaming712-hue/nexusnoc/internal/flow"
 	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
 	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
 	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
@@ -34,6 +37,7 @@ import (
 	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
 	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
 	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
 )
 
 // Server wires the API to the rest of the system.
@@ -60,12 +64,46 @@ type Server struct {
 	Scopes *policy.Registry
 	// RawSocket reports whether this process can open raw ICMP sockets (MTR).
 	RawSocket bool
+	// AgentBase is the destination policy agent-run checks are validated
+	// against before the tenant scope narrows it (nil = default rules).
+	AgentBase *policy.Policy
+	// HARole is "primary" or "promoted" when high availability is on.
+	HARole string
+	// Scans runs opt-in active discovery; New creates one when nil.
+	Scans *discovery.Runner
+	// DevLog receives syslog and SNMP traps; New creates one when nil.
+	DevLog *devlog.Receiver
+	// Flows collects NetFlow, IPFIX and sFlow; New creates one when nil.
+	Flows *flow.Collector
+	// Tickets files Jira and ServiceNow tickets for incidents (nil = off).
+	Tickets *ticket.Worker
 
-	started  time.Time
-	trusted  []netip.Prefix
-	loginIP  *limiter
-	apiRate  *limiter
-	snmpRate *limiter
+	started   time.Time
+	trusted   []netip.Prefix
+	loginIP   *limiter
+	apiRate   *limiter
+	snmpRate  *limiter
+	agentRate *limiter
+	agentRows *quota // agent result rows per tenant
+	scanRate  *limiter
+	haRate    *limiter
+	// Single sign-on (sso.go).
+	ssoUserRate     *limiter
+	ssoDiscoverRate *limiter
+	ssoTestRate     *limiter
+	spKeyGen        func(commonName string) (keyPEM, certPEM string, err error) // nil = sso.GenerateSPKeyPair
+	// liveRecheckSwitched overrides LiveRecheckSwitched (tests).
+	liveRecheckSwitched time.Duration
+	flowRate            *limiter
+	// ticketRate bounds connection tests per tenant.
+	ticketRate *limiter
+	// ticketReqRate bounds manual ticket requests per tenant, so a token
+	// can't keep the shared ticket queue full and crowd out other tenants.
+	ticketReqRate *limiter
+	// streamsDone is closed when the HTTP server starts shutting down, so
+	// live streams end instead of holding the shutdown open.
+	streamsDone chan struct{}
+	streamsOnce sync.Once
 }
 
 // Session lifetimes.
@@ -81,6 +119,7 @@ const (
 // New builds a server.
 func New(s *Server) *Server {
 	s.started = time.Now()
+	s.streamsDone = make(chan struct{})
 	if s.Routing == nil {
 		s.Routing = routing.New(routing.NewRIPE())
 	}
@@ -106,6 +145,27 @@ func New(s *Server) *Server {
 	s.loginIP = newLimiter(10, 5*time.Minute)
 	s.snmpRate = newLimiter(24, time.Minute)
 	s.apiRate = newLimiter(1200, time.Minute)
+	s.agentRate = newLimiter(120, time.Minute)
+	s.agentRows = newQuota(MaxAgentRowsPerTenant, time.Minute)
+	s.scanRate = newLimiter(6, time.Hour)
+	s.haRate = newLimiter(12, time.Minute)
+	s.ssoUserRate = newLimiter(10, 15*time.Minute)
+	s.ssoDiscoverRate = newLimiter(30, 5*time.Minute)
+	s.ssoTestRate = newLimiter(12, time.Minute)
+	s.flowRate = newLimiter(24, time.Minute)
+	s.ticketRate = newLimiter(10, time.Minute)
+	s.ticketReqRate = newLimiter(30, time.Minute)
+	if s.Scans == nil && s.Store != nil {
+		s.Scans = &discovery.Runner{DB: s.Store.DB, Log: s.Log, PolicyFor: s.policy}
+	}
+	if s.DevLog == nil && s.Store != nil && s.SNMP != nil {
+		s.DevLog = &devlog.Receiver{DB: s.Store.DB, Sources: s.SNMP.Sources, Retention: s.Cfg.RawRetention, Log: s.Log}
+	}
+	if s.Flows == nil && s.Store != nil {
+		db := s.Store.DB
+		s.Flows = &flow.Collector{DB: db, Retention: s.Cfg.RawRetention, TopN: s.Cfg.FlowTopN, Log: s.Log,
+			Exporters: func(ctx context.Context) ([]flow.Exporter, error) { return flow.Enrolled(ctx, db, s.flowAllowed) }}
+	}
 	return s
 }
 
@@ -124,6 +184,9 @@ type principal struct {
 func (p *principal) actor() string {
 	if p.Token != nil {
 		return p.User.Email + " (token " + p.Token.Prefix + ")"
+	}
+	if p.switched() && auth.IsMSPRole(p.User.Role) {
+		return p.User.Email + " (MSP)"
 	}
 	return p.User.Email
 }
@@ -247,6 +310,20 @@ func queryInt(r *http.Request, k string, def, lo, hi int64) int64 {
 
 // ---------- client IP and rate limiting ----------
 
+// rateKey groups IPv6 clients by their /64, the block one subscriber usually controls, so rotating addresses
+// inside it does not reset the rate limits. IPv4 addresses are used as they are.
+func rateKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || !a.Is6() || a.Is4In6() {
+		return ip
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -259,12 +336,19 @@ func (s *Server) clientIP(r *http.Request) string {
 	if !s.isTrusted(a) {
 		return a.String()
 	}
-	// Walk X-Forwarded-For from the right, skipping trusted proxies.
-	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	// Walk X-Forwarded-For from the right, skipping trusted proxies. A proxy may append its own header line instead
+	// of extending the last one, so every line counts, in order: the first may be the client's own claim.
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(parts) - 1; i >= 0; i-- {
-		c, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+		v := strings.TrimSpace(parts[i])
+		c, err := netip.ParseAddr(v)
 		if err != nil {
-			break
+			// Some proxies write the client's port too.
+			ap, perr := netip.ParseAddrPort(v)
+			if perr != nil {
+				break
+			}
+			c = ap.Addr()
 		}
 		if !s.isTrusted(c) {
 			return c.String()
@@ -322,6 +406,57 @@ func (l *limiter) allow(key string) bool {
 	return true
 }
 
+// quota counts units (not requests) per key in fixed windows.
+type quota struct {
+	mu     sync.Mutex
+	max    int
+	window time.Duration
+	used   map[string]*quotaWindow
+}
+
+type quotaWindow struct {
+	start time.Time
+	n     int
+}
+
+func newQuota(max int, window time.Duration) *quota {
+	return &quota{max: max, window: window, used: map[string]*quotaWindow{}}
+}
+
+// take uses n units of key's budget and reports whether they fitted; nothing
+// is used when they don't.
+func (q *quota) take(key string, n int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := time.Now()
+	w := q.used[key]
+	if w == nil || now.Sub(w.start) >= q.window {
+		for k, v := range q.used { // bounds memory
+			if now.Sub(v.start) >= q.window {
+				delete(q.used, k)
+			}
+		}
+		w = &quotaWindow{start: now}
+		q.used[key] = w
+	}
+	if w.n+n > q.max {
+		return false
+	}
+	w.n += n
+	return true
+}
+
+// CloseStreams ends every live event stream. Register it with
+// http.Server.RegisterOnShutdown: Shutdown does not cancel request contexts,
+// so without it an open dashboard holds the shutdown until its timeout.
+func (s *Server) CloseStreams() {
+	s.streamsOnce.Do(func() {
+		if s.streamsDone != nil {
+			close(s.streamsDone)
+		}
+	})
+}
+
 // refund removes the most recent hit for key, so an attempt that turned out legitimate doesn't use up the budget.
 func (l *limiter) refund(key string) {
 	l.mu.Lock()
@@ -372,7 +507,7 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 
 func (s *Server) rateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiRate.allow(s.clientIP(r)) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiRate.allow(rateKey(s.clientIP(r))) {
 			w.Header().Set("Retry-After", "60")
 			fail(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 			return
@@ -429,8 +564,38 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 		if pu != nil && strings.EqualFold(pu.Host, u.Host) && pu.Scheme == u.Scheme {
 			return true
 		}
+		// With a public URL configured, a page served under any other DNS name (a rebinding attack's own name) is
+		// not this server, even when its Origin matches the Host it sent.
+		if !s.hostAllowed(r) {
+			return false
+		}
 	}
 	return strings.EqualFold(u.Host, r.Host)
+}
+
+// hostAllowed reports whether the request's Host is the configured public host, localhost or an IP literal. DNS
+// rebinding needs a name the attacker controls, so these cannot be rebound to this server.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	if s.Cfg.PublicURL != "" {
+		if pu, err := url.Parse(s.Cfg.PublicURL); err == nil && pu.Hostname() != "" && strings.EqualFold(pu.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }
 
 func unsafeMethod(m string) bool {
@@ -472,28 +637,23 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 	if now-sess.LastSeen > 60_000 {
 		_ = s.Store.TouchSession(ctx, sess.IDHash, now, min(now+SessionIdle.Milliseconds(), sess.CreatedAt+SessionAbsolute.Milliseconds()))
 	}
-	tenant := u.TenantID
-	if sess.MFAOK && u.Role == store.RoleSuperAdmin {
-		if v := r.Header.Get("X-NexusNOC-Tenant"); v != "" {
-			if id, err := strconv.ParseInt(v, 10, 64); err == nil {
-				if _, err := s.Store.GetTenant(ctx, id); err == nil {
-					tenant = id
-				}
-			}
-		}
+	tenant, ok := s.sessionTenant(ctx, r, u, sess)
+	if !ok {
+		return nil, errTenantDenied
 	}
 	return &principal{User: u, TenantID: tenant, Session: sess}, ""
 }
 
-// guard wraps a handler with authentication, MFA, CSRF and permission checks.
-func (s *Server) guard(perm auth.Permission, h http.HandlerFunc) http.HandlerFunc {
-	return s.guardOpt(perm, false, h)
-}
-
+// guardOpt wraps a handler with authentication, MFA, CSRF and permission checks.
 func (s *Server) guardOpt(perm auth.Permission, allowPendingMFA bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, why := s.authenticate(r)
 		if p == nil {
+			if why == errTenantDenied {
+				// A tenant the caller may not enter answers like any other object of another tenant.
+				fail(w, http.StatusNotFound, "not_found", errTenantDenied)
+				return
+			}
 			fail(w, http.StatusUnauthorized, "unauthenticated", why)
 			return
 		}
@@ -554,14 +714,28 @@ func (s *Server) table() []route {
 		{"GET", "/healthz", "", false, s.healthz, "public"},
 		{"GET", "/readyz", "", false, s.readyz, "public"},
 		{"GET", "/metrics", "", false, s.metrics, "metrics"},
+		{"GET", "/api/v1/ha/status", "", false, s.haStatus, "ha"},
+		{"GET", "/api/v1/ha/snapshot", "", false, s.haSnapshot, "ha"},
 		{"POST", "/api/v1/inventory/discovery", auth.PermMonitorsWrite, false, s.discover, "session"},
 		{"GET", "/api/v1/inventory", auth.PermRead, false, s.inventory, ""},
+		{"GET", "/api/v1/inventory/scans", auth.PermMonitorsWrite, false, s.listScans, "session"},
+		{"POST", "/api/v1/inventory/scans", auth.PermMonitorsWrite, false, s.startScan, "session"},
+		{"GET", "/api/v1/inventory/scans/{id}", auth.PermMonitorsWrite, false, s.getScan, "session"},
+		{"DELETE", "/api/v1/inventory/scans/{id}", auth.PermMonitorsWrite, false, s.cancelScan, "session"},
 		{"GET", "/api/v1/topology", auth.PermRead, false, s.topology, ""},
 		{"GET", "/api/v1/routing/watches", auth.PermRead, false, s.listWatches, ""},
 		{"POST", "/api/v1/routing/watches", auth.PermAlertsWrite, false, s.addWatch, "session"},
 		{"DELETE", "/api/v1/routing/watches/{id}", auth.PermAlertsWrite, false, s.removeWatch, "session"},
 		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
+		{"GET", "/api/v1/device-events", auth.PermRead, false, s.deviceEvents, ""},
+		{"GET", "/api/v1/flows/exporters", auth.PermRead, false, s.flowExporters, ""},
+		{"POST", "/api/v1/flows/exporters", auth.PermSNMPManage, false, s.createFlowExporter, "session"},
+		{"PUT", "/api/v1/flows/exporters/{id}", auth.PermSNMPManage, false, s.updateFlowExporter, "session"},
+		{"DELETE", "/api/v1/flows/exporters/{id}", auth.PermSNMPManage, false, s.deleteFlowExporter, "session"},
+		{"GET", "/api/v1/flows/exporters/{id}/interfaces", auth.PermRead, false, s.flowInterfaces, ""},
+		{"GET", "/api/v1/flows/top", auth.PermRead, false, s.flowTop, ""},
+		{"GET", "/api/v1/flows/bandwidth", auth.PermRead, false, s.flowBandwidth, ""},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},
@@ -576,6 +750,17 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/setup", "", false, s.setupStatus, "public"},
 		{"POST", "/api/v1/setup", "", false, s.setup, "public"},
 		{"POST", "/api/v1/auth/login", "", false, s.login, "public"},
+		{"POST", "/api/v1/sso/discover", "", false, s.ssoDiscover, "public"},
+		{"POST", "/api/v1/sso/ldap/login", "", false, s.ldapLogin, "public"},
+		{"GET", "/api/v1/sso/continue.js", "", false, s.ssoContinueJS, "public"},
+		{"GET", "/api/v1/sso/saml/{tenant}/metadata", "", false, s.samlMetadata, "public"},
+		{"GET", "/api/v1/sso/saml/{tenant}/login", "", false, s.samlLogin, "public"},
+		{"POST", "/api/v1/sso/saml/{tenant}/acs", "", false, s.samlACS, "public"},
+		{"POST", "/api/v1/sso/saml/{tenant}/acs/complete", "", false, s.samlComplete, "public"},
+		{"GET", "/api/v1/sso", auth.PermSSOManage, false, s.ssoGet, "session"},
+		{"PUT", "/api/v1/sso", auth.PermSSOManage, false, s.ssoPut, "session"},
+		{"DELETE", "/api/v1/sso", auth.PermSSOManage, false, s.ssoDelete, "session"},
+		{"POST", "/api/v1/sso/ldap/test", auth.PermSSOManage, false, s.ssoLDAPTest, "session"},
 		{"POST", "/api/v1/auth/mfa", "", true, s.mfaVerify, "session"},
 		{"POST", "/api/v1/auth/logout", "", true, s.logout, "session"},
 		{"GET", "/api/v1/auth/me", "", true, s.me, ""},
@@ -612,6 +797,10 @@ func (s *Server) table() []route {
 		{"POST", "/api/v1/incidents/{id}/assign", auth.PermIncidentsWrite, false, s.assignIncident, ""},
 		{"POST", "/api/v1/incidents/{id}/note", auth.PermIncidentsWrite, false, s.noteIncident, ""},
 		{"POST", "/api/v1/incidents/{id}/resolve", auth.PermIncidentsWrite, false, s.resolveIncident, ""},
+		{"GET", "/api/v1/incidents/{id}/correlation", auth.PermRead, false, s.withAlerts(s.incidentCorrelation), ""},
+		{"GET", "/api/v1/correlation/settings", auth.PermRead, false, s.withAlerts(s.getCorrelationSettings), ""},
+		{"PUT", "/api/v1/correlation/settings", auth.PermAlertsWrite, false, s.withAlerts(s.putCorrelationSettings), ""},
+		{"GET", "/api/v1/correlation/graph", auth.PermRead, false, s.withAlerts(s.correlationGraph), ""},
 		{"GET", "/api/v1/rules", auth.PermRead, false, s.listRules, ""},
 		{"POST", "/api/v1/rules", auth.PermAlertsWrite, false, s.createRule, ""},
 		{"PUT", "/api/v1/rules/{id}", auth.PermAlertsWrite, false, s.updateRule, ""},
@@ -622,6 +811,15 @@ func (s *Server) table() []route {
 		{"DELETE", "/api/v1/channels/{id}", auth.PermAlertsWrite, false, s.deleteChannel, ""},
 		{"POST", "/api/v1/channels/{id}/test", auth.PermAlertsWrite, false, s.testChannel, ""},
 		{"GET", "/api/v1/deliveries", auth.PermRead, false, s.listDeliveries, ""},
+		{"GET", "/api/v1/ticket-integrations", auth.PermRead, false, s.listTicketIntegrations, ""},
+		{"POST", "/api/v1/ticket-integrations", auth.PermAlertsWrite, false, s.createTicketIntegration, "session"},
+		{"GET", "/api/v1/ticket-integrations/{id}", auth.PermRead, false, s.getTicketIntegration, ""},
+		{"PUT", "/api/v1/ticket-integrations/{id}", auth.PermAlertsWrite, false, s.updateTicketIntegration, "session"},
+		{"DELETE", "/api/v1/ticket-integrations/{id}", auth.PermAlertsWrite, false, s.deleteTicketIntegration, "session"},
+		{"POST", "/api/v1/ticket-integrations/{id}/test", auth.PermAlertsWrite, false, s.testTicketIntegration, "session"},
+		{"GET", "/api/v1/ticket-deliveries", auth.PermRead, false, s.listTicketDeliveries, ""},
+		{"GET", "/api/v1/incidents/{id}/tickets", auth.PermRead, false, s.incidentTickets, ""},
+		{"POST", "/api/v1/incidents/{id}/tickets", auth.PermIncidentsWrite, false, s.requestIncidentTicket, ""},
 		{"GET", "/api/v1/maintenance", auth.PermRead, false, s.listMaintenance, ""},
 		{"POST", "/api/v1/maintenance", auth.PermAlertsWrite, false, s.createMaintenance, ""},
 		{"DELETE", "/api/v1/maintenance/{id}", auth.PermAlertsWrite, false, s.deleteMaintenance, ""},
@@ -636,8 +834,20 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/tenants", auth.PermTenantsManage, false, s.listTenants, ""},
 		{"POST", "/api/v1/tenants", auth.PermTenantsManage, false, s.createTenant, ""},
 		{"PUT", "/api/v1/tenants/{id}/targets", auth.PermTenantsManage, false, s.setTenantTargets, ""},
+		{"PUT", "/api/v1/tenants/{id}/hierarchy", auth.PermTenantsManage, false, s.setTenantHierarchy, "session"},
+		{"GET", "/api/v1/auth/tenants", "", false, s.switchableTenants, "session"},
+		{"POST", "/api/v1/auth/tenant", "", false, s.switchTenant, "session"},
+		{"GET", "/api/v1/msp/customers", auth.PermMSPRead, false, s.mspCustomers, "session"},
+		{"POST", "/api/v1/msp/customers", auth.PermMSPManage, false, s.mspCreateCustomer, "session"},
+		{"GET", "/api/v1/msp/overview", auth.PermMSPRead, false, s.mspOverview, "session"},
 		{"GET", "/api/v1/reports/sla", auth.PermRead, false, s.slaReport, ""},
 		{"GET", "/api/v1/reports/isp", auth.PermRead, false, s.ispReport, ""},
+		{"GET", "/api/v1/agents", auth.PermRead, false, s.listAgents, ""},
+		{"POST", "/api/v1/agents", auth.PermTokensManage, false, s.createAgent, "session"},
+		{"DELETE", "/api/v1/agents/{id}", auth.PermTokensManage, false, s.revokeAgent, "session"},
+		{"POST", "/api/v1/agent/enroll", "", false, s.agentEnroll, "public"},
+		{"GET", "/api/v1/agent/assignments", "", false, s.agentAssignments, "agent"},
+		{"POST", "/api/v1/agent/results", "", false, s.agentResults, "agent"},
 	}
 }
 
@@ -648,7 +858,9 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes(mux *http.ServeMux) {
 	for _, rt := range s.table() {
 		h := rt.H
-		if rt.Auth != "public" && rt.Auth != "metrics" {
+		if rt.Auth == "agent" {
+			h = s.agentGuard(rt.H)
+		} else if rt.Auth != "public" && rt.Auth != "metrics" && rt.Auth != "ha" {
 			if rt.Auth == "session" {
 				h = func(w http.ResponseWriter, r *http.Request) {
 					if getP(r).Session == nil {

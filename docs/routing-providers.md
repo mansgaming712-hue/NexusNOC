@@ -1,6 +1,6 @@
 # Passive routing data providers
 
-The passive-routing development branch supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
+NexusNOC 0.2.0 supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
 
 | Provider | Data and coverage | Operational constraints |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Two read-only HTTPS requests ran on 2026-12-02 at 16:02 UTC. The documented AS33
 
 Phase C should keep provider failures and stale records visible, retain source attribution through alerting, and use collector-specific observations in visibility denominators. A withdrawal at one peer cannot establish a global incident. BMP remains a future option for explicitly authorized infrastructure.
 
-## Interactive lookups on the passive-routing branch
+## Interactive lookups
 
 Open **BGP intelligence** to query a prefix snapshot, ASN prefix periods, one hour of collector updates, or RPKI status. The authenticated endpoint is `GET /api/v1/routing/{kind}` with `prefix`, `asn`, `events` or `rpki` as the kind. Supply `resource`, plus `prefix` for RPKI. RIB and event requests can specify a numeric RIS collector (default RRC00). Optional historical `at` timestamps are UTC ISO 8601. ASN observations cover the preceding 24 hours. RPKI uses the provider's current service and exposes the response time. The validator's last repository synchronization time is unavailable.
 

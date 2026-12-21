@@ -28,6 +28,16 @@ type Params struct {
 // DefaultParams is used for new hashes.
 var DefaultParams = Params{Memory: 64 * 1024, Time: 3, Threads: 2, KeyLen: 32, SaltLen: 16}
 
+// argonSlots bounds concurrent Argon2id computations. Each one takes DefaultParams.Memory (64 MiB), so a burst of
+// sign-in or password requests would otherwise exhaust memory.
+var argonSlots = make(chan struct{}, 4)
+
+func idKey(pw, salt []byte, t, m uint32, p uint8, keyLen uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey(pw, salt, t, m, p, keyLen)
+}
+
 // HashPassword returns a PHC-format Argon2id hash.
 func HashPassword(pw string) (string, error) {
 	p := DefaultParams
@@ -35,7 +45,7 @@ func HashPassword(pw string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(pw), salt, p.Time, p.Memory, p.Threads, p.KeyLen)
+	key := idKey([]byte(pw), salt, p.Time, p.Memory, p.Threads, p.KeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.Memory, p.Time, p.Threads,
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
@@ -66,7 +76,7 @@ func VerifyPassword(pw, encoded string) (bool, error) {
 	if err != nil || len(want) == 0 || len(want) > 128 {
 		return false, errors.New("bad hash")
 	}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want))) // #nosec G115 -- bounded above
+	got := idKey([]byte(pw), salt, t, m, p, uint32(len(want))) // #nosec G115 -- bounded above
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
@@ -101,7 +111,7 @@ func PasswordPolicy(pw, email string) error {
 		return errors.New("password must not contain your email name")
 	}
 	first, _ := utf8.DecodeRuneInString(pw)
-	if strings.Count(pw, string(first)) == len(pw) {
+	if strings.Count(pw, string(first)) == n {
 		return errors.New("password must not be one repeated character")
 	}
 	return nil

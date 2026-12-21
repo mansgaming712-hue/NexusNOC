@@ -32,7 +32,7 @@ func monitorEvidence(m store.Monitor, loss []store.Rollup, incidents []store.Inc
 		if i.OpenedAt >= from && i.OpenedAt < to {
 			events = append(events, evidenceEvent{i.OpenedAt, "Incident log", m.Name, "Opened: " + i.Title})
 		}
-		if i.ResolvedAt >= from && i.ResolvedAt < to {
+		if i.ResolvedAt > 0 && i.ResolvedAt >= from && i.ResolvedAt < to {
 			events = append(events, evidenceEvent{i.ResolvedAt, "Incident log", m.Name, "Resolved: " + i.Title})
 		}
 	}

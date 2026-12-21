@@ -37,6 +37,32 @@ type Tenant struct {
 	// TargetAllow lists the CIDRs this tenant may probe; empty means the
 	// server-wide policy alone decides.
 	TargetAllow []string `json:"target_allow"`
+	// ParentID is the MSP that manages this customer tenant (nil = none).
+	ParentID *int64 `json:"parent_tenant_id"`
+	// MSP marks a managed service provider, which may have customer tenants.
+	MSP bool `json:"msp"`
+}
+
+// tenantCols matches scanTenant.
+const tenantCols = `id, name, slug, created_at, target_allow, parent_tenant_id, is_msp`
+
+func scanTenant(sc interface{ Scan(...any) error }) (*Tenant, error) {
+	var t Tenant
+	var scope string
+	var parent sql.NullInt64
+	var msp int
+	err := sc.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope, &parent, &msp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.TargetAllow, t.MSP = splitScope(scope), msp == 1
+	if parent.Valid {
+		t.ParentID = &parent.Int64
+	}
+	return &t, nil
 }
 
 func splitScope(s string) []string {
@@ -70,33 +96,28 @@ func (s *Store) CreateTenant(ctx context.Context, name, slug string) (*Tenant, e
 }
 
 func (s *Store) ListTenants(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants ORDER BY id`)
+	return s.queryTenants(ctx, `SELECT `+tenantCols+` FROM tenants ORDER BY id`)
+}
+
+func (s *Store) queryTenants(ctx context.Context, q string, args ...any) ([]Tenant, error) {
+	rows, err := s.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Tenant
 	for rows.Next() {
-		var t Tenant
-		var scope string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope); err != nil {
+		t, err := scanTenant(rows)
+		if err != nil {
 			return nil, err
 		}
-		t.TargetAllow = splitScope(scope)
-		out = append(out, t)
+		out = append(out, *t)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) GetTenant(ctx context.Context, id int64) (*Tenant, error) {
-	var t Tenant
-	var scope string
-	err := s.DB.QueryRowContext(ctx, `SELECT id, name, slug, created_at, target_allow FROM tenants WHERE id = ?`, id).Scan(&t.ID, &t.Name, &t.Slug, &t.CreatedAt, &scope)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	t.TargetAllow = splitScope(scope)
-	return &t, err
+	return scanTenant(s.DB.QueryRowContext(ctx, `SELECT `+tenantCols+` FROM tenants WHERE id = ?`, id))
 }
 
 type User struct {
@@ -196,11 +217,21 @@ func (s *Store) SetPassword(ctx context.Context, u *User, hash, keepSession stri
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND id_hash<>?`, u.ID, keepSession); err != nil {
 		return err
 	}
+	// API tokens act as the user too; a password change after a compromise must cut them off as well.
+	if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET revoked=1 WHERE user_id=?`, u.ID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
+// RecordLoginFailure counts a failed password or second-factor attempt. A lock that has already expired starts a
+// fresh count, so one wrong attempt after a lockout does not lock the account again.
 func (s *Store) RecordLoginFailure(ctx context.Context, id int64, lockUntil int64) (int, error) {
-	if _, err := s.DB.ExecContext(ctx, `UPDATE users SET failed_logins = failed_logins + 1, locked_until = MAX(locked_until, ?) WHERE id = ?`, lockUntil, id); err != nil {
+	now := Now()
+	if _, err := s.DB.ExecContext(ctx, `UPDATE users SET
+ failed_logins = CASE WHEN locked_until > 0 AND locked_until <= ? THEN 1 ELSE failed_logins + 1 END,
+ locked_until = MAX(CASE WHEN locked_until > 0 AND locked_until <= ? THEN 0 ELSE locked_until END, ?)
+ WHERE id = ?`, now, now, lockUntil, id); err != nil {
 		return 0, err
 	}
 	var n int
@@ -280,6 +311,8 @@ type Session struct {
 	LastSeen  int64  `json:"last_seen"`
 	IP        string `json:"ip"`
 	UserAgent string `json:"user_agent"`
+	// ActiveTenant is the tenant chosen with an explicit switch (0 = the user's own).
+	ActiveTenant int64 `json:"-"`
 }
 
 // CreateSession issues a session only for the credential state that was verified.
@@ -294,17 +327,27 @@ func (s *Store) CreateSession(ctx context.Context, u *User, x *Session) error {
 		x.IDHash, x.CSRF, b2i(x.MFAOK), x.CreatedAt, x.ExpiresAt, x.LastSeen, x.IP, x.UserAgent, u.ID, x.CreatedAt, u.PasswordHash, b2i(u.MFAEnabled), u.MFASecretEnc)); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, x.CreatedAt, u.ID); err != nil {
-		return err
+	// A password alone does not clear failures when a second factor is still due: otherwise every correct password
+	// would hand an attacker a fresh set of second-factor guesses.
+	if x.MFAOK {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, x.CreatedAt, u.ID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+// ClearLoginFailures records a completed sign-in after the second factor.
+func (s *Store) ClearLoginFailures(ctx context.Context, id int64, at int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE users SET failed_logins=0,locked_until=0,last_login=? WHERE id=?`, at, id)
+	return err
 }
 
 func (s *Store) GetSession(ctx context.Context, idHash string) (*Session, error) {
 	var x Session
 	var mfa int
-	err := s.DB.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_ok, created_at, expires_at, last_seen, ip, user_agent FROM sessions WHERE id_hash = ?`, idHash).
-		Scan(&x.IDHash, &x.UserID, &x.CSRF, &mfa, &x.CreatedAt, &x.ExpiresAt, &x.LastSeen, &x.IP, &x.UserAgent)
+	err := s.DB.QueryRowContext(ctx, `SELECT id_hash, user_id, csrf, mfa_ok, created_at, expires_at, last_seen, ip, user_agent, active_tenant_id FROM sessions WHERE id_hash = ?`, idHash).
+		Scan(&x.IDHash, &x.UserID, &x.CSRF, &mfa, &x.CreatedAt, &x.ExpiresAt, &x.LastSeen, &x.IP, &x.UserAgent, &x.ActiveTenant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -404,6 +447,11 @@ func scanToken(sc interface{ Scan(...any) error }) (*APIToken, error) {
 
 func (s *Store) TokenByHash(ctx context.Context, h string) (*APIToken, error) {
 	return scanToken(s.DB.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE token_hash = ?`, h))
+}
+
+// TenantToken returns one token of a tenant.
+func (s *Store) TenantToken(ctx context.Context, tenantID, id int64) (*APIToken, error) {
+	return scanToken(s.DB.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE id = ? AND tenant_id = ?`, id, tenantID))
 }
 
 func (s *Store) TouchToken(ctx context.Context, id int64) error {

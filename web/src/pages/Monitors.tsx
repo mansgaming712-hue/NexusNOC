@@ -5,9 +5,9 @@ import { useGet, useNow } from "../lib/hooks";
 import { navigate, query } from "../lib/router";
 import { useSession } from "../lib/session";
 import { ago, availability, dateTime, kindLabel, ms, pct } from "../lib/format";
-import type { Incident, Live, Monitor, Point, Rollup, SLA, Site } from "../lib/types";
+import type { Agent, Incident, Live, Monitor, Point, Rollup, SLA, Site } from "../lib/types";
 import { AvailBar, LatencyChart } from "../components/charts";
-import { Async, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
+import { Async, DownloadLink, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
 import { PublicationSettings } from "./PublicStatus";
 import { Icon } from "../components/Icons";
 
@@ -29,6 +29,7 @@ interface Draft {
   timeout_ms: string;
   tags: string;
   site_id: string;
+  agent_id: string;
   enabled: boolean;
   options: Record<string, string>;
 }
@@ -43,6 +44,7 @@ function toDraft(m?: Monitor): Draft {
     timeout_ms: String(m?.timeout_ms ?? 5000),
     tags: m?.tags ?? "",
     site_id: m?.site_id ? String(m.site_id) : "",
+    agent_id: m?.agent_id ? String(m.agent_id) : "",
     enabled: m?.enabled ?? true,
     options: { ...(m?.options ?? {}) },
   };
@@ -62,6 +64,7 @@ function toBody(d: Draft) {
     timeout_ms: Number(d.timeout_ms),
     tags: d.tags,
     site_id: d.site_id ? Number(d.site_id) : null,
+    agent_id: d.agent_id ? Number(d.agent_id) : null,
     enabled: d.enabled,
     options,
   };
@@ -89,6 +92,7 @@ export function MonitorForm({ monitor, onClose, onSaved }: { monitor?: Monitor; 
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<{ ok: boolean; error?: string; rtt_ms?: number; detail?: Record<string, unknown> } | null>(null);
   const sites = useGet<Site[]>("/api/v1/sites");
+  const agents = useGet<Agent[]>("/api/v1/agents");
   const mons = useGet<Monitor[]>("/api/v1/monitors");
   const kind = KINDS.find((k) => k.value === d.kind);
   const needsPort = d.kind === "tcp" || d.kind === "tls";
@@ -126,7 +130,7 @@ export function MonitorForm({ monitor, onClose, onSaved }: { monitor?: Monitor; 
       wide
       footer={
         <>
-          <button type="button" className="btn" onClick={runTest} disabled={busy || !d.target}>
+          <button type="button" className="btn" onClick={runTest} disabled={busy || !d.target || d.agent_id !== ""} title={d.agent_id ? "Checks run by an agent are tested by that agent once saved." : undefined}>
             Test now
           </button>
           <span style={{ flex: 1 }} />
@@ -192,6 +196,19 @@ export function MonitorForm({ monitor, onClose, onSaved }: { monitor?: Monitor; 
           </>
         )}
         {(d.kind === "icmp" || d.kind === "tcp") && <Opt d={d} set={setD} k="ipv6" label="Use IPv6" check />}
+        <Field label="Run from" help="A probe agent runs the check from its own network; the server never contacts the target.">
+          <select value={d.agent_id} onChange={(e) => setD({ ...d, agent_id: e.target.value })}>
+            <option value="">This server</option>
+            {agents.data
+              ?.filter((a) => !a.revoked || String(a.id) === d.agent_id)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.revoked ? " (revoked)" : ""}
+                </option>
+              ))}
+          </select>
+        </Field>
         <Field label="Site">
           <select value={d.site_id} onChange={(e) => setD({ ...d, site_id: e.target.value })}>
             <option value="">No site</option>
@@ -202,9 +219,13 @@ export function MonitorForm({ monitor, onClose, onSaved }: { monitor?: Monitor; 
             ))}
           </select>
         </Field>
-        <Field label="Depends on" help="Alerts are suppressed while this parent is down.">
-          <select value={d.options.depends_on ?? ""} onChange={(e) => setD({ ...d, options: { ...d.options, depends_on: e.target.value } })}>
-            <option value="">Nothing</option>
+        <Field label="Depends on" help="Upstream monitors. While every one of them is down, this monitor's alerts join the upstream incident instead of notifying on their own. Hold Ctrl or Cmd to choose several.">
+          <select
+            multiple
+            size={Math.min(6, Math.max(3, mons.data?.length ?? 0))}
+            value={(d.options.depends_on ?? "").split(",").filter(Boolean)}
+            onChange={(e) => setD({ ...d, options: { ...d.options, depends_on: Array.from(e.target.selectedOptions, (o) => o.value).join(",") } })}
+          >
             {mons.data
               ?.filter((m) => m.id !== monitor?.id)
               .map((m) => (
@@ -460,9 +481,9 @@ export function MonitorDetail({ id }: { id: number }) {
               }
               actions={
                 <>
-                  <a className="btn" href={`/api/v1/monitors/${m.id}/samples?format=csv&from=${now - 86400e3}`} download>
+                  <DownloadLink className="btn" href={`/api/v1/monitors/${m.id}/samples?format=csv&from=${now - 86400e3}`} name="samples.csv">
                     <Icon name="download" /> CSV (24h)
-                  </a>
+                  </DownloadLink>
                   {write && (
                     <>
                       <button className="btn" onClick={() => setEdit(true)}>

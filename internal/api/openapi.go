@@ -22,7 +22,7 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			paths[rt.Path] = map[string]any{}
 		}
 		op := map[string]any{
-			"operationId": strings.ToLower(rt.Method) + strings.ReplaceAll(strings.ReplaceAll(rt.Path, "/", "_"), "{id}", "id"),
+			"operationId": strings.ToLower(rt.Method) + paramRe.ReplaceAllString(strings.ReplaceAll(rt.Path, "/", "_"), "$1"),
 			"responses": map[string]any{
 				"200": map[string]any{"description": "OK"},
 				"400": map[string]any{"description": "Invalid request", "content": errContent},
@@ -36,9 +36,14 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 			op["security"] = []any{}
 		} else if rt.Auth == "session" {
 			op["security"] = []any{map[string]any{"session": []any{}}}
+		} else if rt.Auth == "agent" {
+			op["security"] = []any{map[string]any{"agentBearer": []any{}}}
+		} else if rt.Auth == "ha" {
+			op["security"] = []any{map[string]any{"haBearer": []any{}}}
 		} else if rt.Auth == "metrics" {
 			op["security"] = []any{map[string]any{"metricsBearer": []any{}}}
-		} else if rt.Perm != "" {
+		}
+		if rt.Perm != "" {
 			op["x-required-permission"] = string(rt.Perm)
 		}
 		if rt.PendingMFA {
@@ -71,6 +76,8 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
 				"metricsBearer": map[string]any{"type": "http", "scheme": "bearer", "description": "Dedicated Prometheus scrape credential"},
+				"haBearer":      map[string]any{"type": "http", "scheme": "bearer", "description": "Shared high-availability token (NEXUSNOC_HA_TOKEN) between the primary and the standby"},
+				"agentBearer":   map[string]any{"type": "http", "scheme": "bearer", "description": "Probe agent credential (nna_…) obtained by enrolment"},
 				"session":       map[string]any{"type": "apiKey", "in": "cookie", "name": CookieName},
 				"token":         map[string]any{"type": "http", "scheme": "bearer"},
 			},

@@ -74,10 +74,20 @@ func TestScheduledRoutingIncidentLifecycle(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Status != "stale" || list[0].Prefix != "193.0.0.0/21" {
 		t.Fatal(list, err)
 	}
-	f.now = f.now.Add(2 * time.Hour)
+	// Serving cached evidence must not delay the next attempt after an outage.
+	outage := f.now
+	f.now = outage.Add(15*time.Minute - time.Second)
+	f.state = "valid"
+	tick()
+	check("open")
+	f.now = outage.Add(15 * time.Minute)
 	f.state = "not_found"
 	tick()
 	check("open")
+	list, err = watches.List(ctx, 1)
+	if err != nil || len(list) != 1 || list[0].Attempted != f.now.UnixMilli() || list[0].Status != "no_evidence" {
+		t.Fatal("expected retry after 15 minutes with no usable evidence", err)
+	}
 	f.now = f.now.Add(2 * time.Hour)
 	f.state = "valid"
 	tick()

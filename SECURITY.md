@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-NexusNOC is at 0.1. Only the latest release gets security fixes.
+NexusNOC is at 0.2 (alpha). Only the latest release gets security fixes.
 
 ## Reporting a vulnerability
 

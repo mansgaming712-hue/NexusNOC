@@ -105,6 +105,9 @@ type Validation struct {
 	Validator string `json:"validator,omitempty"`
 }
 type Result struct {
+	// cacheFallback distinguishes a failed refresh from a successful but old observation.
+	cacheFallback bool
+
 	Changes    []Change       `json:"changes,omitempty"`
 	Visibility []Visibility   `json:"visibility,omitempty"`
 	Provider   string         `json:"provider"`
@@ -211,6 +214,7 @@ func fallback(old cached, found bool, err error) (Result, error) {
 		return Result{}, err
 	}
 	data := old.data
+	data.cacheFallback = true
 	data.Status = "stale"
 	data.Reason = err.Error()
 	// The previous observed verdict stays visible only as historical evidence.

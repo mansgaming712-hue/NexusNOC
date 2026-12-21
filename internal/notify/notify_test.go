@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -127,5 +128,46 @@ func TestWebhookReachesPostQuantumOnlyServer(t *testing.T) {
 	resp.Body.Close()
 	if kx != tls.X25519MLKEM768 {
 		t.Fatalf("negotiated %v", kx)
+	}
+}
+
+func TestFailedSendDoesNotPrintChannelURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	addr := srv.URL
+	srv.Close() // nothing listens there now, so the POST fails to connect
+	// url.Error would print the normalized URL, which is not the same string
+	// as the configured one: the query below is the secret of a Slack-style hook.
+	hook := strings.Replace(addr, "http://", "HTTP://", 1) + "/services/T0/B0/SeCrEtToKeN?x=1"
+	err := sender(t).Send(context.Background(), KindSlack, Config{URL: hook}, Message{Title: "t"})
+	if err == nil {
+		t.Fatal("expected a connection error")
+	}
+	if strings.Contains(err.Error(), "SeCrEtToKeN") || strings.Contains(strings.ToLower(err.Error()), "/services/") {
+		t.Fatalf("error leaks the channel URL: %v", err)
+	}
+	if err := sender(t).Send(context.Background(), KindSlack, Config{URL: "http://[::1"}, Message{}); err == nil || strings.Contains(err.Error(), "::1") {
+		t.Fatalf("bad URL error should not echo it: %v", err)
+	}
+}
+
+func TestTextListsCorrelatedAlerts(t *testing.T) {
+	m := Message{Event: "incident.opened", Title: "core down", Severity: "critical", Status: "open"}
+	if strings.Contains(text(m), "Correlated") {
+		t.Fatal("empty correlation list printed")
+	}
+	for i := range 12 {
+		m.Correlated = append(m.Correlated, CorrelatedAlert{Incident: int64(i + 1), Title: fmt.Sprintf("edge %d\nInjected: line", i)})
+	}
+	m.CorrelatedTotal = 40
+	out := text(m)
+	if !strings.Contains(out, "Correlated alerts (40): edge 0 Injected: line;") || !strings.HasSuffix(out, "and 30 more") {
+		t.Fatalf("correlated text: %q", out)
+	}
+	if strings.Count(out, "\n") != strings.Count(text(Message{Event: m.Event, Title: m.Title, Severity: m.Severity, Status: m.Status}), "\n")+1 {
+		t.Fatalf("child titles broke lines: %q", out)
+	}
+	raw, _ := json.Marshal(m)
+	if !strings.Contains(string(raw), `"correlated_total":40`) || !strings.Contains(string(raw), `"correlated":[{"incident_id":1,`) {
+		t.Fatalf("webhook payload: %s", raw)
 	}
 }

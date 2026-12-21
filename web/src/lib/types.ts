@@ -1,6 +1,6 @@
 // Shapes returned by the NexusNOC REST API (see /api/v1/openapi.json).
 
-export type Status = "up" | "down" | "degraded" | "pending" | "paused";
+export type Status = "up" | "down" | "degraded" | "pending" | "paused" | "stale";
 
 export interface Summary {
   sent: number;
@@ -30,12 +30,14 @@ export interface Live {
   detail?: Record<string, unknown>;
   summary: Summary;
   demo: boolean;
+  agent_id?: number;
 }
 
 export interface Monitor {
   id: number;
   tenant_id: number;
   site_id: number | null;
+  agent_id: number | null;
   name: string;
   kind: string;
   target: string;
@@ -72,6 +74,56 @@ export interface Incident {
   resolved_at: number;
   last_value: number | null;
   snmp_device_id?: number;
+  // Alert correlation: "" (standalone), "root", "child" (explained by root_incident_id),
+  // "pending" (held for the correlation window) or "released" (opened on its own after a hold).
+  correlation: "" | "root" | "child" | "pending" | "released";
+  root_incident_id: number | null;
+  root_node?: string;
+  root_cause?: string;
+  hold_until?: number;
+  silent: boolean;
+}
+
+export interface CorrelationSettings {
+  enabled: boolean;
+  window_s: number;
+  use_topology: boolean;
+  anchor_device_ids: number[];
+  updated_at: number;
+  updated_by: number;
+}
+
+export interface CorrelationSettingsView extends CorrelationSettings {
+  // false while the tenant uses the server default (NEXUSNOC_CORRELATION_WINDOW_S)
+  stored: boolean;
+  limits: { min_window_s: number; max_window_s: number; max_anchors: number };
+}
+
+export interface GraphNode {
+  key: string;
+  kind: "monitor" | "snmp_device";
+  id: number;
+  name: string;
+  status: "up" | "down" | "suspect" | "unknown";
+  parents: string[];
+  reachable: boolean;
+  suppressed: boolean;
+  root_causes: string[];
+}
+
+export interface CorrelationGraph {
+  settings: CorrelationSettings;
+  nodes: GraphNode[];
+  edges: { child: string; parent: string; source: "explicit" | "association" | "topology" }[];
+  links: { a: string; b: string }[];
+  truncated: boolean;
+}
+
+export interface IncidentCorrelation {
+  incident: Incident;
+  root: Incident | null;
+  root_node: { key: string; kind: string; id: number; name: string; status: string } | null;
+  children: Incident[];
 }
 
 export interface IncidentEvent {
@@ -205,6 +257,8 @@ export interface User {
   disabled: boolean;
   created_at: number;
   last_login: number;
+  /** Where the account signs in: local (password), saml or ldap. Present in user lists. */
+  auth_source?: "local" | "saml" | "ldap";
 }
 
 export interface Tenant {
@@ -212,6 +266,47 @@ export interface Tenant {
   name: string;
   slug: string;
   created_at: number;
+  /** The MSP this tenant is a customer of, or null. */
+  parent_tenant_id: number | null;
+  /** True for a managed service provider that has customer tenants. */
+  msp: boolean;
+}
+
+/** A tenant this session may work in (GET /api/v1/auth/tenants). */
+export interface TenantChoice {
+  id: number;
+  name: string;
+  msp: boolean;
+  parent_tenant_id: number | null;
+  home: boolean;
+  current: boolean;
+}
+
+export interface SwitchableTenants {
+  tenants: TenantChoice[];
+  current: number;
+  home: number;
+  /** An MSP role without two-factor authentication cannot leave its own tenant. */
+  mfa_required: boolean;
+}
+
+export interface TenantRollup {
+  monitors: { total: number; paused: number; up: number; down: number; degraded: number; pending: number };
+  devices: { total: number; available: number; failed: number; pending: number };
+  incidents: { open: number; acknowledged: number; critical: number };
+  agents: number;
+}
+
+export interface MSPCustomer extends Tenant {
+  rollup: TenantRollup;
+}
+
+export interface MSPOverview {
+  msp: { id: number; name: string };
+  customers: number;
+  totals: TenantRollup;
+  attention: { tenant_id: number; name: string; monitors_down: number; devices_failed: number; incidents_open: number; incidents_critical: number }[];
+  incidents: (Incident & { tenant_id: number; tenant_name: string })[];
 }
 
 export interface Me {
@@ -222,6 +317,59 @@ export interface Me {
   tenant: Tenant;
   user: User;
   version: string;
+  auth_source?: "local" | "saml" | "ldap";
+  /** False for accounts created by single sign-on, which have no password. */
+  password_login?: boolean;
+  /** The user's own tenant; differs from tenant.id while working in another tenant. */
+  home_tenant_id: number;
+  /** True while this session works in a tenant other than the user's own. */
+  switched: boolean;
+}
+
+export interface SSOGroupRole {
+  group: string;
+  role: string;
+}
+
+export interface SSOConfig {
+  configured: boolean;
+  saml: {
+    enabled: boolean;
+    idp_entity_id: string;
+    idp_sso_url: string;
+    idp_certs: string;
+    email_attr: string;
+    name_attr: string;
+    groups_attr: string;
+    sp_entity_id: string;
+    sp_acs_url: string;
+    sp_cert: string;
+  };
+  ldap: {
+    enabled: boolean;
+    url: string;
+    start_tls: boolean;
+    allow_plaintext: boolean;
+    ca_cert: string;
+    bind_dn: string;
+    bind_password_configured: boolean;
+    base_dn: string;
+    user_filter: string;
+    email_attr: string;
+    name_attr: string;
+    group_attr: string;
+  };
+  group_roles: SSOGroupRole[];
+  default_role: string;
+  jit: boolean;
+  sso_required: boolean;
+  domains: string[];
+  max_role: string;
+  updated_at: number;
+  public_url_configured: boolean;
+  ldap_plaintext_allowed: boolean;
+  can_edit_domains: boolean;
+  assignable_roles: string[];
 }
 
 export interface SLA {
@@ -257,4 +405,150 @@ export interface Overview {
   maintenance: Maintenance[];
   demo: boolean;
   generated_at: number;
+}
+
+export interface Agent {
+  id: number;
+  tenant_id: number;
+  site_id: number | null;
+  name: string;
+  enroll_expires: number;
+  created_at: number;
+  enrolled_at: number;
+  last_seen: number;
+  version: string;
+  revoked: boolean;
+}
+
+export interface FlowLive {
+  protocol: string;
+  packets: number;
+  records: number;
+  dropped: number;
+  last_packet_ms: number;
+  templates: number;
+}
+
+export interface FlowExporter {
+  id: number;
+  name: string;
+  address: string;
+  sampling_rate: number;
+  created_ms: number;
+  last_seen_ms: number;
+  in_scope: boolean;
+  live: FlowLive | null;
+}
+
+export interface FlowExporters {
+  exporters: FlowExporter[];
+  listening: boolean;
+  top_n: number;
+  limit: number;
+}
+
+export type FlowBy = "src" | "dst" | "conversation" | "application";
+
+export interface FlowTopItem {
+  address?: string;
+  a?: string;
+  b?: string;
+  protocol?: number;
+  port?: number;
+  bytes: number;
+  packets: number;
+  flows: number;
+}
+
+export interface FlowTop {
+  by: FlowBy;
+  from_ms: number;
+  to_ms: number;
+  total_bytes: number;
+  total_packets: number;
+  other_bytes: number;
+  other_packets: number;
+  items: FlowTopItem[];
+}
+
+/** One bucket of a flow bandwidth series. */
+export interface FlowRatePoint {
+  ts_ms: number;
+  bytes: number;
+  packets: number;
+  minutes: number;
+  bps: number;
+  pps: number;
+}
+
+export interface FlowBandwidth {
+  from_ms: number;
+  to_ms: number;
+  step_ms: number;
+  exporter_id: number;
+  if_index: number;
+  direction: "in" | "out";
+  points: FlowRatePoint[];
+}
+
+export interface FlowInterface {
+  index: number;
+  name?: string;
+  in_bytes: number;
+  out_bytes: number;
+}
+
+export interface TicketSettings {
+  base_url: string;
+  auth: string;
+  username?: string;
+  project_key?: string;
+  issue_type?: string;
+  resolve_transition?: string;
+  assignment_group?: string;
+  close_code?: string;
+  resolved_state?: string;
+  priority?: Record<string, string>;
+  min_severity: string;
+  skip_comments?: boolean;
+}
+
+export interface TicketIntegration {
+  id: number;
+  tenant_id: number;
+  name: string;
+  kind: "jira" | "servicenow";
+  enabled: boolean;
+  use_env: boolean;
+  settings: TicketSettings;
+  credentials_configured: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface TicketLink {
+  id: number;
+  integration_id: number;
+  incident_id: number;
+  integration_name: string;
+  kind: string;
+  external_key: string;
+  external_id: string;
+  url: string;
+  state: "pending" | "open" | "resolved" | "failed";
+  attempts: number;
+  last_error: string;
+  updated_at: number;
+}
+
+export interface TicketDelivery {
+  id: number;
+  integration_id: number;
+  incident_id: number | null;
+  ts: number;
+  action: string;
+  status: string;
+  attempts: number;
+  external_key: string;
+  error: string;
 }

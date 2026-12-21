@@ -7,12 +7,18 @@ web/dist/assets
 web/dist/index.html
 web/dist/favicon.svg
 web/tsconfig.tsbuildinfo
-*.db
-*.db-*
-secret.key
-.env*
-*.pem
-*.key
-*.crt
+# Keep local state and credentials out of every build stage.
+**/*.db
+**/*.db-*
+**/.env*
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
+**/.npmrc
+**/.netrc
+web/test-results
+web/playwright-report
 .github/assets/demo
 marketing

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 type Channel struct {
@@ -16,14 +17,57 @@ type Channel struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
+// CreateChannel creates a channel with an id never used before. Rules keep the
+// ids of deleted channels until they are saved again, so a reused id would
+// send their alerts to an unrelated channel.
 func (s *Store) CreateChannel(ctx context.Context, c *Channel) error {
+	if err := s.initChannelSequence(ctx); err != nil {
+		return err
+	}
 	c.CreatedAt = Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO channels(tenant_id, name, kind, config_enc, enabled, created_at) VALUES (?, ?, ?, '', ?, ?)`, c.TenantID, c.Name, c.Kind, b2i(c.Enabled), c.CreatedAt)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO channels(id, tenant_id, name, kind, config_enc, enabled, created_at)
+		VALUES ((SELECT max(last_id, coalesce((SELECT max(id) FROM channels), 0)) + 1 FROM object_sequences WHERE kind = 'channels'), ?, ?, ?, '', ?, ?)`,
+		c.TenantID, c.Name, c.Kind, b2i(c.Enabled), c.CreatedAt)
 	if err != nil {
 		return err
 	}
 	c.ID, _ = res.LastInsertId()
-	return nil
+	_, err = s.DB.ExecContext(ctx, `UPDATE object_sequences SET last_id = max(last_id, ?) WHERE kind = 'channels'`, c.ID)
+	return err
+}
+
+// initChannelSequence starts the channel id sequence above every channel id
+// that exists or that a rule or incident still names.
+func (s *Store) initChannelSequence(ctx context.Context) error {
+	var n int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM object_sequences WHERE kind = 'channels'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	var last int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM channels`).Scan(&last); err != nil {
+		return err
+	}
+	for _, q := range []string{`SELECT channel_ids FROM alert_rules WHERE channel_ids != ''`, `SELECT channel_ids FROM incidents WHERE channel_ids != ''`} {
+		rows, err := s.DB.QueryContext(ctx, q)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var ids string
+			if err := rows.Scan(&ids); err != nil {
+				rows.Close()
+				return err
+			}
+			for _, id := range splitIDs(ids) {
+				last = max(last, id)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO object_sequences(kind, last_id) VALUES ('channels', ?) ON CONFLICT(kind) DO NOTHING`, last)
+	return err
 }
 
 func (s *Store) SetChannelConfig(ctx context.Context, tenantID, id int64, enc string) error {
@@ -174,17 +218,38 @@ type Incident struct {
 	AssignedTo  int64    `json:"assigned_to"`
 	ResolvedAt  int64    `json:"resolved_at"`
 	LastValue   *float64 `json:"last_value"`
+	// Correlation is "", CorrelationRoot, CorrelationChild, CorrelationPending or CorrelationReleased.
+	Correlation    string `json:"correlation"`
+	RootIncidentID *int64 `json:"root_incident_id"`
+	// RootNode names the upstream node blamed for this alert ("m:<monitor id>" or "d:<SNMP device id>").
+	RootNode  string `json:"root_node,omitempty"`
+	RootCause string `json:"root_cause,omitempty"`
+	HoldUntil int64  `json:"hold_until,omitempty"`
+	// Silent is true while no notification has been sent for the incident because it was correlated.
+	Silent bool `json:"silent"`
+	// ChannelIDs are only set on inferred root incidents, which have no rule.
+	ChannelIDs []int64 `json:"-"`
 }
 
-const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id`
+const incidentCols = `id, tenant_id, rule_id, monitor_id, fingerprint, title, severity, status, opened_at, acked_at, acked_by, assigned_to, resolved_at, last_value,snmp_device_id, correlation, root_incident_id, root_node, root_cause, hold_until, channel_ids, silent`
 
 func scanIncident(sc interface{ Scan(...any) error }) (*Incident, error) {
 	var x Incident
-	var rule, mon sql.NullInt64
+	var rule, mon, root sql.NullInt64
 	var lv sql.NullFloat64
-	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID)
+	var channels string
+	var silent int
+	err := sc.Scan(&x.ID, &x.TenantID, &rule, &mon, &x.Fingerprint, &x.Title, &x.Severity, &x.Status, &x.OpenedAt, &x.AckedAt, &x.AckedBy, &x.AssignedTo, &x.ResolvedAt, &lv, &x.DeviceID,
+		&x.Correlation, &root, &x.RootNode, &x.RootCause, &x.HoldUntil, &channels, &silent)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
+	}
+	x.Silent = silent == 1
+	if root.Valid {
+		x.RootIncidentID = &root.Int64
+	}
+	if channels != "" {
+		x.ChannelIDs = splitIDs(channels)
 	}
 	if rule.Valid {
 		x.RuleID = &rule.Int64
@@ -207,9 +272,11 @@ func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool,
 	}
 	defer tx.Rollback()
 	x.Status, x.OpenedAt = IncidentOpen, Now()
-	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id) VALUES (?,?,?,?,?,?,?,?,?,?)
+	res, err := tx.ExecContext(ctx, `INSERT INTO incidents(tenant_id,rule_id,monitor_id,fingerprint,title,severity,status,opened_at,last_value,snmp_device_id,correlation,root_incident_id,root_node,root_cause,hold_until,channel_ids,silent)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(tenant_id,fingerprint) WHERE status!='resolved' DO NOTHING`,
-		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID)
+		x.TenantID, x.RuleID, x.MonitorID, x.Fingerprint, x.Title, x.Severity, x.Status, x.OpenedAt, x.LastValue, x.DeviceID,
+		x.Correlation, x.RootIncidentID, x.RootNode, x.RootCause, x.HoldUntil, joinIDs(x.ChannelIDs), b2i(x.Silent))
 	if err != nil {
 		return nil, false, err
 	}
@@ -234,6 +301,34 @@ func (s *Store) OpenIncident(ctx context.Context, x *Incident) (*Incident, bool,
 // OpenIncidentByFingerprint returns the unresolved incident for fp, if any.
 func (s *Store) OpenIncidentByFingerprint(ctx context.Context, tenantID int64, fp string) (*Incident, error) {
 	return scanIncident(s.DB.QueryRowContext(ctx, `SELECT `+incidentCols+` FROM incidents WHERE tenant_id=? AND fingerprint = ? AND status != 'resolved'`, tenantID, fp))
+}
+
+// ActiveIncidentsLike returns the tenant's unresolved incidents whose
+// fingerprint matches any of the LIKE patterns. It finds the incidents of a
+// deleted monitor, rule or device, whose id columns the delete set to NULL.
+func (s *Store) ActiveIncidentsLike(ctx context.Context, tenantID int64, patterns ...string) ([]Incident, error) {
+	if len(patterns) == 0 {
+		return nil, nil
+	}
+	q := `SELECT ` + incidentCols + ` FROM incidents WHERE tenant_id = ? AND status != 'resolved' AND (` + strings.TrimSuffix(strings.Repeat(`fingerprint LIKE ? OR `, len(patterns)), ` OR `) + `) ORDER BY id`
+	args := []any{tenantID}
+	for _, p := range patterns {
+		args = append(args, p)
+	}
+	rows, err := s.DB.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Incident
+	for rows.Next() {
+		x, err := scanIncident(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *x)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) GetIncident(ctx context.Context, tenantID, id int64) (*Incident, error) {
@@ -281,7 +376,9 @@ func (s *Store) ResolveIncident(ctx context.Context, tenantID, id int64) error {
 }
 
 type IncidentEvent struct {
-	ID         int64  `json:"id"`
+	ID int64 `json:"id"`
+	// TenantID must own IncidentID; an event for another tenant's incident is not written.
+	TenantID   int64  `json:"-"`
 	IncidentID int64  `json:"incident_id"`
 	TS         int64  `json:"ts"`
 	Kind       string `json:"kind"`
@@ -293,8 +390,8 @@ func (s *Store) AddIncidentEvent(ctx context.Context, e IncidentEvent) error {
 	if e.TS == 0 {
 		e.TS = Now()
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO incident_events(incident_id, ts, kind, actor, message) VALUES (?, ?, ?, ?, ?)`, e.IncidentID, e.TS, e.Kind, e.Actor, e.Message)
-	return err
+	return affected(s.DB.ExecContext(ctx, `INSERT INTO incident_events(incident_id, ts, kind, actor, message)
+		SELECT id, ?, ?, ?, ? FROM incidents WHERE id = ? AND tenant_id = ?`, e.TS, e.Kind, e.Actor, e.Message, e.IncidentID, e.TenantID))
 }
 
 func (s *Store) IncidentEvents(ctx context.Context, tenantID, incidentID int64) ([]IncidentEvent, error) {

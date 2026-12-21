@@ -4,8 +4,8 @@ import { ApiError, del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { dateTime, ago, DASH } from "../lib/format";
-import type { Site, Tenant, User } from "../lib/types";
-import { Async, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
+import type { Agent, Site, Tenant, User } from "../lib/types";
+import { Async, DownloadLink, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
 import { Icon } from "../components/Icons";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -14,6 +14,8 @@ const ROLE_LABEL: Record<string, string> = {
   operator: "Operator",
   auditor: "Auditor",
   viewer: "Viewer",
+  msp_admin: "MSP admin",
+  msp_operator: "MSP operator",
 };
 
 function errText(e: unknown) {
@@ -121,7 +123,11 @@ export function UsersPage() {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ email: "", name: "", role: "viewer", password: "" });
   const [err, setErr] = useState("");
-  const assignable = (roles.data?.roles ?? []).map((r) => r.role).filter((r) => r !== "super_admin" || s.me.user.role === "super_admin");
+  // MSP roles exist only in an MSP tenant, and a super admin never sits in a customer tenant; the server enforces both.
+  const assignable = (roles.data?.roles ?? [])
+    .map((r) => r.role)
+    .filter((r) => r !== "super_admin" || (s.me.user.role === "super_admin" && s.me.tenant.parent_tenant_id === null))
+    .filter((r) => !r.startsWith("msp_") || s.me.tenant.msp);
   async function add(e: FormEvent) {
     e.preventDefault();
     setErr("");
@@ -180,7 +186,8 @@ export function UsersPage() {
                     return (
                       <tr key={u.id}>
                         <td className="name">
-                          {u.name} {self && <span className="badge">you</span>}
+                          {u.name} {self && <span className="badge">you</span>}{" "}
+                          {u.auth_source && u.auth_source !== "local" && <span className="badge">{u.auth_source === "saml" ? "SAML" : "LDAP"}</span>}
                           <div className="sub">{u.email}</div>
                         </td>
                         <td>
@@ -404,6 +411,125 @@ export function TokensPage() {
   );
 }
 
+/* ---------- Probe agents ---------- */
+
+function agentState(a: Agent): { status: string; label: string } {
+  if (a.revoked) return { status: "paused", label: "Revoked" };
+  if (!a.enrolled_at) return a.enroll_expires < Date.now() ? { status: "paused", label: "Token expired" } : { status: "pending", label: "Waiting to enrol" };
+  return Date.now() - a.last_seen > 3 * 60_000 ? { status: "stale", label: "Not reporting" } : { status: "up", label: "Connected" };
+}
+
+export function AgentsPage() {
+  const q = useGet<Agent[]>("/api/v1/agents");
+  const sites = useGet<Site[]>("/api/v1/sites");
+  const [f, setF] = useState({ name: "", site_id: "" });
+  const [created, setCreated] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    try {
+      const r = await post<{ enroll_token: string }>("/api/v1/agents", { name: f.name, site_id: f.site_id ? Number(f.site_id) : null });
+      setCreated(r.enroll_token);
+      setF({ name: "", site_id: "" });
+      q.reload();
+    } catch (e2) {
+      setErr(errText(e2));
+    }
+  }
+  const origin = window.location.origin;
+  return (
+    <>
+      <PageHead title="Probe agents" sub="Run checks from other networks. An agent connects out to this server over HTTPS; nothing connects in to it." />
+      {created && (
+        <Card title="Start the agent with this enrolment token">
+          <div className="secret-box">{created}</div>
+          <p className="small muted">It works once and expires in 24 hours. On the remote machine run:</p>
+          <pre className="secret-box small">{`NEXUSNOC_AGENT_SERVER=${origin} NEXUSNOC_AGENT_TOKEN=${created} nexusnoc agent`}</pre>
+          <button className="btn sm" onClick={() => setCreated(null)}>
+            I have saved it
+          </button>
+        </Card>
+      )}
+      <div className="grid main-side" style={{ marginTop: created ? 16 : 0 }}>
+        <Card flush>
+          <Async q={q}>
+            {(list) =>
+              list.length === 0 ? (
+                <Empty title="No agents" />
+              ) : (
+                <Table label="Probe agents">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>State</th>
+                      <th>Last seen</th>
+                      <th>Version</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((a) => {
+                      const st = agentState(a);
+                      return (
+                        <tr key={a.id}>
+                          <td className="name">
+                            {a.name}
+                            <div className="sub">{sites.data?.find((x) => x.id === a.site_id)?.name ?? DASH}</div>
+                          </td>
+                          <td>
+                            <Pill status={st.status}>{st.label}</Pill>
+                          </td>
+                          <td className="nowrap faint">{a.last_seen ? ago(a.last_seen) : "never"}</td>
+                          <td className="mono small">{a.version || DASH}</td>
+                          <td>
+                            {!a.revoked && (
+                              <button
+                                className="btn sm danger"
+                                onClick={async () => {
+                                  if (!window.confirm(`Revoke "${a.name}"? It stops at once and its checks show as stale.`)) return;
+                                  await del(`/api/v1/agents/${a.id}`);
+                                  q.reload();
+                                }}
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )
+            }
+          </Async>
+        </Card>
+        <Card title="Add an agent">
+          <form className="form" onSubmit={add}>
+            {err && <div className="err">{err}</div>}
+            <Field label="Name">
+              <input required maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Surabaya branch" />
+            </Field>
+            <Field label="Site">
+              <select value={f.site_id} onChange={(e) => setF({ ...f, site_id: e.target.value })}>
+                <option value="">No site</option>
+                {sites.data?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <button className="btn primary">Create enrolment token</button>
+          </form>
+          <p className="small muted">Then choose the agent under "Run from" when you create a monitor.</p>
+        </Card>
+      </div>
+    </>
+  );
+}
+
 /* ---------- Audit ---------- */
 
 interface AuditEntry {
@@ -427,9 +553,9 @@ export function AuditPage() {
         title="Audit log"
         sub="Sign-ins, configuration changes and reports, with who did them and from where."
         actions={
-          <a className="btn" href={`/api/v1/audit?format=csv&limit=1000${qs}`} download>
+          <DownloadLink className="btn" href={`/api/v1/audit?format=csv&limit=1000${qs}`} name="audit.csv">
             <Icon name="download" /> CSV
-          </a>
+          </DownloadLink>
         }
       />
       <form
@@ -486,12 +612,31 @@ export function AuditPage() {
 /* ---------- Tenants ---------- */
 
 export function TenantsPage() {
+  const s = useSession();
+  // Opened by address without the right (the nav hides it): explain instead of showing a failed load.
+  if (!s.can("tenants:manage"))
+    return (
+      <>
+        <PageHead title="Tenants" />
+        <Empty title="Tenants are managed by a super admin">Only a super admin can see and create tenants.</Empty>
+      </>
+    );
+  return <TenantsWorkspace />;
+}
+
+function TenantsWorkspace() {
   const q = useGet<Tenant[]>("/api/v1/tenants");
   const [name, setName] = useState("");
+  const [kind, setKind] = useState("plain"); // "plain", "msp" or the id of the MSP for a customer
   const [err, setErr] = useState("");
+  const byID = new Map((q.data ?? []).map((t) => [t.id, t]));
+  const msps = (q.data ?? []).filter((t) => t.msp);
   return (
     <>
-      <PageHead title="Tenants" sub="Each tenant's monitors, incidents, users and tokens are isolated from the others." />
+      <PageHead
+        title="Tenants"
+        sub="Each tenant's monitors, incidents, users and tokens are isolated from the others. An MSP tenant's staff can work in its own customer tenants, and in no other."
+      />
       <div className="grid main-side">
         <Card flush>
           <Async q={q}>
@@ -500,6 +645,7 @@ export function TenantsPage() {
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Type</th>
                     <th>Slug</th>
                     <th>Created</th>
                   </tr>
@@ -508,6 +654,15 @@ export function TenantsPage() {
                   {list.map((t) => (
                     <tr key={t.id}>
                       <td className="name">{t.name}</td>
+                      <td className="nowrap">
+                        {t.msp ? (
+                          <Pill status="info">MSP</Pill>
+                        ) : t.parent_tenant_id !== null ? (
+                          <span>Customer of {byID.get(t.parent_tenant_id)?.name ?? "#" + t.parent_tenant_id}</span>
+                        ) : (
+                          <span className="faint">Standalone</span>
+                        )}
+                      </td>
                       <td className="mono small">{t.slug}</td>
                       <td className="nowrap faint">{dateTime(t.created_at)}</td>
                     </tr>
@@ -523,9 +678,13 @@ export function TenantsPage() {
             onSubmit={async (e) => {
               e.preventDefault();
               setErr("");
+              const body: Record<string, unknown> = { name };
+              if (kind === "msp") body.msp = true;
+              else if (kind !== "plain") body.parent_tenant_id = Number(kind);
               try {
-                await post("/api/v1/tenants", { name });
+                await post("/api/v1/tenants", body);
                 setName("");
+                setKind("plain");
                 q.reload();
               } catch (e2) {
                 setErr(errText(e2));
@@ -535,6 +694,17 @@ export function TenantsPage() {
             {err && <div className="err">{err}</div>}
             <Field label="Name" help="Then add its first admin under Users while working in that tenant.">
               <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Type" help="A customer tenant starts with its MSP's monitoring target scope.">
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="plain">Standalone tenant</option>
+                <option value="msp">MSP (managed service provider)</option>
+                {msps.map((m) => (
+                  <option key={m.id} value={String(m.id)}>
+                    Customer of {m.name}
+                  </option>
+                ))}
+              </select>
             </Field>
             <button className="btn primary">Create tenant</button>
           </form>
@@ -554,9 +724,10 @@ interface SystemInfo {
   demo: boolean;
   capabilities: Record<string, boolean>;
   crypto: Record<string, string | boolean>;
-  scheduler: Record<string, number>;
-  notifications: Record<string, number>;
-  live: Record<string, number>;
+  // Instance-wide counters; only sent to callers with settings:manage.
+  scheduler?: Record<string, number>;
+  notifications?: Record<string, number>;
+  live?: Record<string, number>;
   retention: { raw_days: number; aggregate_days: number };
 }
 
@@ -612,17 +783,25 @@ export function SystemPage() {
                 </div>
               )}
             </Card>
-            <Card title="Scheduler">
-              <KV obj={sys.scheduler} />
-            </Card>
-            <div className="stack">
-              <Card title="Notifications">
-                <KV obj={sys.notifications} />
+            {sys.scheduler && (
+              <Card title="Scheduler">
+                <KV obj={sys.scheduler} />
               </Card>
-              <Card title="Live stream">
-                <KV obj={sys.live} />
-              </Card>
-            </div>
+            )}
+            {(sys.notifications || sys.live) && (
+              <div className="stack">
+                {sys.notifications && (
+                  <Card title="Notifications">
+                    <KV obj={sys.notifications} />
+                  </Card>
+                )}
+                {sys.live && (
+                  <Card title="Live stream">
+                    <KV obj={sys.live} />
+                  </Card>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Async>
@@ -738,6 +917,12 @@ function MFACard() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [err, setErr] = useState("");
   const enabled = s.me.user.mfa_enabled;
+  if (s.me.auth_source === "saml" && s.me.password_login === false && !enabled)
+    return (
+      <Card title="Two-factor authentication">
+        <p className="muted">You sign in through your organization&apos;s identity provider, which handles two-factor authentication. NexusNOC does not ask for its own code on these sign-ins.</p>
+      </Card>
+    );
   return (
     <Card title="Two-factor authentication">
       {err && (
@@ -770,9 +955,11 @@ function MFACard() {
           }}
         >
           <p className="small muted">On. You are asked for a code from your authenticator app at sign-in.</p>
-          <Field label="Password">
-            <input type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-          </Field>
+          {s.me.password_login !== false && (
+            <Field label="Password">
+              <input type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            </Field>
+          )}
           <Field label="Code or recovery code">
             <input required autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
           </Field>
@@ -880,7 +1067,16 @@ export function AccountPage() {
     <>
       <PageHead title="Account" sub={`${s.me.user.name} · ${s.me.user.email} · ${ROLE_LABEL[s.me.user.role] ?? s.me.user.role} in ${s.me.tenant.name}`} />
       <div className="grid cols-2">
-        <PasswordCard />
+        {s.me.password_login === false ? (
+          <Card title="Password">
+            <p className="muted">
+              This account signs in through your organization&apos;s single sign-on ({s.me.auth_source === "ldap" ? "LDAP directory" : "SAML identity provider"}), so it has no NexusNOC password. Change your password
+              with your identity provider.
+            </p>
+          </Card>
+        ) : (
+          <PasswordCard />
+        )}
         <MFACard />
       </div>
       <div style={{ marginTop: 16 }}>

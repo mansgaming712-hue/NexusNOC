@@ -71,6 +71,8 @@ func snmpReadings(state string, s snmp.Snapshot) map[string]reading {
 func snmpPrefix(tenant, id int64) string { return fmt.Sprintf("snmp:%d:%d:", tenant, id) }
 func (e *Engine) ForgetSNMP(t, id int64) {
 	prefix := snmpPrefix(t, id)
+	// The delete cleared the incidents' device id; nothing will observe the device again.
+	e.retire(context.Background(), t, "device removed", nil, prefix+"%")
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for fp := range e.state {
@@ -88,14 +90,34 @@ func (e *Engine) ObserveSNMP(ctx context.Context, t int64, d snmp.Device, state 
 		fp := snmpPrefix(t, d.ID) + fmt.Sprint(r.ID)
 		v, ok := values[r.Metric]
 		if !ok {
+			// A successful poll that no longer reports the metric (say the only
+			// admin-up interface was shut) can never recover an open incident.
 			e.mu.Lock()
-			if st := e.state[fp]; st != nil {
+			st := e.state[fp]
+			if st == nil && state == "available" {
+				st = &ruleState{}
+				e.state[fp] = st
+			}
+			gone := false
+			if st != nil {
 				st.breach = 0
 				st.clear = 0
+				if state == "available" {
+					st.missing++
+					gone = st.missing == r.ForCount
+				}
 			}
 			e.mu.Unlock()
+			if gone {
+				e.retire(ctx, t, "metric no longer reported", &r, fp)
+			}
 			continue
 		}
+		e.mu.Lock()
+		if st := e.state[fp]; st != nil {
+			st.missing = 0
+		}
+		e.mu.Unlock()
 		src := subject{TenantID: t, DeviceID: &d.ID, Name: d.Name + " · " + v.source, Description: fmt.Sprintf("Local SNMP observation on %s (%s) · %s", d.Name, d.Address, v.source)}
 		e.evaluate(ctx, r, src, v.value, fp)
 	}
