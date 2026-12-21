@@ -531,3 +531,31 @@ func TestJiraResolveWithoutTransition(t *testing.T) {
 	h.w.IncidentChanged(h.tenant, inc.ID, "resolved", "system", "")
 	eventually(t, "resolved", func() bool { l := h.link(g, inc); return l != nil && l.State == store.TicketResolved })
 }
+
+// A resolve that fails on the transition and is retried must not post the
+// resolution note again on every attempt.
+func TestJiraResolveRetryPostsOneComment(t *testing.T) {
+	h := newHarness(t, policy.Config{AllowLoopback: true}, true)
+	fj := newFakeJira(t)
+	fj.failTrans = 2
+	g := h.integration(h.tenant, KindJira, jiraSettings(fj.srv.URL, AuthJiraCloud), Credentials{Token: "t-1234"})
+	inc := h.incident(h.tenant, "critical", "x")
+	h.w.IncidentChanged(h.tenant, inc.ID, "opened", "system", "")
+	eventually(t, "ticket opened", func() bool { l := h.link(g, inc); return l != nil && l.ExternalKey != "" })
+	before := len(fj.issue("OPS-1").Comments)
+	for i := 0; i < 3; i++ {
+		h.w.IncidentChanged(h.tenant, inc.ID, "resolved", "system", "")
+		eventually(t, "resolve attempt", func() bool {
+			l := h.link(g, inc)
+			return l != nil && (l.State == store.TicketResolved || l.LastError != "")
+		})
+		if l := h.link(g, inc); l.State == store.TicketResolved {
+			break
+		}
+	}
+	eventually(t, "resolved", func() bool { l := h.link(g, inc); return l != nil && l.State == store.TicketResolved })
+	is := fj.issue("OPS-1")
+	if n := len(is.Comments) - before; n != 1 || is.Status != "done" {
+		t.Fatalf("%d resolution comments, status %s", n, is.Status)
+	}
+}

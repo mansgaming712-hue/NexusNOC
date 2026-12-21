@@ -13,7 +13,7 @@ one ticket per integration.
 |---|---|---|
 | Opened (at or above the integration's minimum severity) | Issue in the project with the configured issue type, priority from the severity map, summary `[NexusNOC] <incident title>`, description with severity, times, last value, rule details and a link back to NexusNOC, labels `nexusnoc` and a correlation key | Incident record with `short_description`, `description`, impact and urgency from the severity map, optional assignment group, `correlation_id` set to the correlation key |
 | Acknowledged, assigned, note added | Comment `NexusNOC: <message> (<user>)` | Work note with the same text |
-| Resolved (automatically or by hand) | Comment, then the configured transition (by id, name or target status name). If no transition matches but the issue is already in a *done* status, it counts as resolved | `state` set to the resolved state (6 by default), `close_code` and `close_notes` |
+| Resolved (automatically or by hand) | The configured transition (by id, name or target status name), then the resolution note as a comment. If no transition matches but the issue is already in a *done* status, it counts as resolved; if it is not done either, nothing is posted and the error shows in the activity log. A retried resolve does not post the note twice | `state` set to the resolved state (6 by default), `close_code` and `close_notes` |
 
 **Create ticket** on an incident page files a ticket now, whatever the minimum severity, in every enabled integration.
 Comments are only copied for incidents that have a ticket. Turn **Copy acknowledgements, assignments and notes as

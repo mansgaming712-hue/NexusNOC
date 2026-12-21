@@ -142,16 +142,24 @@ func (j *jira) Comment(ctx context.Context, ref Ref, text string) error {
 	return j.c.do(ctx, "POST", p+"/comment", nil, map[string]any{"body": j.text(text)}, nil)
 }
 
-// Resolve adds the resolution note as a comment, then applies the configured
-// transition. An issue already in a done status counts as resolved.
+// Resolve applies the configured transition, then adds the resolution note
+// as a comment. An issue already in a done status counts as resolved. The
+// transition comes first so that a retry after a failed transition does not
+// post the note again: once the issue is done, a retry only adds the comment.
 func (j *jira) Resolve(ctx context.Context, ref Ref, text string) error {
 	p, err := j.issuePath(ref)
 	if err != nil {
 		return err
 	}
-	if err := j.c.do(ctx, "POST", p+"/comment", nil, map[string]any{"body": j.text(text)}, nil); err != nil {
+	if err := j.transitionDone(ctx, ref, p); err != nil {
 		return err
 	}
+	return j.c.do(ctx, "POST", p+"/comment", nil, map[string]any{"body": j.text(text)}, nil)
+}
+
+// transitionDone moves the issue through the configured resolve transition,
+// or accepts it as it is when no transition is configured or it is done.
+func (j *jira) transitionDone(ctx context.Context, ref Ref, p string) error {
 	want := strings.TrimSpace(j.s.ResolveTransition)
 	if want == "" {
 		return nil

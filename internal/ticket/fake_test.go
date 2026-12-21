@@ -27,6 +27,7 @@ type fakeJira struct {
 	searchCalls int  // search requests
 	badCreate   bool // answer creates with 400 and an error body that echoes the auth header
 	noDone      bool // offer no Done transition
+	failTrans   int  // answer this many transition requests with 503
 }
 
 type fakeIssue struct {
@@ -143,6 +144,11 @@ func (f *fakeJira) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			reply(200, map[string]any{"transitions": tr})
 		case r.Method == "POST" && sub == "transitions":
+			if f.failTrans > 0 {
+				f.failTrans--
+				reply(503, map[string]any{"errorMessages": []string{"try later"}})
+				return
+			}
 			t, _ := body["transition"].(map[string]any)
 			id := fmt.Sprint(t["id"])
 			is.Transitions = append(is.Transitions, id)
