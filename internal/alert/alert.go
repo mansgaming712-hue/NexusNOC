@@ -464,8 +464,9 @@ func (e *Engine) hook(tenantID, incidentID int64, kind, msg string) {
 }
 
 // notifyOpened sends the opening notification of a root or standalone incident,
-// listing the alerts correlated to it.
-func (e *Engine) notifyOpened(ctx context.Context, r store.Rule, m subject, inc *store.Incident, st *ruleState, children []store.Incident) {
+// listing the alerts correlated to it. It reports whether the notification
+// was sent, rather than skipped by the rule's cooldown.
+func (e *Engine) notifyOpened(ctx context.Context, r store.Rule, m subject, inc *store.Incident, st *ruleState, children []store.Incident) bool {
 	if st != nil {
 		e.mu.Lock()
 		cool := r.CooldownS > 0 && !st.lastNotified.IsZero() && e.Now().Sub(st.lastNotified) < time.Duration(r.CooldownS)*time.Second
@@ -475,11 +476,12 @@ func (e *Engine) notifyOpened(ctx context.Context, r store.Rule, m subject, inc 
 		e.mu.Unlock()
 		if cool {
 			_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "notify_skipped", Actor: "system", Message: "Cooldown active; no notification sent"})
-			return
+			return false
 		}
 	}
 	e.send(ctx, m.TenantID, r.ChannelIDs, inc.ID, withChildren(notify.Message{Event: "incident.opened", Title: inc.Title, Severity: r.Severity, Status: store.IncidentOpen,
 		Body: m.Description, Incident: inc.ID, At: e.Now(), Demo: e.Demo || m.Demo}, children))
+	return true
 }
 
 func (e *Engine) recover(ctx context.Context, r store.Rule, m subject, v float64, fp string) {

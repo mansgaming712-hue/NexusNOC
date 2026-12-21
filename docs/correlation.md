@@ -67,6 +67,15 @@ When a rule fires for a monitor or SNMP device and correlation is on:
    opened in the last correlation window that it explains, so an upstream rule that fires a little later than its
    children still ends up as the only notification. The opening notification lists them.
 
+An alert is only folded into a root that reaches the same people: the root incident must be at least as severe (critical,
+then warning, then info) and its rule must notify every channel the alert's own rule notifies. Otherwise the alert opens
+and notifies on its own, a held alert is released when its window ends, and alerts moved to a new root that does not
+cover them are released at once. A critical alert behind a warning-level switch incident therefore still pages.
+
+When a rule's cooldown skips the opening notification of an incident that then becomes a root, the first alert
+correlated to it makes it notify after all, listing its correlated alerts, so an outage behind a flapping upstream is not
+hidden behind the cooldown. An incident whose opening notification was skipped carries `silent` until then.
+
 A notification lists at most 50 correlated alerts in its payload (`correlated`, with `correlated_total` for the full
 count); chat and email messages name the first 10 and count the rest.
 

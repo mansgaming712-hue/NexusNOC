@@ -70,6 +70,11 @@ func (s *Store) SetIncidentCorrelation(ctx context.Context, tenantID, id int64, 
 		WHERE id = ? AND tenant_id = ? AND status != 'resolved'`, u.Correlation, u.RootIncidentID, u.RootNode, u.RootCause, u.HoldUntil, b2i(u.Silent), id, tenantID))
 }
 
+// SetIncidentSilent records whether an unresolved incident has been notified.
+func (s *Store) SetIncidentSilent(ctx context.Context, tenantID, id int64, silent bool) error {
+	return affected(s.DB.ExecContext(ctx, `UPDATE incidents SET silent = ? WHERE id = ? AND tenant_id = ? AND status != 'resolved'`, b2i(silent), id, tenantID))
+}
+
 // MarkCorrelationRoot marks an unresolved standalone or released incident as a root.
 func (s *Store) MarkCorrelationRoot(ctx context.Context, tenantID, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE incidents SET correlation = 'root', hold_until = 0 WHERE id = ? AND tenant_id = ? AND correlation IN ('', 'released')`, id, tenantID)

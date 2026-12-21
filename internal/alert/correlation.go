@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -446,17 +447,24 @@ func (e *Engine) fireCorrelated(ctx context.Context, r store.Rule, m subject, v 
 	if err != nil {
 		g = NewGraph()
 	}
+	uncovered := false
 	if a := g.Analyzer(false).Analyze(key); a.Blocked {
-		if root := e.rootIncident(ctx, m.TenantID, g, a.Roots); root != nil {
+		root, found := e.rootIncident(ctx, m.TenantID, g, a.Roots, r.Severity, r.ChannelIDs)
+		switch {
+		case root != nil:
 			e.openChild(ctx, r, m, inc, root, g)
 			return
+		case !found:
+			e.openHeld(ctx, r, m, inc, g, a.Roots[0], set)
+			return
 		}
-		e.openHeld(ctx, r, m, inc, g, a.Roots[0], set)
-		return
+		// The upstream's incident has a lower severity or notifies other
+		// channels: this alert is notified on its own so it reaches its own.
+		uncovered = true
 	}
 	// The upstream may be failing but not yet confirmed down: hold the alert
 	// rather than notify for what is probably part of the same outage.
-	if a := g.Analyzer(true).Analyze(key); a.Blocked {
+	if a := g.Analyzer(true).Analyze(key); a.Blocked && !uncovered {
 		e.openHeld(ctx, r, m, inc, g, a.Roots[0], set)
 		return
 	}
@@ -468,12 +476,73 @@ func (e *Engine) fireCorrelated(ctx context.Context, r store.Rule, m subject, v 
 	e.adopt(ctx, m.TenantID, inc, key, g, set)
 	e.supersedeInferred(ctx, m.TenantID, inc, key)
 	children, _ := e.Store.ActiveChildren(ctx, m.TenantID, inc.ID)
-	e.notifyOpened(ctx, r, m, inc, st, children)
+	if len(children) > 0 {
+		// The cooldown is about this rule's own repeats; alerts of other
+		// nodes that this incident now carries were never notified.
+		st = nil
+	}
+	if !e.notifyOpened(ctx, r, m, inc, st, children) {
+		// Skipped by the cooldown: remember it, so that an alert correlated
+		// to this incident later makes it notify instead of going unheard.
+		if e.Store.SetIncidentSilent(ctx, m.TenantID, inc.ID, true) == nil {
+			inc.Silent = true
+		}
+	}
 }
 
-// rootIncident finds an unresolved incident that can act as the root for any
-// of roots, nearest root first.
-func (e *Engine) rootIncident(ctx context.Context, tenantID int64, g *Graph, roots []string) *store.Incident {
+// severityRank orders severities from the most urgent; unknown ones come last.
+func severityRank(s string) int {
+	for i, v := range Severities {
+		if v == s {
+			return i
+		}
+	}
+	return len(Severities)
+}
+
+// rootChannels returns the channels a root incident notifies: its rule's, or
+// its own for an inferred root.
+func (e *Engine) rootChannels(ctx context.Context, tenantID int64, root *store.Incident) []int64 {
+	if root.RuleID == nil {
+		return root.ChannelIDs
+	}
+	if r, err := e.Store.GetRule(ctx, tenantID, *root.RuleID); err == nil {
+		return r.ChannelIDs
+	}
+	return nil
+}
+
+// incidentAudience returns the severity and channels an incident would be
+// notified with on its own.
+func (e *Engine) incidentAudience(ctx context.Context, tenantID int64, x *store.Incident) (string, []int64) {
+	if x.RuleID != nil {
+		if r, err := e.Store.GetRule(ctx, tenantID, *x.RuleID); err == nil {
+			return x.Severity, r.ChannelIDs
+		}
+	}
+	return x.Severity, x.ChannelIDs
+}
+
+// covers reports whether an alert of severity sev for channels can be folded
+// into root without anyone missing it: root is at least as severe and its
+// notification reaches every one of those channels.
+func covers(rootSev string, rootCh []int64, sev string, channels []int64) bool {
+	if severityRank(rootSev) > severityRank(sev) {
+		return false
+	}
+	for _, c := range channels {
+		if !slices.Contains(rootCh, c) {
+			return false
+		}
+	}
+	return true
+}
+
+// rootIncident finds an unresolved incident that can act as the root, for an
+// alert of severity sev notifying channels, of any of roots, nearest root
+// first. found reports whether some incident exists for those roots even
+// when none of them covers the alert.
+func (e *Engine) rootIncident(ctx context.Context, tenantID int64, g *Graph, roots []string, sev string, channels []int64) (root *store.Incident, found bool) {
 	for _, k := range roots {
 		n := g.Node(k)
 		if n == nil {
@@ -485,11 +554,48 @@ func (e *Engine) rootIncident(ctx context.Context, tenantID int64, g *Graph, roo
 		} else {
 			list, _ = e.Store.NodeRootCandidates(ctx, tenantID, nil, &n.ID)
 		}
-		if len(list) > 0 {
-			return &list[0]
+		for i := range list {
+			found = true
+			if covers(list[i].Severity, e.rootChannels(ctx, tenantID, &list[i]), sev, channels) {
+				return &list[i], true
+			}
 		}
 	}
-	return nil
+	return nil, found
+}
+
+// announceRoot sends the opening notification of a root that has not been
+// notified yet (its rule's cooldown skipped it) once an alert is correlated to
+// it, listing its correlated alerts, so they are not hidden behind silence.
+func (e *Engine) announceRoot(ctx context.Context, tenantID int64, root *store.Incident) {
+	if !root.Silent || root.Correlation == store.CorrelationChild || root.Correlation == store.CorrelationPending {
+		return
+	}
+	if e.Store.SetIncidentSilent(ctx, tenantID, root.ID, false) != nil {
+		return
+	}
+	root.Silent = false
+	children, _ := e.Store.ActiveChildren(ctx, tenantID, root.ID)
+	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: root.TenantID, IncidentID: root.ID, Kind: "notified", Actor: "system",
+		Message: "Notified despite the cooldown: alerts are correlated to this incident and would otherwise go unheard."})
+	e.send(ctx, tenantID, e.rootChannels(ctx, tenantID, root), root.ID, withChildren(notify.Message{Event: "incident.opened", Title: root.Title, Severity: root.Severity,
+		Status: root.Status, Body: "Alerts are correlated to this incident; its rule's cooldown had skipped its first notification.", Incident: root.ID, At: e.Now(), Demo: e.Demo}, children))
+}
+
+// releaseUncovered notifies on their own the children of root that it does
+// not cover, after children were moved to it from another root.
+func (e *Engine) releaseUncovered(ctx context.Context, tenantID int64, root *store.Incident) {
+	children, err := e.Store.ActiveChildren(ctx, tenantID, root.ID)
+	if err != nil {
+		return
+	}
+	rootCh := e.rootChannels(ctx, tenantID, root)
+	for i := range children {
+		sev, ch := e.incidentAudience(ctx, tenantID, &children[i])
+		if !covers(root.Severity, rootCh, sev, ch) {
+			e.release(ctx, tenantID, &children[i], fmt.Sprintf("root cause incident #%d has a lower severity or notifies other channels", root.ID))
+		}
+	}
 }
 
 func rootCause(g *Graph, root *store.Incident) string {
@@ -509,6 +615,7 @@ func (e *Engine) openChild(ctx context.Context, r store.Rule, m subject, inc, ro
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: root.TenantID, IncidentID: root.ID, Kind: "correlated_child", Actor: "system",
 		Message: fmt.Sprintf("Correlated alert #%d on %s: %s", inc.ID, m.Name, inc.Title)})
 	e.publish(m.TenantID, "incident.correlated", inc)
+	e.announceRoot(ctx, m.TenantID, root)
 }
 
 func (e *Engine) openHeld(ctx context.Context, r store.Rule, m subject, inc *store.Incident, g *Graph, rootKey string, set store.CorrelationSettings) {
@@ -536,6 +643,7 @@ func (e *Engine) adopt(ctx context.Context, tenantID int64, root *store.Incident
 		return
 	}
 	an := g.Analyzer(false)
+	rootCh := e.rootChannels(ctx, tenantID, root)
 	adopted := 0
 	for i := range cands {
 		c := &cands[i]
@@ -544,6 +652,11 @@ func (e *Engine) adopt(ctx context.Context, tenantID int64, root *store.Incident
 			continue
 		}
 		if a := an.Analyze(key); !a.Blocked || !contains(a.Roots, rootKey) {
+			continue
+		}
+		// An alert root does not cover stays as it is: held ones are then
+		// released when their window ends.
+		if sev, ch := e.incidentAudience(ctx, tenantID, c); !covers(root.Severity, rootCh, sev, ch) {
 			continue
 		}
 		if e.attach(ctx, tenantID, c, root, g) {
@@ -564,7 +677,9 @@ func (e *Engine) attach(ctx context.Context, tenantID int64, c, root *store.Inci
 		return false
 	}
 	if c.Correlation == store.CorrelationRoot {
-		_, _ = e.Store.MoveCorrelatedChildren(ctx, tenantID, c.ID, root.ID)
+		if n, err := e.Store.MoveCorrelatedChildren(ctx, tenantID, c.ID, root.ID); err == nil && n > 0 {
+			e.releaseUncovered(ctx, tenantID, root)
+		}
 	}
 	_ = e.Store.MarkCorrelationRoot(ctx, tenantID, root.ID)
 	msg := cause + "; attached to it."
@@ -575,6 +690,7 @@ func (e *Engine) attach(ctx context.Context, tenantID int64, c, root *store.Inci
 	_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: root.TenantID, IncidentID: root.ID, Kind: "correlated_child", Actor: "system", Message: fmt.Sprintf("Correlated alert #%d: %s", c.ID, c.Title)})
 	c.Correlation, c.RootIncidentID, c.RootCause, c.HoldUntil = store.CorrelationChild, &rootID, cause, 0
 	e.publish(tenantID, "incident.correlated", c)
+	e.announceRoot(ctx, tenantID, root)
 	return true
 }
 
@@ -587,6 +703,7 @@ func (e *Engine) supersedeInferred(ctx context.Context, tenantID int64, inc *sto
 	}
 	if n, err := e.Store.MoveCorrelatedChildren(ctx, tenantID, old.ID, inc.ID); err == nil && n > 0 {
 		_ = e.Store.MarkCorrelationRoot(ctx, tenantID, inc.ID)
+		e.releaseUncovered(ctx, tenantID, inc)
 	}
 	if e.Store.ResolveIncident(ctx, tenantID, old.ID) == nil {
 		_ = e.Store.AddIncidentEvent(ctx, store.IncidentEvent{TenantID: old.TenantID, IncidentID: old.ID, Kind: "superseded", Actor: "system", Message: fmt.Sprintf("Replaced by rule incident #%d for the same node; its correlated alerts moved there.", inc.ID)})
@@ -824,8 +941,14 @@ func (e *Engine) settleHeld(ctx context.Context, tenantID int64, list []store.In
 			e.release(ctx, tenantID, cur, "its upstream is reachable")
 			continue
 		}
-		if root := e.rootIncident(ctx, tenantID, g, a.Roots); root != nil {
+		sev, ch := e.incidentAudience(ctx, tenantID, cur)
+		root, found := e.rootIncident(ctx, tenantID, g, a.Roots, sev, ch)
+		if root != nil {
 			e.attach(ctx, tenantID, cur, root, g)
+			continue
+		}
+		if found {
+			e.release(ctx, tenantID, cur, "its upstream's incident has a lower severity or notifies other channels")
 			continue
 		}
 		// An upstream in maintenance opens no incident of its own, so no
@@ -929,6 +1052,10 @@ func (e *Engine) openInferredRoot(ctx context.Context, tenantID int64, g *Graph,
 		return
 	}
 	if !isNew {
+		if sev, ch := e.incidentAudience(ctx, tenantID, trigger); !covers(inc.Severity, inc.ChannelIDs, sev, ch) {
+			e.release(ctx, tenantID, trigger, "its upstream's incident has a lower severity or notifies other channels")
+			return
+		}
 		e.attach(ctx, tenantID, trigger, inc, g)
 		return
 	}

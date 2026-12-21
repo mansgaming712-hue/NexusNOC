@@ -416,7 +416,7 @@ func TestCorrelationTopologyAndAssociation(t *testing.T) {
 	access := insertDevice(t, f.st, tn, "access-7", "192.0.2.70", "poll_failed", 3, `{"interfaces":[],"lldp_neighbors":[{"local_port":1,"chassis_type":4,"chassis_id_hex":"00","port_type":5,"port_id_hex":"00","system_name":"CORE-1"}]}`)
 	srv := f.monitor(tn, "file server", "192.0.2.70", "")
 	f.rule(tn, &srv.ID, 1)
-	pollRule := store.Rule{TenantID: tn, Name: "poll", Metric: "snmp_poll_failed", Op: ">=", Threshold: 1, Window: 1, ForCount: 1, Severity: "warning", ChannelIDs: []int64{1}, Enabled: true}
+	pollRule := store.Rule{TenantID: tn, Name: "poll", Metric: "snmp_poll_failed", Op: ">=", Threshold: 1, Window: 1, ForCount: 1, Severity: "critical", ChannelIDs: []int64{1}, Enabled: true}
 	if err := f.st.CreateRule(f.ctx, &pollRule); err != nil {
 		t.Fatal(err)
 	}
