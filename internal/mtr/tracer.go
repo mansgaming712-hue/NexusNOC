@@ -12,8 +12,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
+	"golang.org/x/net/bpf"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
@@ -42,6 +44,19 @@ type ICMPTracer struct {
 	conn *icmp.PacketConn
 	id   int
 	seq  uint16
+
+	mu  sync.Mutex
+	cur *round // the round collecting replies, nil between rounds
+}
+
+// round collects the replies to one Round call. ICMPTracer.mu guards it.
+type round struct {
+	dst      net.IP
+	out      []Reply
+	sent     []time.Time
+	seqToTTL map[int]int
+	left     int
+	done     chan struct{} // closed once every probe is answered
 }
 
 // NewICMPTracer opens a raw ICMP socket for the address family of dst.
@@ -65,9 +80,38 @@ func NewICMPTracer(v6 bool) (*ICMPTracer, error) {
 		f.Accept(ipv6.ICMPTypeDestinationUnreachable)
 		_ = c.IPv6PacketConn().SetICMPFilter(&f)
 	}
+	if !v6 {
+		t.filterOwn()
+	}
+	go t.read()
 	return t, nil
 }
 
+// filterOwn asks the kernel to queue only answers to this IPv4 tracer's own probes, so a flood of other ICMP traffic
+// can't push them out of the socket's buffer. It works on Linux only; elsewhere the error is ignored and read sorts
+// the packets out alone. IPv6 sockets rely on their message type filter.
+func (t *ICMPTracer) filterOwn() {
+	// Offsets count from the start of the ICMP message: X holds the length of the IPv4 header in front of it. An error
+	// message quotes the probe, starting with its IPv4 header, from offset 8.
+	prog, err := bpf.Assemble([]bpf.Instruction{
+		bpf.LoadMemShift{Off: 0},
+		bpf.LoadIndirect{Off: 0, Size: 1},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0, SkipFalse: 2},
+		bpf.LoadIndirect{Off: 4, Size: 2}, // echo reply: its own ID
+		bpf.Jump{Skip: 3},
+		bpf.LoadIndirect{Off: 8, Size: 1},
+		bpf.JumpIf{Cond: bpf.JumpNotEqual, Val: 0x45, SkipTrue: 2}, // unusual quoted header: let read decide
+		bpf.LoadIndirect{Off: 8 + 20 + 4, Size: 2},                 // error: the ID of the quoted probe
+		bpf.JumpIf{Cond: bpf.JumpNotEqual, Val: uint32(t.id), SkipTrue: 1},
+		bpf.RetConstant{Val: 1 << 16},
+		bpf.RetConstant{Val: 0},
+	})
+	if err == nil {
+		_ = t.conn.IPv4PacketConn().SetBPF(prog)
+	}
+}
+
+// Close closes the socket, which also ends the reader.
 func (t *ICMPTracer) Close() error { return t.conn.Close() }
 
 func (t *ICMPTracer) setTTL(ttl int) error {
@@ -83,16 +127,23 @@ func (t *ICMPTracer) Round(ctx context.Context, dst net.IP, maxTTL int, timeout 
 	if maxTTL < 1 || maxTTL > 64 {
 		return nil, errors.New("max hops must be 1-64")
 	}
-	out := make([]Reply, maxTTL)
-	sent := make([]time.Time, maxTTL)
-	seqToTTL := make(map[int]int, maxTTL)
-	for i := range out {
-		out[i] = Reply{TTL: i + 1, Lost: true}
+	r := &round{dst: dst, out: make([]Reply, maxTTL), sent: make([]time.Time, maxTTL),
+		seqToTTL: make(map[int]int, maxTTL), left: maxTTL, done: make(chan struct{})}
+	for i := range r.out {
+		r.out[i] = Reply{TTL: i + 1, Lost: true}
 	}
+	t.mu.Lock()
+	t.cur = r
+	t.mu.Unlock()
+	// Once cur is cleared the reader no longer touches r, so its results can be returned.
+	defer func() {
+		t.mu.Lock()
+		t.cur = nil
+		t.mu.Unlock()
+	}()
 	var typ icmp.Type = ipv4.ICMPTypeEcho
-	proto := 1
 	if t.v6 {
-		typ, proto = ipv6.ICMPTypeEchoRequest, 58
+		typ = ipv6.ICMPTypeEchoRequest
 	}
 	for ttl := 1; ttl <= maxTTL; ttl++ {
 		if err := ctx.Err(); err != nil {
@@ -100,7 +151,6 @@ func (t *ICMPTracer) Round(ctx context.Context, dst net.IP, maxTTL int, timeout 
 		}
 		t.seq++
 		seq := int(t.seq)
-		seqToTTL[seq] = ttl
 		msg := icmp.Message{Type: typ, Body: &icmp.Echo{ID: t.id, Seq: seq, Data: []byte("NexusNOC-mtr")}}
 		wb, err := msg.Marshal(nil)
 		if err != nil {
@@ -109,61 +159,82 @@ func (t *ICMPTracer) Round(ctx context.Context, dst net.IP, maxTTL int, timeout 
 		if err := t.setTTL(ttl); err != nil {
 			return nil, err
 		}
-		sent[ttl-1] = time.Now()
+		t.mu.Lock()
+		r.seqToTTL[seq] = ttl
+		r.sent[ttl-1] = time.Now()
+		t.mu.Unlock()
 		if _, err := t.conn.WriteTo(wb, &net.IPAddr{IP: dst}); err != nil {
 			return nil, err
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	deadline := time.Now().Add(timeout)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
+	wait := time.NewTimer(timeout)
+	defer wait.Stop()
+	select {
+	case <-r.done:
+	case <-wait.C: // everything unanswered stays lost
+	case <-ctx.Done():
 	}
-	_ = t.conn.SetReadDeadline(deadline)
-	answered := 0
+	return r.out, nil
+}
+
+// read takes packets off the socket for as long as it is open. The kernel hands a raw socket a copy of every ICMP
+// packet the host receives, so it must be emptied between rounds too: otherwise unrelated pings fill its buffer and
+// the replies to the next round are dropped. Reading while probes are still being sent also keeps the sending time
+// of the later probes out of the round-trip times of the earlier ones.
+func (t *ICMPTracer) read() {
 	buf := make([]byte, 1500)
-	for answered < maxTTL {
+	for {
 		n, peer, err := t.conn.ReadFrom(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
 		if err != nil {
-			break // deadline: everything unanswered stays lost
-		}
-		now := time.Now()
-		m, err := icmp.ParseMessage(proto, buf[:n])
-		if err != nil {
+			time.Sleep(10 * time.Millisecond) // don't spin on a repeating socket error
 			continue
 		}
-		from := peerIP(peer)
-		var seq int
-		reached := false
-		switch body := m.Body.(type) {
-		case *icmp.Echo:
-			if !(m.Type == ipv4.ICMPTypeEchoReply || m.Type == ipv6.ICMPTypeEchoReply) || body.ID != t.id || !from.Equal(dst) {
-				continue
-			}
-			seq, reached = body.Seq, true
-		case *icmp.TimeExceeded:
-			id, s, ok := innerEcho(body.Data, t.v6)
-			if !ok || id != t.id {
-				continue
-			}
-			seq = s
-		case *icmp.DstUnreach:
-			id, s, ok := innerEcho(body.Data, t.v6)
-			if !ok || id != t.id {
-				continue
-			}
-			seq = s
-		default:
-			continue
-		}
-		ttl, ok := seqToTTL[seq]
-		if !ok || !out[ttl-1].Lost {
-			continue
-		}
-		out[ttl-1] = Reply{TTL: ttl, From: from, RTT: now.Sub(sent[ttl-1]), Reached: reached}
-		answered++
+		t.handle(buf[:n], peerIP(peer), time.Now())
 	}
-	return out, nil
+}
+
+// handle matches one received packet to a probe of the current round.
+func (t *ICMPTracer) handle(pkt []byte, from net.IP, now time.Time) {
+	proto := 1
+	if t.v6 {
+		proto = 58
+	}
+	m, err := icmp.ParseMessage(proto, pkt)
+	if err != nil {
+		return
+	}
+	id, seq, ok, reached := 0, 0, false, false
+	switch body := m.Body.(type) {
+	case *icmp.Echo:
+		if m.Type == ipv4.ICMPTypeEchoReply || m.Type == ipv6.ICMPTypeEchoReply {
+			id, seq, ok, reached = body.ID, body.Seq, true, true
+		}
+	case *icmp.TimeExceeded:
+		id, seq, ok = innerEcho(body.Data, t.v6)
+	case *icmp.DstUnreach:
+		id, seq, ok = innerEcho(body.Data, t.v6)
+	}
+	if !ok || id != t.id {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	r := t.cur
+	if r == nil || (reached && !from.Equal(r.dst)) {
+		return
+	}
+	ttl, ok := r.seqToTTL[seq]
+	if !ok || !r.out[ttl-1].Lost {
+		return
+	}
+	r.out[ttl-1] = Reply{TTL: ttl, From: from, RTT: now.Sub(r.sent[ttl-1]), Reached: reached}
+	if r.left--; r.left == 0 {
+		close(r.done)
+	}
 }
 
 func peerIP(a net.Addr) net.IP {

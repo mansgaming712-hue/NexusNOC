@@ -23,6 +23,11 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Fixed
 
+- MTR reported loss that did not exist. The kernel hands its socket a copy of every ICMP packet the server receives, and nobody read them between rounds: about 250 unrelated pings filled the buffer and a healthy path showed 100% loss at every hop. With 12 targets running at once, half of all probes to loopback were reported lost. The socket is now read all the time and, on Linux with IPv4, the kernel queues only answers to the target's own probes.
+- MTR round-trip times of the first hops included the time spent sending the probes for the later ones: about 65 ms too much at hop 1 with 30 hops, 140 ms with 64.
+- Single sign-on into an existing account was refused with `account_not_allowed`, and saving a new ticket integration failed, when another write to the database was running at that moment. Both now wait for it like every other write.
+- SAML service-provider metadata expired 48 hours after it was fetched, so an identity provider that keeps a copy could stop trusting NexusNOC, and it offered an encryption key although encrypted assertions are not supported. It now has no expiry and lists only the signing key.
+- LDAP attribute names in the sign-on settings are matched without regard to case, as directories do: `memberof` or `MAIL` found nothing before.
 - Tenant isolation audit: incident events, agent heartbeats and background discovery and routing updates are now bound to the tenant, and reading rollups or MTR history for another tenant's id answers 404 instead of an empty list. A route-table-driven cross-tenant test now covers every tenant-scoped route.
 - An MTR target entered as an IPv6 address without ticking **IPv6** (or an IPv4 address with it ticked) was saved and then failed on every round with a socket error. An address literal now sets the address family itself, as ICMP checks already did; the box still chooses how a hostname is resolved. Delete and re-add an affected MTR target.
 - `NEXUSNOC_ALLOW_CIDRS` no longer blocks Slack, Discord, Teams, Telegram and public webhook or email notifications; private targets are still bounded by the allow list and tenant scope.
@@ -77,6 +82,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Security
 
+- An LDAP directory's answer is limited to 1 MiB per connection. A directory chosen by a tenant administrator could send up to 2 GB in one message and exhaust the server's memory.
 - A tenant admin could lift the sign-in domains a super admin set on the tenant's single sign-on, and with them the limit on which emails its identity provider may assert, by deleting the configuration and saving it again. Deleting a configuration that has domains now needs a super admin.
 - Another tenant's administrator could create an account with an address in a domain that a tenant owns for single sign-on, taking that address from it. Only a super admin can now do that, as for identity provider provisioning.
 - A refused SAML sign-in (a local super admin, or an account that outranks the administrator who configured the identity provider) no longer lifts that account's lockout. Before, whoever controlled a tenant's identity provider could keep resetting the lockout of such an account and go on guessing its password.

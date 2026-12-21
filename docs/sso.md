@@ -41,7 +41,8 @@ Each tenant has one configuration, which can enable SAML, LDAP or both.
    provider and shows:
    - **Entity ID and metadata URL**: `https://<public-url>/api/v1/sso/saml/<tenant-id>/metadata`
    - **Assertion consumer service**: `https://<public-url>/api/v1/sso/saml/<tenant-id>/acs` (HTTP-POST)
-2. Register NexusNOC at the IdP with the metadata URL, or with those two values. Ask the IdP to sign the response, the
+2. Register NexusNOC at the IdP with the metadata URL, or with those two values. The metadata has no expiry date and
+   lists a signing key only. Ask the IdP to sign the response, the
    assertion or both with RSA-SHA256 (SHA-1 signatures are refused), and to send:
    - an email address (attribute `email`, `mail`, the Microsoft `emailaddress` claim, or an email-format NameID),
    - a display name (optional),
@@ -91,7 +92,7 @@ response. One started sign-in accepts one response.
 | Service account DN / password | `CN=nexusnoc-svc,OU=Service,DC=example,DC=com` | Read-only account used to find users. The password is sealed at rest and never returned |
 | Search base DN | `DC=example,DC=com` | |
 | User filter | `(&(objectClass=user)(sAMAccountName={username}))` | Must contain `{username}` |
-| Email / name / group attributes | `mail`, `displayName`, `memberOf` | Defaults shown |
+| Email / name / group attributes | `mail`, `displayName`, `memberOf` | Defaults shown; upper and lower case don't matter |
 
 **Test connection** connects and binds as the service account (limited to 12 tests a minute per tenant).
 
@@ -220,5 +221,6 @@ open. Back up the key with the database. Removing the configuration deletes the 
 - SAML encrypted assertions, single logout and IdP-initiated sign-in are not supported.
 - The service-provider key is generated per tenant and kept for the life of the configuration; to rotate it, remove the
   configuration and set it up again, then update the IdP.
+- A directory's answers are limited to 1 MiB per connection.
 - LDAP group membership is read from the user entry's group attribute (`memberOf` by default); nested groups are
   resolved only if the directory reports them there.

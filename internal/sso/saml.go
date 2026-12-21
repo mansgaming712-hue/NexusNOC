@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -155,7 +156,17 @@ func ServiceProviderMetadata(keyPEM, certPEM, base string, tenantID int64) ([]by
 }
 
 func marshalMetadata(sp *saml.ServiceProvider) ([]byte, error) {
-	b, err := xml.MarshalIndent(sp.Metadata(), "", "  ")
+	// The key pair lives as long as the configuration, so the document has no expiry: an identity provider that keeps
+	// an uploaded copy would refuse sign-ins once validUntil (two days by default) had passed.
+	sp.MetadataOmitValidUntil = true
+	md := sp.Metadata()
+	// The library offers an RSA signing key for encryption too. Identity providers that find one (AD FS, Shibboleth)
+	// encrypt their assertions, which NexusNOC doesn't support, so only the signing key is published.
+	for i := range md.SPSSODescriptors {
+		d := &md.SPSSODescriptors[i]
+		d.KeyDescriptors = slices.DeleteFunc(d.KeyDescriptors, func(k saml.KeyDescriptor) bool { return k.Use == "encryption" })
+	}
+	b, err := xml.MarshalIndent(md, "", "  ")
 	if err != nil {
 		return nil, err
 	}

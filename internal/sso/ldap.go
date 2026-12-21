@@ -57,6 +57,28 @@ type LDAPClient struct {
 	PlaintextAllowed bool
 }
 
+// maxDirectoryBytes caps what one sign-in or connection test reads from a directory. A tenant's administrator picks the
+// directory, so without a cap one hostile server could fill the memory every tenant shares. The groups that are read at
+// all (MaxGroups of MaxGroupLen bytes) take about half of it.
+const maxDirectoryBytes = 1 << 20
+
+var errDirectoryTooLarge = errors.New("the directory sent more than 1 MiB")
+
+// cappedConn fails once more than left bytes have been read from it.
+type cappedConn struct {
+	net.Conn
+	left int
+}
+
+func (c *cappedConn) Read(p []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, errDirectoryTooLarge
+	}
+	n, err := c.Conn.Read(p[:min(len(p), c.left)])
+	c.left -= n
+	return n, err
+}
+
 type ldapTarget struct {
 	hostPort, host string
 	tls            bool
@@ -206,9 +228,9 @@ func (c *LDAPClient) dial(ctx context.Context, s LDAPSettings) (*ldap.Conn, erro
 	}
 	// One deadline for the whole exchange: a slow or silent directory can't hold a login request open.
 	_ = raw.SetDeadline(time.Now().Add(3 * c.timeout()))
-	var nc net.Conn = raw
+	var nc net.Conn = &cappedConn{Conn: raw, left: maxDirectoryBytes}
 	if t.tls {
-		tconn := tls.Client(raw, tc)
+		tconn := tls.Client(nc, tc)
 		hctx, cancel := context.WithTimeout(ctx, c.timeout())
 		err := tconn.HandshakeContext(hctx)
 		cancel()
@@ -301,11 +323,12 @@ func (c *LDAPClient) Authenticate(ctx context.Context, s LDAPSettings, username,
 		}
 		return nil, fmt.Errorf("%w: user bind failed", ErrDirectoryUnavailable)
 	}
-	id := &Identity{Subject: e.DN, Email: strings.ToLower(strings.TrimSpace(e.GetAttributeValue(emailAttr))), Name: e.GetAttributeValue(nameAttr)}
+	// A directory answers with the attribute names of its schema ("memberOf"), whatever the spelling asked for.
+	id := &Identity{Subject: e.DN, Email: strings.ToLower(strings.TrimSpace(e.GetEqualFoldAttributeValue(emailAttr))), Name: e.GetEqualFoldAttributeValue(nameAttr)}
 	if id.Name == "" {
-		id.Name = e.GetAttributeValue("cn")
+		id.Name = e.GetEqualFoldAttributeValue("cn")
 	}
-	for _, g := range e.GetAttributeValues(groupAttr) {
+	for _, g := range e.GetEqualFoldAttributeValues(groupAttr) {
 		if len(id.Groups) >= MaxGroups {
 			break
 		}

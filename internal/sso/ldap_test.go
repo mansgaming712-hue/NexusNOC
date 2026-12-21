@@ -3,6 +3,7 @@ package sso_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"syscall"
 	"testing"
@@ -344,6 +345,56 @@ func TestCanGrant(t *testing.T) {
 	} {
 		if sso.CanGrant(c.by, c.role) != c.ok {
 			t.Errorf("%s granting %s: want %v", c.by, c.role, c.ok)
+		}
+	}
+}
+
+// Attribute names are case-insensitive in LDAP, and directories answer with the spelling of their schema, not with the
+// one that was asked for.
+func TestLDAPAttributeNamesIgnoreCase(t *testing.T) {
+	f := newLDAP(t, "ldaps")
+	f.set.EmailAttr, f.set.NameAttr, f.set.GroupAttr = "MAIL", "displayname", "memberof"
+	id, err := f.client.Authenticate(context.Background(), f.set, "alice", "alice-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Email != "alice@example.com" || id.Name != "Alice Anders" || len(id.Groups) != 2 {
+		t.Fatalf("identity %+v", id)
+	}
+}
+
+// A tenant administrator picks the directory, so its answers must not be able to fill the server's memory.
+func TestLDAPAnswerSizeIsCapped(t *testing.T) {
+	kp, err := ssotest.NewKeyPair("ldap", "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := func(groups int, name string) map[string][]string {
+		m := map[string][]string{"objectClass": {"person"}, "uid": {name}, "mail": {name + "@example.com"}}
+		for i := range groups {
+			m["memberOf"] = append(m["memberOf"], fmt.Sprintf("cn=group-%04d,ou=%s,dc=example,dc=com", i, strings.Repeat("x", 300)))
+		}
+		return m
+	}
+	entries := append(directory(),
+		ssotest.Entry{DN: "uid=many,dc=example,dc=com", Password: "many-secret", Attrs: attrs(sso.MaxGroups, "many")},
+		ssotest.Entry{DN: "uid=huge,dc=example,dc=com", Password: "huge-secret", Attrs: attrs(20*sso.MaxGroups, "huge")})
+	for _, implicit := range []bool{true, false} {
+		srv, err := ssotest.NewLDAPServer(&kp.TLS, implicit, entries...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srv.Close()
+		set := newLDAP(t, "ldaps").set
+		set.URL, set.CACertPEM, set.StartTLS = map[bool]string{true: "ldaps://", false: "ldap://"}[implicit]+srv.Addr, kp.CertPEM, !implicit
+		c := &sso.LDAPClient{Control: allowAll, Timeout: 5 * time.Second}
+		// As many groups as are read at all still fit.
+		id, err := c.Authenticate(context.Background(), set, "many", "many-secret")
+		if err != nil || len(id.Groups) != sso.MaxGroups {
+			t.Fatalf("implicit TLS %t: %d groups: %v", implicit, len(id.Groups), err)
+		}
+		if _, err := c.Authenticate(context.Background(), set, "huge", "huge-secret"); !errors.Is(err, sso.ErrDirectoryUnavailable) {
+			t.Fatalf("implicit TLS %t: a 7 MB answer was accepted: %v", implicit, err)
 		}
 	}
 }

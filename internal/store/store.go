@@ -37,7 +37,10 @@ var Now = func() int64 { return time.Now().UnixMilli() }
 // Open opens (creating if needed) the database at path and applies
 // migrations. path ":memory:" gives a private in-memory database.
 func Open(ctx context.Context, path string) (*Store, error) {
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	// Transactions take the write lock when they begin (txlock), where busy_timeout makes them wait for another writer.
+	// One that reads first and writes later would otherwise fail at once with "database is locked", because SQLite never
+	// waits to upgrade an open read transaction. Pass sql.TxOptions{ReadOnly: true} for a transaction that only reads.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	if path == ":memory:" {
 		dsn = "file::memory:?_pragma=foreign_keys(1)"
 	}

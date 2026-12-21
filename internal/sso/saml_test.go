@@ -463,3 +463,30 @@ func TestNewSAMLProviderValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The metadata document describes what the service provider can do: identity providers that read an encryption key from
+// it (AD FS, Shibboleth) encrypt their assertions, which NexusNOC doesn't support, and those that keep an uploaded copy
+// (SimpleSAMLphp, Shibboleth) stop trusting it at validUntil.
+func TestSAMLMetadataOffersNoEncryptionAndNeverExpires(t *testing.T) {
+	key, cert := spKeys(t)
+	md, err := sso.ServiceProviderMetadata(key, cert, "https://noc.example.com", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newSAML(t, sso.SAMLSettings{})
+	md2, err := f.p.Metadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range []string{string(md), string(md2)} {
+		if strings.Contains(doc, `use="encryption"`) || strings.Contains(doc, "EncryptionMethod") {
+			t.Errorf("metadata offers an encryption key:\n%s", doc)
+		}
+		if strings.Contains(doc, "validUntil") {
+			t.Errorf("metadata expires:\n%s", doc)
+		}
+		if !strings.Contains(doc, `use="signing"`) {
+			t.Errorf("metadata lacks the signing key:\n%s", doc)
+		}
+	}
+}
