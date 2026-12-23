@@ -26,12 +26,13 @@ an estimate.
 
 ## The running application
 
-![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, RPKI routing watch, incidents and SLA reports](.github/assets/demo/tour.gif)
+![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, NetFlow traffic, alert correlation, incidents and SLA reports](.github/assets/demo/tour.gif)
 
-The tour was recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and a live RIPEstat
-RPKI watch for 193.0.0.0/21. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP topology,
-routing watches, incidents and SLA reports. It predates the unreleased features above and does not show them. Rebuild
-it with `tools/demo-render/tour.sh`.
+The tour was recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and NetFlow v5
+sent from loopback, all with demo data. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP
+topology, flow top talkers and applications, the alert correlation settings and dependency graph, incidents and SLA
+reports. Rebuild it with `tools/demo-render/tour.sh` (it adds the RIPEstat routing watch scene when it can reach
+stat.ripe.net; set `NEXUSNOC_TEST_RIPE=` to leave it out).
 
 [MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif) ·
 [Desktop overview](.github/assets/screenshots/overview-desktop.png) ·
