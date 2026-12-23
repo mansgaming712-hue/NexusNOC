@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -100,8 +101,10 @@ func TestStandbyPullsAndTakesOver(t *testing.T) {
 	if err := st.DB.QueryRow(`SELECT name FROM tenants`).Scan(&name); err != nil || name != "Acme" {
 		t.Fatalf("snapshot content %q %v", name, err)
 	}
-	if fi, _ := os.Stat(db); fi.Mode().Perm() != 0o600 {
-		t.Fatalf("snapshot mode %v", fi.Mode())
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(db); fi.Mode().Perm() != 0o600 {
+			t.Fatalf("snapshot mode %v", fi.Mode())
+		}
 	}
 }
 

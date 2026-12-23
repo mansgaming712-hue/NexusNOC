@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,7 +86,7 @@ func (h *harness) integration(tenant int64, kind string, set Settings, cred Cred
 		h.t.Fatal(err)
 	}
 	raw, _ := json.Marshal(set)
-	g := &store.TicketIntegration{TenantID: tenant, Name: kind + fmt.Sprint(time.Now().UnixNano()), Kind: kind, Enabled: true, Settings: string(raw)}
+	g := &store.TicketIntegration{TenantID: tenant, Name: fmt.Sprintf("%s-%d", kind, testIncSeq.Add(1)), Kind: kind, Enabled: true, Settings: string(raw)}
 	if err := h.st.CreateTicketIntegration(h.ctx, g); err != nil {
 		h.t.Fatal(err)
 	}
@@ -101,12 +102,14 @@ func (h *harness) integration(tenant int64, kind string, set Settings, cred Cred
 	return g
 }
 
+var testIncSeq atomic.Int64
+
 func (h *harness) incident(tenant int64, sev, title string) *store.Incident {
 	h.t.Helper()
 	v := 42.5
-	inc, isNew, err := h.st.OpenIncident(h.ctx, &store.Incident{TenantID: tenant, Fingerprint: fmt.Sprintf("r1:m%d", time.Now().UnixNano()), Title: title, Severity: sev, LastValue: &v})
+	inc, isNew, err := h.st.OpenIncident(h.ctx, &store.Incident{TenantID: tenant, Fingerprint: fmt.Sprintf("r1:m%d", testIncSeq.Add(1)), Title: title, Severity: sev, LastValue: &v})
 	if err != nil || !isNew {
-		h.t.Fatal(err)
+		h.t.Fatalf("open incident %q: isNew=%v err=%v", title, isNew, err)
 	}
 	_ = h.st.AddIncidentEvent(h.ctx, store.IncidentEvent{TenantID: inc.TenantID, IncidentID: inc.ID, Kind: "opened", Actor: "system", Message: "Rule Down fired · Monitor core (tcp 192.0.2.1)"})
 	return inc
