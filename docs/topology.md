@@ -40,3 +40,10 @@ button to add a ping check. Scans run from the server only, not from probe agent
 
 API: `POST /api/v1/inventory/scans` with `cidr` and optional `ports`, `GET /api/v1/inventory/scans`,
 `GET /api/v1/inventory/scans/{id}` (scan and hits), `DELETE /api/v1/inventory/scans/{id}` (stop).
+
+## Scheduled discovery rescans
+
+Under **Monitor -> Network topology -> Scheduled rescans** (or `/api/v1/inventory/scan-schedules`), operators with
+`monitors:write` can schedule recurring active rescans (1 to 720 hours) of authorized CIDR ranges. Every scheduled run
+re-evaluates the tenant's current destination policy immediately before launching a sweep; if a target scope was
+narrowed so the range is no longer authorized, the run is refused and recorded without sending probes.

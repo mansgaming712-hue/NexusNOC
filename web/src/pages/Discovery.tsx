@@ -60,3 +60,30 @@ export function ActiveScan(){
  </>}
  </Card>
 }
+
+interface ScanSchedule{id:number;cidr:string;ports:number[];interval_hours:number;enabled:boolean;last_run_ms:number;next_run_ms:number;last_error:string}
+export function ScheduledScans(){
+ const [items,setItems]=useState<ScanSchedule[]>([]),[err,setErr]=useState("");
+ const load=useCallback(async()=>{try{setItems(await get<ScanSchedule[]>("/api/v1/inventory/scan-schedules"))}catch(e){setErr((e as Error).message)}},[]);
+ useEffect(()=>{void load()},[load]);
+ async function add(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();setErr("");
+  const f=new FormData(e.currentTarget);
+  const ports=String(f.get("ports")||"").split(/[\s,]+/).filter(Boolean).map(Number);
+  try{await post("/api/v1/inventory/scan-schedules",{cidr:String(f.get("cidr")).trim(),ports,interval_hours:Number(f.get("interval_hours")||24)});e.currentTarget.reset();await load()}
+  catch(x){setErr((x as Error).message)}
+ }
+ return <Card title="Scheduled rescans">
+  <form onSubmit={add} className="form two">
+   <Field label="Authorized CIDR"><input name="cidr" required maxLength={50} placeholder="192.0.2.0/24"/></Field>
+   <Field label="Every (hours)"><input name="interval_hours" type="number" min={1} max={720} defaultValue={24}/></Field>
+   <Field label="TCP ports"><input name="ports" maxLength={60} placeholder="22, 80, 443"/></Field>
+   <button className="btn">Add schedule</button>
+  </form>
+  {err && <p role="alert">{err}</p>}
+  {items.length ? <Table label="Scheduled discovery rescans"><thead><tr><th>CIDR</th><th>Interval</th><th>Next run</th><th>Status</th><th/></tr></thead><tbody>
+   {items.map(s=><tr key={s.id}><td className="mono">{s.cidr}</td><td>{s.interval_hours}h</td><td className="small">{s.next_run_ms?dateTime(s.next_run_ms):"—"}</td><td className="small">{s.last_error?<span className="bad">{s.last_error}</span>:s.enabled?"Active":"Paused"}</td>
+   <td><button className="btn sm danger" onClick={async()=>{await del("/api/v1/inventory/scan-schedules/"+s.id);await load()}}>Delete</button></td></tr>)}
+  </tbody></Table> : <Empty title="No scheduled rescans">Only ranges authorized by the tenant destination policy are scanned.</Empty>}
+ </Card>
+}

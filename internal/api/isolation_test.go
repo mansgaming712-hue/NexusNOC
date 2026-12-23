@@ -65,6 +65,7 @@ var isoKind = map[string]string{
 	"exporters": "exporter", "ticket-integrations": "ticketint",
 	"schedules": "schedule", "overrides": "override", "escalations": "escalation",
 	"devlog-rules": "devlogrule", "report-schedules": "reportsched", "config-backups": "cfgbackup",
+	"scan-schedules": "scansched",
 }
 
 type isoIDs map[string]int64
@@ -125,6 +126,9 @@ var isoBodies = map[string]func(isoIDs) any{
 		return map[string]any{"command": "show running-config", "interval_hours": 12, "channel_ids": []int64{ids["channel"]}}
 	},
 	"POST /api/v1/config-backups/{id}/pull": func(isoIDs) any { return map[string]any{} },
+	"PUT /api/v1/inventory/scan-schedules/{id}": func(isoIDs) any {
+		return map[string]any{"cidr": "192.0.2.0/30", "interval_hours": 12, "enabled": true}
+	},
 }
 
 // isoCreate classifies every write route that has no {id} in its path. probes are
@@ -134,24 +138,25 @@ var isoCreate = map[string]struct {
 	why    string
 	probes []func(isoIDs) any
 }{
-	"POST /api/v1/inventory/discovery": {why: "passive discovery of the caller's own tenant; the body names a CIDR, not an object"},
-	"POST /api/v1/inventory/scans":     {why: "starts a scan in the caller's tenant scope; the body names a CIDR, not an object"},
-	"POST /api/v1/routing/watches":     {why: "the body names a public prefix, not an object"},
-	"POST /api/v1/snmp/devices":        {why: "the body names an address inside the caller's own target scope"},
-	"POST /api/v1/auth/mfa":            {why: "verifies the caller's own second factor"},
-	"POST /api/v1/auth/logout":         {why: "ends the caller's own session"},
-	"POST /api/v1/auth/password":       {why: "changes the caller's own password"},
-	"POST /api/v1/auth/mfa/setup":      {why: "the caller's own second factor"},
-	"POST /api/v1/auth/mfa/enable":     {why: "the caller's own second factor"},
-	"POST /api/v1/auth/mfa/disable":    {why: "the caller's own second factor"},
-	"DELETE /api/v1/auth/sessions":     {why: "revokes the caller's own other sessions"},
-	"POST /api/v1/sites":               {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/mtr":                 {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/channels":            {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/tokens":              {why: "mints a token for the caller in the caller's tenant"},
-	"POST /api/v1/msp/customers":       {why: "creates a customer under the caller's own MSP tenant only"},
-	"POST /api/v1/flows/exporters":     {why: "enrolls an address inside the caller's own target scope; the body names no object"},
-	"POST /api/v1/ticket-integrations": {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/inventory/discovery":      {why: "passive discovery of the caller's own tenant; the body names a CIDR, not an object"},
+	"POST /api/v1/inventory/scans":          {why: "starts a scan in the caller's tenant scope; the body names a CIDR, not an object"},
+	"POST /api/v1/inventory/scan-schedules": {why: "schedules a scan in the caller's tenant scope; the body names a CIDR, not an object"},
+	"POST /api/v1/routing/watches":          {why: "the body names a public prefix, not an object"},
+	"POST /api/v1/snmp/devices":             {why: "the body names an address inside the caller's own target scope"},
+	"POST /api/v1/auth/mfa":                 {why: "verifies the caller's own second factor"},
+	"POST /api/v1/auth/logout":              {why: "ends the caller's own session"},
+	"POST /api/v1/auth/password":            {why: "changes the caller's own password"},
+	"POST /api/v1/auth/mfa/setup":           {why: "the caller's own second factor"},
+	"POST /api/v1/auth/mfa/enable":          {why: "the caller's own second factor"},
+	"POST /api/v1/auth/mfa/disable":         {why: "the caller's own second factor"},
+	"DELETE /api/v1/auth/sessions":          {why: "revokes the caller's own other sessions"},
+	"POST /api/v1/sites":                    {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/mtr":                      {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/channels":                 {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/tokens":                   {why: "mints a token for the caller in the caller's tenant"},
+	"POST /api/v1/msp/customers":            {why: "creates a customer under the caller's own MSP tenant only"},
+	"POST /api/v1/flows/exporters":          {why: "enrolls an address inside the caller's own target scope; the body names no object"},
+	"POST /api/v1/ticket-integrations":      {why: "creates in the caller's tenant; the body names no object"},
 	"PUT /api/v1/sso": {probes: []func(isoIDs) any{
 		// The configuration always belongs to the caller's tenant; a tenant field is not part of the API.
 		func(ids isoIDs) any {
@@ -437,6 +442,7 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 	insert("incident", "INSERT INTO incidents(tenant_id,monitor_id,fingerprint,title,severity,status,opened_at) VALUES(?,?,?,?,'critical','open',?)",
 		w.a, ids["monitor"], "iso-"+tag, tag+" incident", now)
 	insert("scan", "INSERT INTO discovery_scans(tenant_id,cidr,status,started_ms) VALUES(?,'192.0.2.0/29','running',?)", w.a, now)
+	insert("scansched", "INSERT INTO discovery_schedules(tenant_id,cidr,ports,interval_hours,enabled,next_run_ms,created_at) VALUES(?,?,'[443]',24,1,?,?)", w.a, fmt.Sprintf("192.0.2.%d/32", 100+w.seq), now+86400_000, now)
 	insert("", "INSERT INTO discovery_hits(scan_id,address,open_ports) VALUES(?,?,'[443]')", ids["scan"], fmt.Sprintf("192.0.2.%d", w.seq))
 	insert("watch", "INSERT INTO routing_watches(tenant_id,prefix,kind,collector,expected_asn) VALUES(?,?,'prefix',0,?)", w.a, fmt.Sprintf("198.51.%d.0/24", w.seq), 64500+w.seq)
 	insert("", "INSERT INTO device_events(tenant_id,device_id,ts_ms,kind,severity,source,message) VALUES(?,?,?,'syslog',3,'192.0.2.40',?)",

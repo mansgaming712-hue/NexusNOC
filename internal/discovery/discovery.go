@@ -108,7 +108,17 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 	r.base = ctx
 	r.mu.Unlock()
-	<-ctx.Done()
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			break loop
+		case <-ticker.C:
+			r.ProcessDueSchedules(ctx, time.Now().UnixMilli())
+		}
+	}
 	r.mu.Lock()
 	for _, c := range r.active {
 		c()

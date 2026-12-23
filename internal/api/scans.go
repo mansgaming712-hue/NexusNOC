@@ -54,6 +54,125 @@ func (s *Server) startScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, sc)
 }
 
+func (s *Server) listScanSchedules(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Scans.ListSchedules(r.Context(), getP(r).TenantID)
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	writeJSON(w, 200, list)
+}
+
+func (s *Server) createScanSchedule(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CIDR          string `json:"cidr"`
+		Ports         []int  `json:"ports"`
+		IntervalHours int    `json:"interval_hours"`
+		Enabled       *bool  `json:"enabled"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	prefix, err := netip.ParsePrefix(in.CIDR)
+	if err != nil || prefix.Addr().Is4In6() || prefix.Addr().Zone() != "" {
+		bad(w, "enter an IPv4 or IPv6 CIDR")
+		return
+	}
+	if in.IntervalHours == 0 {
+		in.IntervalHours = 24
+	}
+	p := getP(r)
+	en := in.Enabled == nil || *in.Enabled
+	sc, err := s.Scans.CreateSchedule(r.Context(), p.TenantID, prefix, in.Ports, in.IntervalHours, en, s.policy(p.TenantID))
+	if err != nil {
+		if errors.Is(err, discovery.ErrTooLarge) || errors.Is(err, discovery.ErrBadPorts) || errors.Is(err, discovery.ErrNotAllowed) {
+			bad(w, err.Error())
+			return
+		}
+		storeErr(w, s, err)
+		return
+	}
+	s.audit(r, "inventory.scan_schedule.create", sc.CIDR, "ok")
+	writeJSON(w, 201, sc)
+}
+
+func (s *Server) updateScanSchedule(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		notFound(w)
+		return
+	}
+	var in struct {
+		CIDR          string `json:"cidr"`
+		Ports         []int  `json:"ports"`
+		IntervalHours int    `json:"interval_hours"`
+		Enabled       *bool  `json:"enabled"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	p := getP(r)
+	cur, err := s.Scans.GetSchedule(r.Context(), p.TenantID, id)
+	if errors.Is(err, discovery.ErrNotFound) {
+		notFound(w)
+		return
+	}
+	if err != nil {
+		storeErr(w, s, err)
+		return
+	}
+	cidrStr := in.CIDR
+	if cidrStr == "" {
+		cidrStr = cur.CIDR
+	}
+	prefix, err := netip.ParsePrefix(cidrStr)
+	if err != nil || prefix.Addr().Is4In6() || prefix.Addr().Zone() != "" {
+		bad(w, "enter an IPv4 or IPv6 CIDR")
+		return
+	}
+	ports := in.Ports
+	if len(ports) == 0 {
+		ports = cur.Ports
+	}
+	iv := in.IntervalHours
+	if iv == 0 {
+		iv = cur.IntervalHours
+	}
+	en := cur.Enabled
+	if in.Enabled != nil {
+		en = *in.Enabled
+	}
+	upd, err := s.Scans.UpdateSchedule(r.Context(), p.TenantID, id, prefix, ports, iv, en, s.policy(p.TenantID))
+	if err != nil {
+		if errors.Is(err, discovery.ErrNotFound) {
+			notFound(w)
+			return
+		}
+		bad(w, err.Error())
+		return
+	}
+	s.audit(r, "inventory.scan_schedule.update", upd.CIDR, "ok")
+	writeJSON(w, 200, upd)
+}
+
+func (s *Server) deleteScanSchedule(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		notFound(w)
+		return
+	}
+	if err := s.Scans.DeleteSchedule(r.Context(), getP(r).TenantID, id); err != nil {
+		if errors.Is(err, discovery.ErrNotFound) {
+			notFound(w)
+			return
+		}
+		storeErr(w, s, err)
+		return
+	}
+	s.audit(r, "inventory.scan_schedule.delete", idStr(id), "ok")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) listScans(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Scans.List(r.Context(), getP(r).TenantID)
 	if err != nil {
