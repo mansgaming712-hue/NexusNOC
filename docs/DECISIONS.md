@@ -132,3 +132,23 @@ preserving compatibility for existing NexusNOC installations:
 - Legacy `nexusnoc-agent` state dirs, `nexusnoc_session` cookies, `X-NexusNOC-Tenant` headers,
   `X-NexusNOC-Agent-Version` headers, `nxn_` API tokens, `demo@nexusnoc.local`, and `nexusnoc.theme` localStorage
   continue to work alongside their NocTower equivalents.
+
+## D-021 Encrypted backup archive format (`NTBK1\x00`)
+
+`noctower backup` uses `VACUUM INTO` to capture a consistent SQLite snapshot, packs `noctower.db` + `manifest.json`
+into a `tar.gz` (**never** including `secret.key`), and seals the entire archive with `internal/secret.Box.SealBytes`
+(AES-256-GCM, magic `NTBK1\x00`, random 12-byte nonce, AAD `noctower-backup-v1`). The live SQLite file remains
+unencrypted while secret columns and stored device configs are sealed per row, matching `AGENTS.md`.
+
+## D-022 Capacity forecasting thresholds and iterative backfitting
+
+Plain statistics only (no AI/ML). Minimum requirements are 12 samples, 24 h span, and 15% hourly bucket coverage;
+series below those thresholds return `"not enough data"` without gap-filling. When span ≥ 7 days and ≥ 4 distinct UTC
+weekdays are observed, iterative additive backfitting (coordinate descent) jointly fits the linear trend and weekday
+offsets so weekend positions near window boundaries do not bias the slope.
+
+## D-023 Existing demo GIF retained for v0.4.0
+
+Playwright Chromium is not installed in the local Windows cache (`%LOCALAPPDATA%\ms-playwright`), so the existing
+recorded tour GIF/MP4 in `.github/assets/demo/` is retained for v0.4.0 rather than failing or fabricating assets.
+Chromium Playwright E2E verification runs on GitHub Actions Linux CI.

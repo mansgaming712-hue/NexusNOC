@@ -17,12 +17,12 @@ correlated incidents, and writes SLA and ISP reports you can hand to a provider.
 an embedded SQLite database, and it starts with one command. When a value wasn't measured, NocTower shows a gap, never
 an estimate.
 
-> **Status: alpha.** The latest release is **0.3.0** (probe agents, active discovery, active/passive high availability,
-> syslog and SNMP trap intake, an interactive topology map, an Indonesian interface). The `main` branch also carries
-> features that are not in a release yet: single sign-on (SAML 2.0, LDAP / Active Directory), multi-tenancy for MSPs,
-> NetFlow / IPFIX / sFlow collection, topology-based alert correlation, and Jira and ServiceNow tickets. See the
-> [changelog](CHANGELOG.md) and the [verification record](docs/phase-a-verification.md), which separates local runs from
-> cluster and release gates.
+> **Status: alpha.** The latest release is **0.4.0** (renamed from NexusNOC to NocTower, single sign-on with SAML 2.0 &
+> LDAP/AD, MSP multi-tenancy, NetFlow/IPFIX/sFlow, alert correlation, Jira & ServiceNow tickets, escalation policies &
+> on-call schedules, SNMPv3 `authPriv` traps & syslog/trap alert rules, server-side PDF & scheduled email reports,
+> encrypted SSH device config backups, scheduled discovery rescans, statistical capacity forecasting, upgraded topology
+> map with site grouping/live utilization colors/SVG+PNG export, and AES-256-GCM encrypted backup/restore CLI). See the
+> [changelog](CHANGELOG.md), [security audit](docs/SECURITY-AUDIT.md), and [bug hunt report](docs/BUGHUNT.md).
 
 ## The running application
 
@@ -58,16 +58,20 @@ Items marked **partial** work but have documented gaps (see [Current limitations
 ### Devices, topology and routing
 
 - **Partial:** read-only SNMPv2c and SNMPv3 authPriv polling of enrolled devices: interfaces, traffic and utilization,
-  host resources and entity sensors, with SNMP alert rules. Standard MIBs only. [SNMP](docs/snmp.md)
-- **Partial:** syslog and SNMPv1/v2c traps from enrolled devices over UDP, in a filterable log view.
-  [Syslog and traps](docs/snmp.md#syslog-and-traps)
-- **Partial:** tenant inventory and an interactive neighbor map from LLDP-MIB and CISCO-CDP-MIB rows reported by
-  enrolled devices; address discovery plus an opt-in active scan (up to 1,024 addresses) of authorized ranges.
-  [Topology and discovery](docs/topology.md)
+  host resources (CPU, memory, disk) and entity sensors, with SNMP alert rules. Standard MIBs only. [SNMP](docs/snmp.md)
+- Syslog and SNMPv1/v2c/v3 (`authPriv`, SHA-256 + AES) traps from enrolled devices over UDP, with pattern and severity
+  alert rules and a filterable log view. [Syslog and traps](docs/snmp.md#syslog-and-traps)
+- Encrypted SSH running-config backups for enrolled network devices with versioned history, unified diffs, TOFU/strict
+  host-key pinning, and change alerts (both credentials and stored configs sealed with AES-256-GCM).
+  [Config backups](docs/config-backup.md)
+- Tenant inventory and upgraded interactive topology map from LLDP-MIB and CISCO-CDP-MIB rows: live link status and
+  utilization colors (`<50%`, `50–80%`, `≥80%`, down), stable auto layout across refreshes, site grouping, click/double-click
+  device or link navigation, and SVG/PNG export; plus address discovery, opt-in active scans (up to 1,024 addresses),
+  and scheduled recurring rescans of authorized ranges. [Topology and discovery](docs/topology.md)
 - **Partial:** BGP lookups, RPKI validation and hourly routing watches with alert rules, through RIPEstat / RIPE RIS
   only. [Routing](docs/routing-providers.md) · [ISP evidence timeline](docs/isp-evidence.md)
 
-### Flow analytics (*unreleased*)
+### Flow analytics
 
 - UDP collector for NetFlow v5, NetFlow v9, IPFIX and sFlow v5; one port accepts all four. Off until
   `NOCTOWER_FLOW_LISTEN` is set.
@@ -84,23 +88,32 @@ Items marked **partial** work but have documented gaps (see [Current limitations
   EWMA baseline; hysteresis, deduplication, recovery and maintenance windows.
 - Incidents with acknowledge, assign, notes and resolve.
 - Webhook (HMAC-signed), Slack, Discord, Microsoft Teams, Telegram and email, with retries and a delivery log.
-- *Unreleased:* **alert correlation.** A per-tenant dependency graph built from monitor dependencies (several parents
+- **Alert correlation.** A per-tenant dependency graph built from monitor dependencies (several parents
   allowed), monitors pointed at an enrolled SNMP device, and LLDP/CDP links oriented away from chosen core devices.
   When every path from a node runs into a down node, its alerts attach to the root-cause incident and only the root
   notifies, listing them. Alerts still failing after the root recovers are notified on their own.
   [Alert correlation](docs/correlation.md)
-- *Unreleased:* **Jira and ServiceNow tickets.** Jira Cloud (email and API token), Jira Server/Data Center (personal
+- **Escalation policies and on-call schedules.** Multi-step escalation chains with repeat counts, weekly/daily on-call
+  rotations, temporary overrides, and automatic escalation on unacknowledged incidents (stopped on ack/resolve).
+  [Escalations](docs/escalations.md)
+- **Jira and ServiceNow tickets.** Jira Cloud (email and API token), Jira Server/Data Center (personal
   access token) and ServiceNow (basic auth or OAuth token). Opening an incident files a ticket; acknowledgements,
   assignments and notes become comments; resolving the incident transitions or resolves the ticket. Delivery is
   asynchronous with retries, a reconciler and a correlation key that prevents duplicate tickets.
   [Ticket integrations](docs/tickets.md)
 
-### Reports
+### Reports and capacity forecasting
 
-- SLA per monitor and per tenant over any range, with CSV export. Gaps count as unavailable and coverage is shown next
-  to availability, so a quiet probe can't look like 100 % uptime.
+- SLA per monitor and per tenant over any range, with CSV and pure-Go server-side **PDF** export. Gaps count as
+  unavailable and coverage is shown next to availability, so a quiet probe can't look like 100 % uptime.
 - ISP evidence report: availability, worst loss periods, incidents, MTR route changes and stated limitations,
-  printable to PDF from the browser.
+  downloadable as **PDF** or printable from the browser.
+- **Scheduled email reports:** daily, weekly, or monthly SLA/ISP PDF digests delivered through encrypted SMTP settings
+  checked against the destination policy. [Reports](docs/reports.md)
+- **Capacity forecasting** (plain statistics, no AI/ML): linear regression with iterative weekly seasonality over stored
+  interface/bandwidth, CPU, memory, and disk history showing when a link or device reaches 80% / 100% (or honestly
+  reporting `"not enough data"` when history is too short or sparse), with device view, CSV/PDF report, and threshold
+  alert rules. [Capacity forecasting](docs/capacity-forecasting.md)
 
 ### Identity, access and audit
 
@@ -108,7 +121,7 @@ Items marked **partial** work but have documented gaps (see [Current limitations
   their owner's role.
 - Argon2id passwords, TOTP two-factor with recovery codes, session management, lockout, CSRF protection and an audit
   log.
-- *Unreleased:* **single sign-on**, configured per tenant. SAML 2.0, service-provider initiated, with responses
+- **Single sign-on**, configured per tenant. SAML 2.0, service-provider initiated, with responses
   verified by crewjam/saml and goxmldsig (signature, issuer, audience, destination, validity window, request ID,
   replay). LDAP / Active Directory over ldaps or StartTLS, with an RFC 4515-escaped user filter and empty passwords
   refused. Group-to-role mapping capped at the configuring admin's role, just-in-time provisioning, and optional
@@ -118,7 +131,7 @@ Items marked **partial** work but have documented gaps (see [Current limitations
 ### Multi-tenancy and MSPs
 
 - Every tenant's data is scoped by tenant; another tenant's object answers 404.
-- *Unreleased:* **MSP hierarchy.** A tenant can be a managed service provider with up to 500 customer tenants, one
+- **MSP hierarchy.** A tenant can be a managed service provider with up to 500 customer tenants, one
   level deep. `msp_admin` and `msp_operator` work in their MSP tenant and can switch into its customers, and no other
   tenant, from a two-factor-verified browser session; switches are audited in both tenants. Includes a customer list
   with roll-up counts, a cross-customer overview and a top-bar tenant switcher. A cross-tenant test generated from the
@@ -134,7 +147,8 @@ Items marked **partial** work but have documented gaps (see [Current limitations
 - Native HTTPS with hybrid post-quantum key exchange (TLS 1.3, X25519MLKEM768) when a certificate is set.
   [Hybrid TLS](docs/post-quantum-tls.md)
 - **Partial:** active/passive high availability with automatic failover. [High availability](docs/high-availability.md)
-- Single-node Kubernetes through a Helm chart or static manifests; backup and restore procedures.
+- Single-node Kubernetes through a Helm chart or static manifests; AES-256-GCM encrypted backup/restore CLI
+  (`noctower backup -out noctower.bak` / `noctower restore -in noctower.bak`).
   [Kubernetes](docs/kubernetes.md) · [Disaster recovery](docs/disaster-recovery.md)
 
 ## Architecture
@@ -197,11 +211,22 @@ Details: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-You need Docker with Compose v2.
+**Run the published container image** (multi-arch `linux/amd64` and `linux/arm64` on GHCR):
 
 ```bash
-git clone https://github.com/mansgaming712-hue/noctower.git
-cd noctower
+docker run -d --name noctower \
+  -p 127.0.0.1:8080:8080 \
+  -v noctower-data:/data \
+  ghcr.io/mansgaming712-hue/noctower:0.4.0
+```
+
+For Helm, point the chart at the published image with `--set image.repository=ghcr.io/mansgaming712-hue/noctower --set image.tag=0.4.0`.
+
+**Or build with Docker Compose v2:**
+
+```bash
+git clone https://github.com/mansgaming712-hue/NocTower.git
+cd NocTower
 docker compose up -d --build
 ```
 
