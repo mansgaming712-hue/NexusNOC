@@ -1,9 +1,23 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { ApiError, del, post } from "../lib/api";
 import { useGet } from "../lib/hooks";
+import { useSession } from "../lib/session";
 import { dateTime } from "../lib/format";
 import { t } from "../lib/i18n";
-import { Async, Card, Empty, PageHead, Pill, Seg } from "../components/ui";
+import { Async, Card, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
 import { Table } from "../components/Table";
+
+interface DevlogRule {
+  id: number;
+  name: string;
+  kind: "any" | "syslog" | "trap";
+  max_severity: number;
+  host_pattern: string;
+  message_regex: string;
+  alert_severity: string;
+  cooldown_s: number;
+  enabled: boolean;
+}
 
 interface Varbind {
   oid: string;
@@ -47,12 +61,46 @@ function severityStatus(s: number): string {
 }
 
 export function DeviceLogsPage() {
+  const s = useSession();
+  const write = s.can("alerts:write");
   const [kind, setKind] = useState<"" | "syslog" | "trap">("");
   const [level, setLevel] = useState<"any" | "warning" | "error">("any");
+  const [showRule, setShowRule] = useState(false);
+  const [rName, setRName] = useState("");
+  const [rKind, setRKind] = useState<"any" | "syslog" | "trap">("any");
+  const [rMaxSev, setRMaxSev] = useState("4");
+  const [rHost, setRHost] = useState("");
+  const [rRegex, setRRegex] = useState("");
+  const [rAlertSev, setRAlertSev] = useState("warning");
+  const [rErr, setRErr] = useState("");
   const max = level === "error" ? 3 : level === "warning" ? 4 : -1;
   const q = useGet<DeviceEvents>(
     `/api/v1/device-events?limit=200&max_severity=${max}${kind ? `&kind=${kind}` : ""}`,
   );
+  const rulesQ = useGet<DevlogRule[]>("/api/v1/devlog-rules");
+
+  async function saveRule(e: FormEvent) {
+    e.preventDefault();
+    setRErr("");
+    try {
+      await post("/api/v1/devlog-rules", {
+        name: rName,
+        kind: rKind,
+        max_severity: Number(rMaxSev),
+        host_pattern: rHost,
+        message_regex: rRegex,
+        alert_severity: rAlertSev,
+        cooldown_s: 300,
+      });
+      setShowRule(false);
+      setRName("");
+      setRHost("");
+      setRRegex("");
+      rulesQ.reload();
+    } catch (e2) {
+      setRErr((e2 as ApiError).message);
+    }
+  }
   return (
     <>
       <PageHead
@@ -100,7 +148,7 @@ export function DeviceLogsPage() {
               {d.events.length === 0 ? (
                 <Empty title={t("No messages yet")}>
                   {t(
-                    "Only enrolled SNMP devices are heard. Traps must use the device's SNMP v2c community.",
+                    "Only enrolled SNMP devices are heard. Traps accept SNMPv2c communities and SNMPv3 authPriv credentials.",
                   )}
                 </Empty>
               ) : (
@@ -155,6 +203,122 @@ export function DeviceLogsPage() {
           </>
         )}
       </Async>
+      <Card
+        title="Syslog & trap alert rules"
+        flush
+        right={
+          write && (
+            <button className="btn sm primary" onClick={() => setShowRule(true)}>
+              New rule
+            </button>
+          )
+        }
+      >
+        <Async q={rulesQ}>
+          {(rules) =>
+            rules.length === 0 ? (
+              <Empty title="No syslog or trap alert rules">
+                Create a rule to turn matching syslog messages or SNMP traps into correlated incidents.
+              </Empty>
+            ) : (
+              <Table label="Syslog and trap alert rules">
+                <thead>
+                  <tr>
+                    <th>Rule</th>
+                    <th>Type</th>
+                    <th>Max severity</th>
+                    <th>Host / Regex</th>
+                    <th>Alert severity</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rules.map((r) => (
+                    <tr key={r.id}>
+                      <td className="name">{r.name}</td>
+                      <td>{r.kind}</td>
+                      <td>{SEVERITY[r.max_severity] ?? r.max_severity}</td>
+                      <td className="mono small">
+                        {r.host_pattern || "*"} {r.message_regex ? `· /${r.message_regex}/` : ""}
+                      </td>
+                      <td>
+                        <Pill status={r.alert_severity === "critical" ? "down" : r.alert_severity === "warning" ? "degraded" : "up"}>
+                          {r.alert_severity}
+                        </Pill>
+                      </td>
+                      <td>
+                        {write && (
+                          <button
+                            className="btn sm danger"
+                            onClick={async () => {
+                              await del(`/api/v1/devlog-rules/${r.id}`);
+                              rulesQ.reload();
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )
+          }
+        </Async>
+      </Card>
+      {showRule && (
+        <Modal
+          title="New syslog / trap alert rule"
+          onClose={() => setShowRule(false)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setShowRule(false)}>
+                Cancel
+              </button>
+              <button className="btn primary" form="dlr-form">
+                Save rule
+              </button>
+            </>
+          }
+        >
+          <form id="dlr-form" className="form two" onSubmit={saveRule}>
+            {rErr && <div className="err field full">{rErr}</div>}
+            <Field label="Name" full>
+              <input required value={rName} onChange={(e) => setRName(e.target.value)} placeholder="BGP neighbor down" />
+            </Field>
+            <Field label="Type">
+              <select value={rKind} onChange={(e) => setRKind(e.target.value as "any" | "syslog" | "trap")}>
+                <option value="any">Any</option>
+                <option value="syslog">Syslog</option>
+                <option value="trap">Trap</option>
+              </select>
+            </Field>
+            <Field label="Max severity">
+              <select value={rMaxSev} onChange={(e) => setRMaxSev(e.target.value)}>
+                {SEVERITY.map((lbl, i) => (
+                  <option key={i} value={i}>
+                    {i} - {lbl}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Host contains">
+              <input value={rHost} onChange={(e) => setRHost(e.target.value)} placeholder="core" />
+            </Field>
+            <Field label="Message regex">
+              <input value={rRegex} onChange={(e) => setRRegex(e.target.value)} placeholder="BGP.*down" />
+            </Field>
+            <Field label="Alert severity">
+              <select value={rAlertSev} onChange={(e) => setRAlertSev(e.target.value)}>
+                <option value="critical">Critical</option>
+                <option value="warning">Warning</option>
+                <option value="info">Info</option>
+              </select>
+            </Field>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }

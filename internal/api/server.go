@@ -161,6 +161,9 @@ func New(s *Server) *Server {
 	}
 	if s.DevLog == nil && s.Store != nil && s.SNMP != nil {
 		s.DevLog = &devlog.Receiver{DB: s.Store.DB, Sources: s.SNMP.Sources, Retention: s.Cfg.RawRetention, Log: s.Log}
+		if s.Alerts != nil {
+			s.DevLog.OnEvent = s.Alerts.ObserveDeviceEvent
+		}
 	}
 	if s.Flows == nil && s.Store != nil {
 		db := s.Store.DB
@@ -733,6 +736,11 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/routing/{kind}", auth.PermRead, false, s.routingLookup, ""},
 		{"GET", "/api/v1/snmp/devices", auth.PermRead, false, s.snmpList, ""},
 		{"GET", "/api/v1/device-events", auth.PermRead, false, s.deviceEvents, ""},
+		{"GET", "/api/v1/devlog-rules", auth.PermRead, false, s.listDevlogRules, ""},
+		{"POST", "/api/v1/devlog-rules", auth.PermAlertsWrite, false, s.createDevlogRule, ""},
+		{"GET", "/api/v1/devlog-rules/{id}", auth.PermRead, false, s.getDevlogRule, ""},
+		{"PUT", "/api/v1/devlog-rules/{id}", auth.PermAlertsWrite, false, s.updateDevlogRule, ""},
+		{"DELETE", "/api/v1/devlog-rules/{id}", auth.PermAlertsWrite, false, s.deleteDevlogRule, ""},
 		{"GET", "/api/v1/flows/exporters", auth.PermRead, false, s.flowExporters, ""},
 		{"POST", "/api/v1/flows/exporters", auth.PermSNMPManage, false, s.createFlowExporter, "session"},
 		{"PUT", "/api/v1/flows/exporters/{id}", auth.PermSNMPManage, false, s.updateFlowExporter, "session"},

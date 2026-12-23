@@ -76,3 +76,21 @@ authentication, so anyone who can send UDP from a device's address can add messa
 management network. Messages don't open incidents or trigger alert rules yet. Drop and storage counters are in
 `/metrics` as `noctower_device_events_*`.
 
+
+## SNMPv3 traps and syslog/trap alert rules
+
+The UDP trap receiver (`NOCTOWER_TRAP_ADDR`) accepts SNMPv1, SNMPv2c (matching the enrolled device's community), and
+SNMPv3 `authPriv` traps (SHA-256 authentication + AES privacy, using the enrolled device's existing AES-256-GCM sealed
+USM credentials). Packets with wrong credentials, downgraded security levels (`noAuthNoPriv` / `authNoPriv`), or
+unenrolled source addresses are dropped and counted.
+
+Under **Monitor -> Logs and traps** (or `/api/v1/devlog-rules`), create alert rules matching incoming syslog messages
+and/or SNMP traps by:
+
+- `kind`: `any`, `syslog`, or `trap`
+- `max_severity`: `0` (Emergency) through `7` (Debug)
+- `device_id` or case-insensitive `host_pattern` substring match on source IP or device name
+- `message_regex`: Go RE2 pattern matched against message text and trap varbinds (`OID=value`)
+
+Matched events open deduplicated incidents with `snmp_device_id` set, feeding directly into maintenance windows,
+topology-based alert correlation, notification channels, ticket integrations, and escalation policies.

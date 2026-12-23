@@ -64,6 +64,7 @@ var isoKind = map[string]string{
 	"sites": "site", "users": "user", "tokens": "token", "tenants": "tenant", "agents": "agent",
 	"exporters": "exporter", "ticket-integrations": "ticketint",
 	"schedules": "schedule", "overrides": "override", "escalations": "escalation",
+	"devlog-rules": "devlogrule",
 }
 
 type isoIDs map[string]int64
@@ -110,6 +111,9 @@ var isoBodies = map[string]func(isoIDs) any{
 	"PUT /api/v1/escalations/{id}": func(ids isoIDs) any {
 		return map[string]any{"name": "edited-esc", "repeat_count": 0, "enabled": true,
 			"steps": []map[string]any{{"delay_min": 5, "target_kind": "channel", "target_id": ids["channel"]}}}
+	},
+	"PUT /api/v1/devlog-rules/{id}": func(ids isoIDs) any {
+		return map[string]any{"name": "edited-dlr", "kind": "syslog", "max_severity": 3, "alert_severity": "critical", "device_id": ids["device"], "channel_ids": []int64{ids["channel"]}}
 	},
 }
 
@@ -181,6 +185,17 @@ var isoCreate = map[string]struct {
 			return map[string]any{"name": "planted-esc", "steps": []map[string]any{{"delay_min": 5, "target_kind": "user", "target_id": ids["user"]}}}
 		},
 	}},
+	"POST /api/v1/devlog-rules": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-dlr", "kind": "syslog", "max_severity": 3, "alert_severity": "warning", "device_id": ids["device"]}
+		},
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-dlr", "kind": "trap", "max_severity": 4, "alert_severity": "warning", "channel_ids": []int64{ids["channel"]}}
+		},
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-dlr", "kind": "any", "max_severity": 4, "alert_severity": "warning", "escalation_policy_id": ids["escalation"]}
+		},
+	}},
 	"POST /api/v1/maintenance": {probes: []func(isoIDs) any{
 		func(ids isoIDs) any {
 			start := time.Now().Add(time.Hour).UnixMilli()
@@ -248,7 +263,7 @@ var isoListsWithMarker = []string{
 	"/api/v1/snmp/devices", "/api/v1/device-events", "/api/v1/auth/me",
 	"/api/v1/sso", "/api/v1/flows/exporters", "/api/v1/flows/top", "/api/v1/correlation/graph",
 	"/api/v1/ticket-integrations", "/api/v1/ticket-deliveries",
-	"/api/v1/oncall/schedules", "/api/v1/escalations",
+	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules",
 }
 
 func isoTicketSettings() map[string]any {
@@ -362,6 +377,8 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 	create("override", "/api/v1/oncall/schedules/"+ids.s("schedule")+"/overrides", map[string]any{"label": tag + " override", "channel_id": ids["channel"], "start_ms": ovStart, "end_ms": ovStart + 3_600_000})
 	create("escalation", "/api/v1/escalations", map[string]any{"name": tag + " escalation", "repeat_count": 0, "enabled": true,
 		"steps": []map[string]any{{"delay_min": 5, "target_kind": "schedule", "target_id": ids["schedule"]}}})
+	create("devlogrule", "/api/v1/devlog-rules", map[string]any{"name": tag + " devlogrule", "kind": "any", "max_severity": 4,
+		"alert_severity": "warning", "device_id": ids["device"], "channel_ids": []int64{ids["channel"]}, "escalation_policy_id": ids["escalation"]})
 	// The tenant's single sign-on configuration (one per tenant; the last seed wins).
 	code, b, _ = w.aAdmin.do("PUT", "/api/v1/sso", map[string]any{
 		"saml": map[string]any{},

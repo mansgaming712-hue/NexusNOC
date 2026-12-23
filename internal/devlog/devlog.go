@@ -86,7 +86,9 @@ type Metrics struct {
 type Receiver struct {
 	DB *sql.DB
 	// Sources lists the enrolled devices that may send to this server.
-	Sources   func(context.Context) ([]snmp.Source, error)
+	Sources func(context.Context) ([]snmp.Source, error)
+	// OnEvent is called after an event is persisted so alert rules can evaluate it.
+	OnEvent   func(ctx context.Context, tenantID int64, ev Event)
 	Retention time.Duration
 	TenantCap int           // newest events kept per tenant; default 100000
 	Refresh   time.Duration // how often Sources is reread; default 30s
@@ -330,46 +332,72 @@ func (r *Receiver) Handle(kind string, addr netip.Addr, pkt []byte) bool {
 			return false
 		}
 		ev.Severity, ev.Facility, ev.Message = sev, fac, msg
-		ev.tenant, ev.Device = devs[0].Tenant, devs[0].Device
+		ev.tenant, ev.Device, ev.DeviceName = devs[0].Tenant, devs[0].Device, devs[0].Name
 	case KindTrap:
 		v, community, ok := peekHeader(pkt)
 		switch {
 		case v == int(gosnmp.Version3):
-			r.M.Unsupported.Add(1)
-			return false
+			var dev *snmp.Source
+			var parsed Trap
+			var matched bool
+			for i := range devs {
+				if devs[i].V3 == nil {
+					continue
+				}
+				t, err := ParseTrapV3(pkt, *devs[i].V3)
+				if err == nil {
+					dev, parsed, matched = &devs[i], t, true
+					break
+				}
+				if errors.Is(err, ErrUnsupported) {
+					r.M.Unsupported.Add(1)
+					return false
+				}
+			}
+			if !matched {
+				r.M.BadCommunity.Add(1)
+				return false
+			}
+			if !r.allow(kind, addr) {
+				r.M.RateLimited.Add(1)
+				return false
+			}
+			ev.Severity, ev.Facility, ev.Message, ev.Detail = parsed.Severity, -1, parsed.Message, parsed.Varbinds
+			ev.tenant, ev.Device, ev.DeviceName = dev.Tenant, dev.Device, dev.Name
 		case !ok || (v != int(gosnmp.Version1) && v != int(gosnmp.Version2c)):
 			r.M.Malformed.Add(1)
 			return false
-		}
-		var dev *snmp.Source
-		for i := range devs {
-			if match(devs[i].Community, community) {
-				dev = &devs[i]
-				break
+		default:
+			var dev *snmp.Source
+			for i := range devs {
+				if match(devs[i].Community, community) {
+					dev = &devs[i]
+					break
+				}
 			}
+			if dev == nil {
+				r.M.BadCommunity.Add(1)
+				return false
+			}
+			if !r.allow(kind, addr) {
+				r.M.RateLimited.Add(1)
+				return false
+			}
+			t, err := ParseTrap(pkt)
+			switch {
+			case errors.Is(err, ErrUnsupported):
+				r.M.Unsupported.Add(1)
+				return false
+			case err != nil:
+				r.M.Malformed.Add(1)
+				return false
+			case !match(dev.Community, []byte(t.Community)):
+				r.M.BadCommunity.Add(1)
+				return false
+			}
+			ev.Severity, ev.Facility, ev.Message, ev.Detail = t.Severity, -1, t.Message, t.Varbinds
+			ev.tenant, ev.Device, ev.DeviceName = dev.Tenant, dev.Device, dev.Name
 		}
-		if dev == nil {
-			r.M.BadCommunity.Add(1)
-			return false
-		}
-		if !r.allow(kind, addr) {
-			r.M.RateLimited.Add(1)
-			return false
-		}
-		t, err := ParseTrap(pkt)
-		switch {
-		case errors.Is(err, ErrUnsupported):
-			r.M.Unsupported.Add(1)
-			return false
-		case err != nil:
-			r.M.Malformed.Add(1)
-			return false
-		case !match(dev.Community, []byte(t.Community)):
-			r.M.BadCommunity.Add(1)
-			return false
-		}
-		ev.Severity, ev.Facility, ev.Message, ev.Detail = t.Severity, -1, t.Message, t.Varbinds
-		ev.tenant, ev.Device = dev.Tenant, dev.Device
 	default:
 		return false
 	}
@@ -444,6 +472,7 @@ func (r *Receiver) insert(ctx context.Context, batch []Event) error {
 	}
 	defer st.Close()
 	n := int64(0)
+	var stored []Event
 	for _, ev := range batch {
 		d, err := json.Marshal(ev.Detail)
 		if err != nil {
@@ -455,11 +484,17 @@ func (r *Receiver) insert(ctx context.Context, batch []Event) error {
 		}
 		c, _ := res.RowsAffected()
 		n += c
+		if c > 0 && r.OnEvent != nil {
+			stored = append(stored, ev)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	r.M.Stored.Add(n)
+	for _, ev := range stored {
+		r.OnEvent(ctx, ev.tenant, ev)
+	}
 	return nil
 }
 
@@ -739,6 +774,52 @@ func ParseTrap(b []byte) (t Trap, err error) {
 	if err != nil {
 		return t, err
 	}
+	return buildTrap(pkt)
+}
+
+// ParseTrapV3 authenticates, decrypts, and decodes an SNMPv3 authPriv trap
+// using the device's stored USM credential (SHA-256 + AES, matching polling).
+// Packets without both authentication and privacy flags are refused.
+func ParseTrapV3(b []byte, cred snmp.Credential) (t Trap, err error) {
+	if peekVersion(b) != int(gosnmp.Version3) {
+		return t, errors.New("not an SNMPv3 message")
+	}
+	if cred.Version != "3" || cred.User == "" || len(cred.Auth) < 8 || len(cred.Privacy) < 8 {
+		return t, errors.New("invalid SNMPv3 credential")
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			t, err = Trap{}, fmt.Errorf("decoding v3 trap: %v", p)
+		}
+	}()
+	cp := append([]byte(nil), b...)
+	g := &gosnmp.GoSNMP{
+		Version:       gosnmp.Version3,
+		SecurityModel: gosnmp.UserSecurityModel,
+		MsgFlags:      gosnmp.AuthPriv,
+		SecurityParameters: &gosnmp.UsmSecurityParameters{
+			UserName:                 cred.User,
+			AuthenticationProtocol:   gosnmp.SHA256,
+			AuthenticationPassphrase: cred.Auth,
+			PrivacyProtocol:          gosnmp.AES,
+			PrivacyPassphrase:        cred.Privacy,
+		},
+	}
+	pkt, err := g.UnmarshalTrap(cp, false)
+	if err != nil {
+		return t, err
+	}
+	if pkt.MsgFlags&(gosnmp.AuthNoPriv|gosnmp.AuthPriv) != gosnmp.AuthPriv {
+		return t, errors.New("SNMPv3 trap must use authPriv")
+	}
+	usm, ok := pkt.SecurityParameters.(*gosnmp.UsmSecurityParameters)
+	if !ok || subtle.ConstantTimeCompare([]byte(usm.UserName), []byte(cred.User)) != 1 {
+		return t, errors.New("SNMPv3 user mismatch")
+	}
+	return buildTrap(pkt)
+}
+
+func buildTrap(pkt *gosnmp.SnmpPacket) (t Trap, err error) {
 	if pkt.IsInform || pkt.PDUType == gosnmp.InformRequest {
 		return Trap{}, ErrUnsupported
 	}
@@ -750,7 +831,7 @@ func ParseTrap(b []byte) (t Trap, err error) {
 		} else {
 			oid = fmt.Sprintf("%s.0.%d", pkt.Enterprise, pkt.SpecificTrap)
 		}
-	case pkt.Version == gosnmp.Version2c && pkt.PDUType == gosnmp.SNMPv2Trap:
+	case (pkt.Version == gosnmp.Version2c || pkt.Version == gosnmp.Version3) && pkt.PDUType == gosnmp.SNMPv2Trap:
 		for _, v := range pkt.Variables {
 			if v.Name == snmpTrapOID {
 				if s, ok := v.Value.(string); ok {

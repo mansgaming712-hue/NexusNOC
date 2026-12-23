@@ -406,18 +406,19 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // Source is an enrolled device as a trap or syslog sender: who it belongs to
-// and the v2c community it must present on traps.
+// and the credential it must present on traps (v2c community or v3 authPriv).
 type Source struct {
 	Tenant    int64
 	Device    int64
 	Name      string
 	Address   string
 	Version   string
-	Community string // v2c only; empty when the credential can't be read
+	Community string      // v2c only; empty when the credential can't be read
+	V3        *Credential // v3 only; nil when the credential can't be read
 }
 
 // Sources lists every enrolled device that is still inside its tenant's
-// managed scope, with its unsealed v2c community.
+// managed scope, with its unsealed v2c community or v3 authPriv credential.
 func (s *Service) Sources(ctx context.Context) ([]Source, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT tenant_id,id,name,address,port,version,sealed FROM snmp_devices ORDER BY id`)
 	if err != nil {
@@ -436,11 +437,16 @@ func (s *Service) Sources(ctx context.Context) ([]Source, error) {
 		if !s.allowed(src.Tenant, src.Address) {
 			continue
 		}
-		if src.Version == "2c" && s.Box != nil {
+		if s.Box != nil {
 			if raw, err := s.Box.Open(sealed, aad(src.Tenant, src.Device, c)); err == nil {
 				var cred Credential
-				if json.Unmarshal([]byte(raw), &cred) == nil && cred.Version == "2c" {
-					src.Community = cred.Community
+				if json.Unmarshal([]byte(raw), &cred) == nil {
+					if src.Version == "2c" && cred.Version == "2c" {
+						src.Community = cred.Community
+					} else if src.Version == "3" && cred.Version == "3" {
+						cp := cred
+						src.V3 = &cp
+					}
 				}
 			}
 		}

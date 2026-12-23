@@ -351,7 +351,7 @@ export const ID: Record<string, string> = {
   "Error and worse": "Galat ke atas",
   "The syslog and trap listeners are off. An administrator turns them on with NOCTOWER_SYSLOG_ADDR and NOCTOWER_TRAP_ADDR.": "Penerima syslog dan trap sedang mati. Administrator menyalakannya dengan NOCTOWER_SYSLOG_ADDR dan NOCTOWER_TRAP_ADDR.",
   "No messages yet": "Belum ada pesan",
-  "Only enrolled SNMP devices are heard. Traps must use the device's SNMP v2c community.": "Hanya perangkat SNMP terdaftar yang didengar. Trap harus memakai community SNMP v2c perangkat itu.",
+  "Only enrolled SNMP devices are heard. Traps accept SNMPv2c communities and SNMPv3 authPriv credentials.": "Hanya perangkat SNMP terdaftar yang didengar. Trap menerima community SNMPv2c dan kredensial SNMPv3 authPriv.",
   "When": "Waktu",
   "Device": "Perangkat",
   "Message": "Pesan",
