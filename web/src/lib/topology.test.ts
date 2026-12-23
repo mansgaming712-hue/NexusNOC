@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTopology, deviceStatus, portLabel, type TopoDevice } from "./topology";
+import { buildTopology, deviceStatus, edgeUtilLevel, portLabel, type TopoDevice } from "./topology";
 
 const hex = (s: string) => [...s].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
 
@@ -68,5 +68,35 @@ describe("topology map", () => {
     expect(m.nodes.filter((n) => n.deviceId === undefined)).toHaveLength(4);
     expect(m.edges).toHaveLength(4);
     expect(m.nodes.find((n) => n.key === "lldp:1:3" || n.key === "n:lldp:1:3")!.label).toBe("Unnamed neighbor");
+  });
+
+  it("classifies live link status and utilization thresholds", () => {
+    expect(edgeUtilLevel("down", 95, 95)).toBe("down");
+    expect(edgeUtilLevel("up", 82, 10)).toBe("high");
+    expect(edgeUtilLevel("up", 20, 65)).toBe("med");
+    expect(edgeUtilLevel("up", 12, 15)).toBe("low");
+    expect(edgeUtilLevel("up", null, null)).toBe("low");
+    expect(edgeUtilLevel("unknown", null, null)).toBe("unknown");
+  });
+
+  it("groups devices by site and preserves positions across refreshes", () => {
+    const a = device(1, "core-a", {
+      site_id: 10,
+      site_name: "Site Alpha",
+      neighbors: [{ local_port: 1, chassis_type: 4, chassis_id_hex: "001122aabbcc", port_type: 5, port_id_hex: hex("Gi0/1"), system_name: "leaf-a", interface: "Gi1/0/1", oper_status: 1, in_pct: 88, out_pct: 20, if_index: 1 }],
+    });
+    const b = device(2, "core-b", { site_id: 20, site_name: "Site Beta" });
+    const first = buildTopology([a, b], { groupBySite: true });
+    expect(first.sites.map((s) => s.name)).toEqual(["Site Alpha", "Site Beta"]);
+    const edge = first.edges[0];
+    expect(edge).toMatchObject({ protocol: "LLDP", utilLevel: "high", ifIndex: 1, localPort: "Gi1/0/1" });
+
+    // Preserve previous positions when a new device joins on refresh.
+    const prev = new Map(first.nodes.map((n) => [n.key, { x: n.x, y: n.y }]));
+    const c = device(3, "core-c", { site_id: 20, site_name: "Site Beta" });
+    const refreshed = buildTopology([a, b, c], { groupBySite: true, prevPositions: prev });
+    const d1Before = first.nodes.find((n) => n.key === "d1")!;
+    const d1After = refreshed.nodes.find((n) => n.key === "d1")!;
+    expect([d1After.x, d1After.y]).toEqual([d1Before.x, d1Before.y]);
   });
 });

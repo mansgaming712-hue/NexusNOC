@@ -8,9 +8,9 @@ import { ActiveScan, Discovery, ScheduledScans } from "./Discovery";
 import { useSession } from "../lib/session";
 import { Table } from "../components/Table";
 
-interface Neighbor { local_port: number; chassis_type: number; chassis_id_hex: string; port_type: number; port_id_hex: string; system_name?: string }
+interface Neighbor { local_port: number; chassis_type: number; chassis_id_hex: string; port_type: number; port_id_hex: string; system_name?: string; interface?: string; oper_status?: number; in_pct?: number | null; out_pct?: number | null; if_index?: number }
 interface CDP {if_index:number;device_id:string;remote_port:string;platform?:string;interface?:string;oper_status?:number;in_pct:number|null;out_pct:number|null}
-interface Device {active_incidents:number;cdp_neighbors:CDP[]|null; id: number; name: string; address: string; poll_state: string; observed_ms: number; neighbors: Neighbor[] | null }
+interface Device {active_incidents:number;cdp_neighbors:CDP[]|null; id: number; site_id?: number | null; site_name?: string; name: string; address: string; poll_state: string; observed_ms: number; neighbors: Neighbor[] | null }
 interface Item { kind: "snmp" | "monitor" | "mtr"; id: number; name: string; target: string }
 const paths = {snmp:"snmp", monitor:"monitors", mtr:"mtr"};
 

@@ -39,6 +39,7 @@ type Service struct {
 type Device struct {
 	Config
 	ID        int64     `json:"id"`
+	SiteID    *int64    `json:"site_id,omitempty"`
 	Version   string    `json:"version"`
 	State     string    `json:"state"`
 	Attempted int64     `json:"attempted_ms"`
@@ -46,10 +47,10 @@ type Device struct {
 	Snapshot  *Snapshot `json:"snapshot,omitempty"`
 }
 
-const columns = "id,name,address,port,interval_s,timeout_s,retries,walk_mode,version,state,attempted_ms,measured_ms"
+const columns = "id,site_id,name,address,port,interval_s,timeout_s,retries,walk_mode,version,state,attempted_ms,measured_ms"
 
 func dest(d *Device) []any {
-	return []any{&d.ID, &d.Name, &d.Address, &d.Port, &d.Interval, &d.Timeout, &d.Retries, &d.WalkMode, &d.Version, &d.State, &d.Attempted, &d.Measured}
+	return []any{&d.ID, &d.SiteID, &d.Name, &d.Address, &d.Port, &d.Interval, &d.Timeout, &d.Retries, &d.WalkMode, &d.Version, &d.State, &d.Attempted, &d.Measured}
 }
 func aad(t, id int64, c Config) string {
 	return fmt.Sprintf("snmp/%d/%d/%s/%d", t, id, c.Address, c.Port)
@@ -133,6 +134,9 @@ func (s *Service) change(ctx context.Context, q string, args ...any) error {
 		return store.ErrNotFound
 	}
 	return err
+}
+func (s *Service) SetSite(ctx context.Context, t, id int64, siteID *int64) error {
+	return s.change(ctx, "UPDATE snmp_devices SET site_id=? WHERE tenant_id=? AND id=?", siteID, t, id)
 }
 func (s *Service) Delete(ctx context.Context, t, id int64) error {
 	err := s.change(ctx, "DELETE FROM snmp_devices WHERE tenant_id=? AND id=?", t, id)

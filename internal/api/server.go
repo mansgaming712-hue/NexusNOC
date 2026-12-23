@@ -772,6 +772,7 @@ func (s *Server) table() []route {
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},
+		{"PUT", "/api/v1/snmp/devices/{id}/site", auth.PermSNMPManage, false, s.snmpSetSite, "session"},
 		{"DELETE", "/api/v1/snmp/devices/{id}", auth.PermSNMPManage, false, s.snmpDelete, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}/interfaces/{index}/hourly", auth.PermRead, false, s.snmpHourly, ""},
 		{"GET", "/api/v1/snmp/devices/{id}/interfaces/{index}/samples", auth.PermRead, false, s.snmpHistory, ""},

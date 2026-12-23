@@ -77,6 +77,7 @@ func (ids isoIDs) s(kind string) string { return strconv.FormatInt(ids[kind], 10
 // so a refusal for another tenant comes from isolation, not from validation.
 var isoBodies = map[string]func(isoIDs) any{
 	"PUT /api/v1/snmp/devices/{id}/credential": func(isoIDs) any { return map[string]string{"version": "2c", "community": "rotated-in-test"} },
+	"PUT /api/v1/snmp/devices/{id}/site":       func(ids isoIDs) any { return map[string]any{"site_id": ids["site"]} },
 	"PUT /api/v1/monitors/{id}/publication":    func(isoIDs) any { return map[string]string{"label": "relabelled"} },
 	"PUT /api/v1/monitors/{id}": func(ids isoIDs) any {
 		return map[string]any{"name": "renamed", "kind": "tcp", "target": "192.0.2.10", "port": 443, "interval_s": 60, "timeout_ms": 1000, "site_id": ids["site"]}
@@ -145,21 +146,25 @@ var isoCreate = map[string]struct {
 	"POST /api/v1/inventory/scans":          {why: "starts a scan in the caller's tenant scope; the body names a CIDR, not an object"},
 	"POST /api/v1/inventory/scan-schedules": {why: "schedules a scan in the caller's tenant scope; the body names a CIDR, not an object"},
 	"POST /api/v1/routing/watches":          {why: "the body names a public prefix, not an object"},
-	"POST /api/v1/snmp/devices":             {why: "the body names an address inside the caller's own target scope"},
-	"POST /api/v1/auth/mfa":                 {why: "verifies the caller's own second factor"},
-	"POST /api/v1/auth/logout":              {why: "ends the caller's own session"},
-	"POST /api/v1/auth/password":            {why: "changes the caller's own password"},
-	"POST /api/v1/auth/mfa/setup":           {why: "the caller's own second factor"},
-	"POST /api/v1/auth/mfa/enable":          {why: "the caller's own second factor"},
-	"POST /api/v1/auth/mfa/disable":         {why: "the caller's own second factor"},
-	"DELETE /api/v1/auth/sessions":          {why: "revokes the caller's own other sessions"},
-	"POST /api/v1/sites":                    {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/mtr":                      {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/channels":                 {why: "creates in the caller's tenant; the body names no object"},
-	"POST /api/v1/tokens":                   {why: "mints a token for the caller in the caller's tenant"},
-	"POST /api/v1/msp/customers":            {why: "creates a customer under the caller's own MSP tenant only"},
-	"POST /api/v1/flows/exporters":          {why: "enrolls an address inside the caller's own target scope; the body names no object"},
-	"POST /api/v1/ticket-integrations":      {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/snmp/devices": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-dev", "address": "192.0.2.99", "site_id": ids["site"], "credential": map[string]string{"version": "2c", "community": "ro"}}
+		},
+	}},
+	"POST /api/v1/auth/mfa":            {why: "verifies the caller's own second factor"},
+	"POST /api/v1/auth/logout":         {why: "ends the caller's own session"},
+	"POST /api/v1/auth/password":       {why: "changes the caller's own password"},
+	"POST /api/v1/auth/mfa/setup":      {why: "the caller's own second factor"},
+	"POST /api/v1/auth/mfa/enable":     {why: "the caller's own second factor"},
+	"POST /api/v1/auth/mfa/disable":    {why: "the caller's own second factor"},
+	"DELETE /api/v1/auth/sessions":     {why: "revokes the caller's own other sessions"},
+	"POST /api/v1/sites":               {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/mtr":                 {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/channels":            {why: "creates in the caller's tenant; the body names no object"},
+	"POST /api/v1/tokens":              {why: "mints a token for the caller in the caller's tenant"},
+	"POST /api/v1/msp/customers":       {why: "creates a customer under the caller's own MSP tenant only"},
+	"POST /api/v1/flows/exporters":     {why: "enrolls an address inside the caller's own target scope; the body names no object"},
+	"POST /api/v1/ticket-integrations": {why: "creates in the caller's tenant; the body names no object"},
 	"PUT /api/v1/sso": {probes: []func(isoIDs) any{
 		// The configuration always belongs to the caller's tenant; a tenant field is not part of the API.
 		func(ids isoIDs) any {

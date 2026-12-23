@@ -1555,13 +1555,20 @@ svg.chart {
 .topo-stats .bad b { color: var(--down); }
 .topo-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 12px; align-items: stretch; }
 .topo-canvas { position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden; display: flex; flex-direction: column; }
-.topo-tools { position: absolute; top: 8px; right: 8px; z-index: 1; display: flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 2px 6px 2px 2px; box-shadow: var(--shadow); }
+.topo-tools { position: absolute; top: 8px; right: 8px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: calc(100% - 16px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 2px 6px 2px 4px; box-shadow: var(--shadow); }
 .topo-svg { position: relative; display: block; width: 100%; height: 520px; cursor: grab; touch-action: none; user-select: none; }
 .topo-svg:active { cursor: grabbing; }
-.topo-edge line { stroke: var(--line-strong); stroke-width: 1.6; transition: stroke 0.15s var(--ease), opacity 0.15s var(--ease); }
-.topo-edge.up line { stroke: var(--up); }
-.topo-edge.down line { stroke: var(--down); stroke-dasharray: 6 4; }
-.topo-edge.hot line { stroke-width: 2.6; }
+.topo-site-box { fill: var(--surface); fill-opacity: 0.55; stroke: var(--line-strong); stroke-dasharray: 6 4; stroke-width: 1.4; }
+.topo-site-label { font-size: 12px; font-weight: 700; fill: var(--text-2); }
+.topo-edge { cursor: pointer; outline: none; }
+.topo-edge line { stroke: var(--line-strong); stroke-width: 1.8; transition: stroke 0.15s var(--ease), opacity 0.15s var(--ease); }
+.topo-edge .topo-edge-hit { stroke: transparent; stroke-width: 14; pointer-events: stroke; }
+.topo-edge.up line, .topo-edge.low line { stroke: var(--up); }
+.topo-edge.med line { stroke: var(--warn); stroke-width: 2.2; }
+.topo-edge.high line { stroke: var(--down); stroke-width: 2.6; }
+.topo-edge.down line { stroke: var(--down); stroke-dasharray: 6 4; stroke-width: 2.2; }
+.topo-edge.hot line { stroke-width: 3; }
+.topo-edge.hot .topo-edge-hit { stroke-width: 14; stroke: transparent; }
 .topo-edge.dim, .topo-node.dim { opacity: 0.22; }
 .topo-edge-label { font-size: 10.5px; fill: var(--text-2); paint-order: stroke; stroke: var(--surface-2); stroke-width: 4px; font-family: var(--mono); }
 .topo-node { cursor: pointer; outline: none; transition: opacity 0.15s var(--ease); }
@@ -1585,7 +1592,11 @@ svg.chart {
 .topo-legend .lg.degraded { border-color: var(--warn); }
 .topo-legend .lg.down { border-color: var(--down); background: var(--down-soft); }
 .topo-legend .lg.neighbor { border-style: dashed; border-color: var(--line-strong); }
-.topo-legend .ll { width: 18px; border-top: 2px dashed var(--down); display: inline-block; }
+.topo-legend .ll { width: 18px; border-top: 2px solid var(--line-strong); display: inline-block; }
+.topo-legend .ll.low { border-top-color: var(--up); }
+.topo-legend .ll.med { border-top-color: var(--warn); border-top-width: 2.5px; }
+.topo-legend .ll.high { border-top-color: var(--down); border-top-width: 3px; }
+.topo-legend .ll.down { border-top: 2px dashed var(--down); }
 .topo-side { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); padding: 14px; max-height: 600px; overflow: auto; }
 .topo-side h3 { margin: 0; font-size: 15px; }
 .topo-side h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }

@@ -36,8 +36,10 @@ interface DeviceHealth {
   chassis: { index: number; manufacturer: string; model: string }[] | null;
   sensors: { index: number; name: string; status: number; value: number | null; unit?: string }[] | null;
 }
+interface SiteOption { id: number; name: string }
 interface Device {
   id: number;
+  site_id?: number | null;
   name: string;
   address: string;
   port: number;
@@ -80,6 +82,7 @@ function PollState({ state }: { state: string }) {
   );
 }
 function CredentialForm({ device, close, saved }: { device?: Device; close: () => void; saved: (id: number) => void }) {
+  const sitesQ = useGet<SiteOption[]>("/api/v1/sites");
   const [version, setVersion] = useState(device?.version ?? "3");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -103,9 +106,11 @@ function CredentialForm({ device, close, saved }: { device?: Device; close: () =
         await put(devices + "/" + device.id + "/credential", credential);
         saved(device.id);
       } else {
+        const siteVal = field("site_id");
         const result = await post<{ id: number }>(devices, {
           name: field("name"),
           address: field("address"),
+          site_id: siteVal ? Number(siteVal) : undefined,
           port: Number(field("port")),
           interval_seconds: Number(field("interval")),
           timeout_seconds: Number(field("timeout")),
@@ -148,6 +153,14 @@ function CredentialForm({ device, close, saved }: { device?: Device; close: () =
               <select name="walk_mode">
                 <option value="bulk">GETBULK</option>
                 <option value="next">GETNEXT</option>
+              </select>
+            </Field>
+            <Field label="Site (optional)">
+              <select name="site_id" defaultValue="">
+                <option value="">Unassigned</option>
+                {(sitesQ.data ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
               </select>
             </Field>
           </>
@@ -391,6 +404,7 @@ function CapacityForecastCard({ deviceId }: { deviceId: number }) {
 }
 export function SNMPDevice({ id }: { id: number }) {
   const q = useGet<Device>(devices + "/" + id, 5000);
+  const sitesQ = useGet<SiteOption[]>("/api/v1/sites");
   const admin = useSession().can("snmp:manage");
   const [filter, setFilter] = useState("");
   const [rotate, setRotate] = useState(false);
@@ -433,6 +447,25 @@ export function SNMPDevice({ id }: { id: number }) {
               <p>
                 {[d.snapshot.system_name, d.snapshot.system_description, d.snapshot.agent_enterprise, d.snapshot.system_object_id].filter(Boolean).join(" · ")}
               </p>
+            )}
+            {admin && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <Field label="Site (topology grouping)">
+                  <select
+                    value={d.site_id ?? ""}
+                    onChange={async (e) => {
+                      const val = e.target.value;
+                      await put(devices + "/" + id + "/site", { site_id: val ? Number(val) : null });
+                      q.reload();
+                    }}
+                  >
+                    <option value="">Unassigned</option>
+                    {(sitesQ.data ?? []).map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
             )}
           </Card>
           {d.snapshot && <HealthCard health={d.snapshot.health} />}

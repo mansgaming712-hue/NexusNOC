@@ -56,9 +56,20 @@ func (s *Server) snmpList(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, d)
 }
+func (s *Server) validTenantSite(r *http.Request, siteID *int64) bool {
+	if siteID == nil {
+		return true
+	}
+	if *siteID <= 0 {
+		return false
+	}
+	var exists int
+	return s.Store.DB.QueryRowContext(r.Context(), `SELECT 1 FROM sites WHERE id=? AND tenant_id=?`, *siteID, getP(r).TenantID).Scan(&exists) == nil
+}
 func (s *Server) snmpEnroll(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		snmp.Config
+		SiteID     *int64          `json:"site_id"`
 		Credential snmp.Credential `json:"credential"`
 	}
 	if !s.snmpMutation(w, r) || !readSNMPSecret(w, r, &in) {
@@ -72,15 +83,52 @@ func (s *Server) snmpEnroll(w http.ResponseWriter, r *http.Request) {
 		bad(w, err.Error())
 		return
 	}
+	if !s.validTenantSite(r, in.SiteID) {
+		bad(w, "site not found")
+		return
+	}
 	id, err := s.SNMP.Enroll(r.Context(), getP(r).TenantID, in.Config, in.Credential)
 	if err != nil {
 		s.snmpError(w, err)
 		return
 	}
+	if in.SiteID != nil {
+		_ = s.SNMP.SetSite(r.Context(), getP(r).TenantID, id, in.SiteID)
+	}
 	s.invalidateCorrelation(getP(r).TenantID)
 	s.audit(r, "snmp.enroll", idStr(id), "success")
 	s.reloadDeviceSources(r)
 	writeJSON(w, 201, map[string]int64{"id": id})
+}
+func (s *Server) snmpSetSite(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r, "id")
+	if !ok {
+		notFound(w)
+		return
+	}
+	if !s.snmpMutation(w, r) {
+		return
+	}
+	if _, err := s.SNMP.Device(r.Context(), getP(r).TenantID, id); err != nil {
+		s.snmpError(w, err)
+		return
+	}
+	var in struct {
+		SiteID *int64 `json:"site_id"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if !s.validTenantSite(r, in.SiteID) {
+		bad(w, "site not found")
+		return
+	}
+	if err := s.SNMP.SetSite(r.Context(), getP(r).TenantID, id, in.SiteID); err != nil {
+		s.snmpError(w, err)
+		return
+	}
+	s.audit(r, "snmp.site", idStr(id), "success")
+	w.WriteHeader(204)
 }
 func (s *Server) snmpDevice(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r, "id")
