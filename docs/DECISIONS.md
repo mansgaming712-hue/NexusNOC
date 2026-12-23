@@ -72,3 +72,49 @@ THIRD_PARTY_LICENSES.md.
 
 No browser was available to capture the real UI. The plan forbids fabricated interfaces, so the README says the media
 aren't recorded yet instead of showing drawings of the product.
+
+## D-014 GitHub noreply email enforced per-repo
+
+Repo-local git config sets `user.name = mansgaming712-hue` and
+`user.email = 235726200+mansgaming712-hue@users.noreply.github.com` (from `gh api user` ID `235726200`) so commits
+never record a personal email address.
+
+## D-015 LF line endings on Windows (`core.autocrlf=false`)
+
+Initial Windows checkout used CRLF, causing `gofmt -l` to flag all Go files and `internal/version`'s regex test to fail.
+Switching repo-local `core.autocrlf` to `false` and normalizing the working tree to LF matches Linux CI cleanly.
+
+## D-016 Windows local verification + GitHub Actions Linux CI
+
+The local Windows host has Go `1.26.11 windows/386` (`GOTOOLCHAIN=auto`), Node `v24.19.0`, npm `11.17.0`, `gitleaks`,
+`ffmpeg`, `python3`, and Git Bash, but no `make`, `docker`, or `gcc`. Local Go builds/tests use `GOARCH=amd64
+CGO_ENABLED=0` (pure-Go `modernc.org/sqlite`); Linux-only checks (`-race`, `snmpd`, `docker compose`, `helm lint`,
+`kind`) run on GitHub Actions CI before tagging and releasing.
+
+## D-017 PR triage for v0.4.0 stabilization
+
+Merged safe green non-breaking PRs (`#37`, `#21`, `#2`). Batched the three CodeQL action updates (`#31`, `#35`, `#36`)
+into `3ec5aa7` so `init`, `autobuild`, and `analyze` stay on matching versions. Batched the five safe Go module updates
+(`#22`, `#23`, `#32`, `#33`, `#34`) into `e5ff3fb`. Closed breaking major frontend toolchain bumps (`#6`, `#7`, `#8`),
+failing React multi-PRs (`#5`, `#9`), and non-LTS Node 25 (`#20`). Closed `#27` (`docs/docker-run`) as superseded by
+the NocTower rename; its published GHCR `docker run` quickstart and Helm image notes will be carried forward under
+`ghcr.io/mansgaming712-hue/noctower:0.4.0`.
+
+## D-018 Historical gitleaks false positive
+
+`gitleaks` flagged commit `3f3e5bb` (`internal/api/api_test.go:30`, `testPassword`) as `generic-api-key`. This is a
+synthetic test fixture password, not a real credential; `scripts/secret-scan.sh` is clean across 262 commits. Tracked
+for review/allowlisting in Phase 3 without rewriting public git history.
+
+## D-019 Phase 2 v0.4.0 scope (including addendum)
+
+Phase 2 implements gaps `a–e` from the release brief plus addendum items `f–g`:
+- `a)` Escalation policies + on-call schedules (rotations and overrides)
+- `b)` Alert rules on syslog messages and SNMP traps + SNMPv3 trap support
+- `c)` Scheduled real server-side PDF SLA / ISP evidence reports via email
+- `d)` Network device config backup (SSH read-only, AES-256-GCM encrypted backups and credentials, versions, diffs, change alerts)
+- `e)` Scheduled discovery rescans of authorized ranges
+- `f)` Capacity forecasting (linear regression + weekly seasonality on interface/bandwidth, CPU, memory, and disk; honest "not enough data" handling; device page + Capacity report + threshold alerts)
+- `g)` Topology map upgrade (inspect existing first; add only missing: live link status and utilization colors, stable auto layout, site grouping, click device/link to open page, PNG/SVG export)
+
+No Google, Microsoft, OIDC, or cloud sign-in will be added.
