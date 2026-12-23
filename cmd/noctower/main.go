@@ -395,6 +395,7 @@ func serve() error {
 	start(func() { engine.RunCorrelation(wctx) })
 	start(func() { engine.RunEscalations(wctx) })
 	start(func() { srv.RunReportSchedules(wctx) })
+	start(func() { srv.ConfigBackups.Run(wctx) })
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("NocTower listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)

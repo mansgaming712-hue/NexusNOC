@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Async, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
+import { ConfigBackupsCard } from "../components/ConfigBackupsCard";
 import { Table } from "../components/Table";
 import { del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
@@ -371,6 +372,7 @@ export function SNMPDevice({ id }: { id: number }) {
             )}
           </Card>
           {d.snapshot && <HealthCard health={d.snapshot.health} />}
+          <ConfigBackupsCard deviceId={id} />
           <Card
             title="Interfaces"
             right={

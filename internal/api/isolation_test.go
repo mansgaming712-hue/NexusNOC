@@ -64,7 +64,7 @@ var isoKind = map[string]string{
 	"sites": "site", "users": "user", "tokens": "token", "tenants": "tenant", "agents": "agent",
 	"exporters": "exporter", "ticket-integrations": "ticketint",
 	"schedules": "schedule", "overrides": "override", "escalations": "escalation",
-	"devlog-rules": "devlogrule", "report-schedules": "reportsched",
+	"devlog-rules": "devlogrule", "report-schedules": "reportsched", "config-backups": "cfgbackup",
 }
 
 type isoIDs map[string]int64
@@ -121,6 +121,10 @@ var isoBodies = map[string]func(isoIDs) any{
 		}}
 	},
 	"POST /api/v1/report-schedules/{id}/run": func(isoIDs) any { return map[string]any{} },
+	"PUT /api/v1/config-backups/{id}": func(ids isoIDs) any {
+		return map[string]any{"command": "show running-config", "interval_hours": 12, "channel_ids": []int64{ids["channel"]}}
+	},
+	"POST /api/v1/config-backups/{id}/pull": func(isoIDs) any { return map[string]any{} },
 }
 
 // isoCreate classifies every write route that has no {id} in its path. probes are
@@ -211,6 +215,14 @@ var isoCreate = map[string]struct {
 			return map[string]any{"name": "planted-rs", "kind": "sla", "cadence": "weekly", "channel_id": ids["channel"]}
 		},
 	}},
+	"POST /api/v1/config-backups": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any {
+			return map[string]any{"device_id": ids["device"], "credential": map[string]any{"username": "ro", "password": "secret-password"}}
+		},
+		func(ids isoIDs) any {
+			return map[string]any{"device_id": 999999, "channel_ids": []int64{ids["channel"]}, "credential": map[string]any{"username": "ro", "password": "secret-password"}}
+		},
+	}},
 	"POST /api/v1/maintenance": {probes: []func(isoIDs) any{
 		func(ids isoIDs) any {
 			start := time.Now().Add(time.Hour).UnixMilli()
@@ -270,6 +282,8 @@ var isoControlWant = map[string][]int{
 	"POST /api/v1/incidents/{id}/tickets": {200, 202, 409},
 	// SMTP host is a documentation domain, so delivery fails cleanly (502) after ownership passes.
 	"POST /api/v1/report-schedules/{id}/run": {200, 502},
+	"POST /api/v1/config-backups/{id}/pull":  {200, 502},
+	"GET /api/v1/config-backups/{id}/diff":   {200, 400},
 }
 
 // isoListsWithMarker are list routes on which the owning tenant must see its
@@ -280,7 +294,7 @@ var isoListsWithMarker = []string{
 	"/api/v1/snmp/devices", "/api/v1/device-events", "/api/v1/auth/me",
 	"/api/v1/sso", "/api/v1/flows/exporters", "/api/v1/flows/top", "/api/v1/correlation/graph",
 	"/api/v1/ticket-integrations", "/api/v1/ticket-deliveries",
-	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules", "/api/v1/report-schedules",
+	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules", "/api/v1/report-schedules", "/api/v1/config-backups",
 }
 
 func isoTicketSettings() map[string]any {
@@ -398,6 +412,8 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 		"alert_severity": "warning", "device_id": ids["device"], "channel_ids": []int64{ids["channel"]}, "escalation_policy_id": ids["escalation"]})
 	create("reportsched", "/api/v1/report-schedules", map[string]any{"name": tag + " reportsched", "kind": "sla", "cadence": "weekly",
 		"email_config": map[string]any{"smtp_host": "smtp.example.com", "smtp_port": 587, "from": "noc@example.com", "to": "ops@example.com"}})
+	create("cfgbackup", "/api/v1/config-backups", map[string]any{"device_id": ids["device"], "ssh_port": 22, "command": "show running-config",
+		"credential": map[string]any{"username": "backup-ro", "password": "a-ssh-password"}})
 	// The tenant's single sign-on configuration (one per tenant; the last seed wins).
 	code, b, _ = w.aAdmin.do("PUT", "/api/v1/sso", map[string]any{
 		"saml": map[string]any{},
@@ -430,6 +446,11 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 	minute := now - now%60_000 - 60_000
 	insert("", "INSERT INTO flow_minutes(tenant_id,exporter_id,ts_ms,src,dst,proto,src_port,dst_port,in_if,out_if,bytes,packets,flows) VALUES(?,?,?,?,'192.0.2.5',6,443,51000,1,2,90000,60,1)",
 		w.a, ids["exporter"], minute, isoMarkAddr)
+	insert("cfgver", "INSERT INTO device_config_snapshots(tenant_id,target_id,device_id,sha256,size_bytes,config_enc,changed,captured_ms) VALUES(?,?,?,'abc',10,'',0,?)",
+		w.a, ids["cfgbackup"], ids["device"], now)
+	if enc, err := w.e.api.Box.Seal(tag+" cfg", fmt.Sprintf("cfgbackup_snap:%d:%d:%d", w.a, ids["cfgbackup"], ids["cfgver"])); err == nil {
+		_, _ = db.Exec("UPDATE device_config_snapshots SET config_enc=? WHERE id=?", enc, ids["cfgver"])
+	}
 	insert("", "INSERT INTO ticket_deliveries(tenant_id,integration_id,incident_id,ts,action,status,attempts,external_key,error) VALUES(?,?,?,?,'create','failed',1,'',?)",
 		w.a, ids["ticketint"], ids["incident"], now, tag+" delivery error")
 	return ids
@@ -509,6 +530,8 @@ func isoPath(t *testing.T, rt route, ids isoIDs) string {
 			out[i] = ids.s(kind)
 		case "{index}":
 			out[i] = "1"
+		case "{ver}":
+			out[i] = ids.s("cfgver")
 		default:
 			if strings.HasPrefix(s, "{") {
 				t.Fatalf("%s %s: unknown path parameter %s; teach isoPath about it", rt.Method, rt.Path, s)
@@ -752,8 +775,14 @@ func TestCrossTenantRouteMatrix(t *testing.T) {
 			ordered = append(ordered, rt)
 		}
 	}
+	delRank := func(p string) int {
+		if strings.HasPrefix(p, "/api/v1/config-backups") {
+			return 100
+		}
+		return strings.Count(p, "/")
+	}
 	sort.SliceStable(deletes, func(i, j int) bool { // sub-resources before their parent
-		return strings.Count(deletes[i].Path, "/") > strings.Count(deletes[j].Path, "/")
+		return delRank(deletes[i].Path) > delRank(deletes[j].Path)
 	})
 	ordered = append(ordered, deletes...)
 	for _, rt := range ordered {

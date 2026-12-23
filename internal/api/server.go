@@ -26,6 +26,7 @@ import (
 
 	"github.com/mansgaming712-hue/noctower/internal/alert"
 	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/cfgbackup"
 	"github.com/mansgaming712-hue/noctower/internal/config"
 	"github.com/mansgaming712-hue/noctower/internal/devlog"
 	"github.com/mansgaming712-hue/noctower/internal/discovery"
@@ -77,6 +78,8 @@ type Server struct {
 	Flows *flow.Collector
 	// Tickets files Jira and ServiceNow tickets for incidents (nil = off).
 	Tickets *ticket.Worker
+	// ConfigBackups pulls encrypted SSH running configs from enrolled devices.
+	ConfigBackups *cfgbackup.Service
 
 	started   time.Time
 	trusted   []netip.Prefix
@@ -169,6 +172,12 @@ func New(s *Server) *Server {
 		db := s.Store.DB
 		s.Flows = &flow.Collector{DB: db, Retention: s.Cfg.RawRetention, TopN: s.Cfg.FlowTopN, Log: s.Log,
 			Exporters: func(ctx context.Context) ([]flow.Exporter, error) { return flow.Enrolled(ctx, db, s.flowAllowed) }}
+	}
+	if s.ConfigBackups == nil && s.Store != nil && s.Box != nil {
+		s.ConfigBackups = &cfgbackup.Service{DB: s.Store.DB, Box: s.Box, PolicyFor: s.policy, Log: s.Log}
+		s.ConfigBackups.OnChange = func(_ context.Context, t cfgbackup.Target, snap cfgbackup.SnapshotMeta, diff cfgbackup.DiffResult) {
+			s.notifyConfigChange(t, snap, diff)
+		}
 	}
 	return s
 }
@@ -748,6 +757,14 @@ func (s *Server) table() []route {
 		{"GET", "/api/v1/flows/exporters/{id}/interfaces", auth.PermRead, false, s.flowInterfaces, ""},
 		{"GET", "/api/v1/flows/top", auth.PermRead, false, s.flowTop, ""},
 		{"GET", "/api/v1/flows/bandwidth", auth.PermRead, false, s.flowBandwidth, ""},
+		{"GET", "/api/v1/config-backups", auth.PermRead, false, s.listConfigBackups, ""},
+		{"POST", "/api/v1/config-backups", auth.PermSNMPManage, false, s.createConfigBackup, "session"},
+		{"GET", "/api/v1/config-backups/{id}", auth.PermRead, false, s.getConfigBackup, ""},
+		{"PUT", "/api/v1/config-backups/{id}", auth.PermSNMPManage, false, s.updateConfigBackup, "session"},
+		{"POST", "/api/v1/config-backups/{id}/pull", auth.PermSNMPManage, false, s.pullConfigBackup, "session"},
+		{"GET", "/api/v1/config-backups/{id}/versions/{ver}", auth.PermRead, false, s.getConfigBackupVersion, ""},
+		{"GET", "/api/v1/config-backups/{id}/diff", auth.PermRead, false, s.diffConfigBackup, ""},
+		{"DELETE", "/api/v1/config-backups/{id}", auth.PermSNMPManage, false, s.deleteConfigBackup, "session"},
 		{"POST", "/api/v1/snmp/devices", auth.PermSNMPManage, false, s.snmpEnroll, "session"},
 		{"GET", "/api/v1/snmp/devices/{id}", auth.PermRead, false, s.snmpDevice, ""},
 		{"PUT", "/api/v1/snmp/devices/{id}/credential", auth.PermSNMPManage, false, s.snmpRotate, "session"},
