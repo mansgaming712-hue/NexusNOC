@@ -1,6 +1,6 @@
 # Roadmap
 
-This is a plan, not a promise. Order can change with feedback from people running NexusNOC. What isn't built yet, and
+This is a plan, not a promise. Order can change with feedback from people running NocTower. What isn't built yet, and
 what is only partly built, is listed in [docs/limitations.md](docs/limitations.md).
 
 0.3.0 adds probe agents, opt-in active discovery, an active/passive high-availability pair and syslog/SNMP trap intake. 0.2.0 included read-only SNMP, passive routing lookups with scheduled routing watches and RPKI validation, read-only LLDP/CDP neighbor collection, scoped address discovery from retained observations, joint ISP evidence and strict hybrid HTTPS. Hardware interoperability and some release gates remain open; see the [verification record](docs/phase-a-verification.md) and [limitations](docs/limitations.md).
@@ -11,7 +11,7 @@ Three questions, in this order:
 
 1. **Does it make what's already there trustworthy?** An alpha that reports wrong numbers or can't be tested in a
    browser loses people faster than a missing feature.
-2. **How many of the people NexusNOC is for need it?** Small ISPs, MSPs, campus and branch-office network teams, and
+2. **How many of the people NocTower is for need it?** Small ISPs, MSPs, campus and branch-office network teams, and
    homelab operators all need checks from more than one place and device health over SNMP. Fewer need flows or BGP.
 3. **What does it depend on?** Topology needs discovery, discovery needs SNMP, multi-site needs agents, HA needs a
    storage layer other than SQLite.
@@ -39,6 +39,6 @@ Probe agents, active discovery, an active/passive high-availability pair and sys
 
 ## Not planned
 
-Anything that changes or disrupts the networks NexusNOC watches: traffic injection beyond the measurement probes
+Anything that changes or disrupts the networks NocTower watches: traffic injection beyond the measurement probes
 themselves, device configuration pushes without an explicit, audited runbook, or scanning ranges the operator doesn't
 own.

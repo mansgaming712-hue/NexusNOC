@@ -1,4 +1,4 @@
-// Shapes returned by the NexusNOC REST API (see /api/v1/openapi.json).
+// Shapes returned by the NocTower REST API (see /api/v1/openapi.json).
 
 export type Status = "up" | "down" | "degraded" | "pending" | "paused" | "stale";
 
@@ -94,7 +94,7 @@ export interface CorrelationSettings {
 }
 
 export interface CorrelationSettingsView extends CorrelationSettings {
-  // false while the tenant uses the server default (NEXUSNOC_CORRELATION_WINDOW_S)
+  // false while the tenant uses the server default (NOCTOWER_CORRELATION_WINDOW_S)
   stored: boolean;
   limits: { min_window_s: number; max_window_s: number; max_anchors: number };
 }

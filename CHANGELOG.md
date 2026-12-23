@@ -15,6 +15,7 @@ All notable changes are recorded here. The format follows Keep a Changelog, and 
 
 ### Changed
 
+- **Renamed from NexusNOC to NocTower** (repository: `github.com/mansgaming712-hue/NocTower`; GitHub redirects the old URL automatically). Existing installations continue to work: `NEXUSNOC_*` environment variables fall back cleanly with deprecation warnings alongside `NOCTOWER_*`, existing `nexusnoc.db` databases and `nexusnoc-agent` state directories are reused in place, the HKDF salt for AES-256-GCM secret sealing and ticket correlation key prefix are preserved so no encrypted secrets break and no duplicate tickets are filed, and legacy `nexusnoc_session` cookies, `X-NexusNOC-Tenant` headers, `X-NexusNOC-Agent-Version` headers, `nxn_` API tokens, and `demo@nexusnoc.local` accounts remain accepted. New installs use `noctower.db`, `noctower_session`, `X-NocTower-Tenant`, `nct_` API tokens, `noctower_*` Prometheus metrics, and `demo@noctower.local`.
 - A malformed `NEXUSNOC_ADDR` (no port, or a port above 65535) now stops the server at start with a message naming the variable, before the database is opened and the workers start.
 - `NEXUSNOC_JIRA_USER` or `NEXUSNOC_SERVICENOW_USER` set without its token or password, or `NEXUSNOC_SERVICENOW_PASSWORD` without a user, is now refused at start instead of being ignored.
 - `NEXUSNOC_PUBLIC_URL` with user info, a query or a fragment is now refused at start: links built from it (SAML endpoints, ticket links) came out broken.

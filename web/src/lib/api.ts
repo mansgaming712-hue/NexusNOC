@@ -25,7 +25,7 @@ export function onUnauthorized(f: Listener) {
 
 // The tenant this page was loaded for (0: none). A session's tenant switch is shared by every tab of the browser, so
 // without this a tab still showing one customer would read and write another one's data after a switch made in
-// another tab, or the user's own tenant after the server ended the switch. Sent as X-NexusNOC-Tenant, which the
+// another tab, or the user's own tenant after the server ended the switch. Sent as X-NocTower-Tenant, which the
 // server re-checks on every request; account routes (/auth/*) act on the person, not a tenant, and go without it.
 let pinned = 0;
 const tenantLost = new Set<Listener>();
@@ -39,7 +39,7 @@ export function onTenantLost(f: Listener) {
 }
 
 function pin(headers: Record<string, string>, path: string) {
-  if (pinned > 0 && !path.startsWith("/api/v1/auth/")) headers["X-NexusNOC-Tenant"] = String(pinned);
+  if (pinned > 0 && !path.startsWith("/api/v1/auth/")) headers["X-NocTower-Tenant"] = String(pinned);
 }
 
 /**
@@ -56,7 +56,7 @@ export function streamTenantOK(id: string): boolean {
 
 function apiError(res: Response, data: unknown, headers: Record<string, string>, path: string): ApiError {
   const d = (data ?? {}) as { error?: string; code?: string };
-  if (res.status === 404 && headers["X-NexusNOC-Tenant"] && d.error === "tenant not found") tenantLost.forEach((f) => f());
+  if (res.status === 404 && headers["X-NocTower-Tenant"] && d.error === "tenant not found") tenantLost.forEach((f) => f());
   if (res.status === 401 && !["/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/sso/ldap/login"].includes(path)) unauthorized.forEach((f) => f());
   return new ApiError(res.status, d.code ?? "error", d.error ?? `Request failed (${res.status})`);
 }
@@ -72,7 +72,7 @@ export async function fetchDownload(path: string, fallbackName: string): Promise
   try {
     res = await fetch(path, { method: "GET", headers, credentials: "same-origin" });
   } catch {
-    throw new ApiError(0, "network", "Cannot reach the NexusNOC server.");
+    throw new ApiError(0, "network", "Cannot reach the NocTower server.");
   }
   if (!res.ok) {
     const text = await res.text();
@@ -115,7 +115,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "network", "Cannot reach the NexusNOC server.");
+    throw new ApiError(0, "network", "Cannot reach the NocTower server.");
   }
   if (res.status === 204) return undefined as T;
   const text = await res.text();

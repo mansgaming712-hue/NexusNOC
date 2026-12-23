@@ -37,8 +37,8 @@ health endpoints need a header such as `Host` or an API key.
 
 ## 6. A config check command
 
-`nexusnoc` has `serve`, `version`, `healthcheck`, `migrate` and `reset-password` (`cmd/nexusnoc/main.go`).
+`noctower` has `serve`, `version`, `healthcheck`, `migrate` and `reset-password` (`cmd/noctower/main.go`).
 
-- Add `nexusnoc config` that loads the configuration as `serve` would and prints the effective values, with every
+- Add `noctower config` that loads the configuration as `serve` would and prints the effective values, with every
   secret replaced by `set` or `not set`.
 - Done when a test checks that no secret value appears in the output, and `docs/configuration.md` mentions it.

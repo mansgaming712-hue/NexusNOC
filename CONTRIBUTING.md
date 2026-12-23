@@ -1,18 +1,18 @@
-# Contributing to NexusNOC
+# Contributing to NocTower
 
 ## Browser and recovery checks
 
-Build the UI with `cd web && npm ci && npm run build && npm test`. From the repository root run `go build -o bin/nexusnoc ./cmd/nexusnoc`, then `cd web && npx playwright install chromium && npm run test:e2e`. To use a locally installed Chromium, set `NEXUSNOC_E2E_CHROMIUM` to its executable. Set `NEXUSNOC_CAPTURE=1` for the desktop wallboard recording. `tools/demo-render/tour.sh` records the README feature tour (needs Net-SNMP, ffmpeg and access to stat.ripe.net). The browser suite starts its own loopback demo and temporary SQLite data. Keep customer data out of recordings.
+Build the UI with `cd web && npm ci && npm run build && npm test`. From the repository root run `go build -o bin/noctower ./cmd/noctower`, then `cd web && npx playwright install chromium && npm run test:e2e`. To use a locally installed Chromium, set `NOCTOWER_E2E_CHROMIUM` to its executable. Set `NOCTOWER_CAPTURE=1` for the desktop wallboard recording. `tools/demo-render/tour.sh` records the README feature tour (needs Net-SNMP, ffmpeg and access to stat.ripe.net). The browser suite starts its own loopback demo and temporary SQLite data. Keep customer data out of recordings.
 
-Run `python3 scripts/restore-test.py bin/nexusnoc` on a clean build. Pass an older NexusNOC binary as the second positional argument to test restoration through an upgrade.
+Run `python3 scripts/restore-test.py bin/noctower` on a clean build. Pass an older NocTower binary as the second positional argument to test restoration through an upgrade.
 
-Thanks for helping. This page says how to set up, what we check, and the few rules that keep NexusNOC honest.
+Thanks for helping. This page says how to set up, what we check, and the few rules that keep NocTower honest.
 
 ## Ground rules
 
 1. **No fake numbers.** A value that wasn't measured is shown as missing, never estimated or zero-filled. Demo data
    lives only in `internal/demo` and is labelled as a demo everywhere it appears.
-2. **Look, don't touch.** NexusNOC observes networks. Don't add anything that attacks, floods, scans arbitrary ranges or
+2. **Look, don't touch.** NocTower observes networks. Don't add anything that attacks, floods, scans arbitrary ranges or
    changes the configuration of a device it monitors.
 3. **Destination policy first.** Every new probe resolves its target, checks each address with `internal/policy`, and
    connects to that exact address. Add a test that a denied address is refused.
@@ -25,10 +25,10 @@ Thanks for helping. This page says how to set up, what we check, and the few rul
 You need Go 1.26.12 or later and Node.js 22.
 
 ```bash
-make build        # web UI + bin/nexusnoc
+make build        # web UI + bin/noctower
 make demo         # labelled demo with a local lab on :8080
 make check        # gofmt, go vet, go test -race, frontend typecheck and tests
-sudo python3 scripts/feature-smoke.py bin/nexusnoc /tmp/nexusnoc-smoke   # every feature against a running server
+sudo python3 scripts/feature-smoke.py bin/noctower /tmp/noctower-smoke   # every feature against a running server
 ```
 
 For UI work, run the Go server with `make demo` and the Vite dev server with `cd web && npm run dev`; Vite proxies

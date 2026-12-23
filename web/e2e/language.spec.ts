@@ -7,8 +7,8 @@ test("keep the selected language across reload, login and navigation", async ({ 
   await page.getByRole("button", { name: "Change language to Bahasa Indonesia" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "id");
   await page.reload();
-  await page.getByLabel("Email").fill("demo@nexusnoc.local");
-  await page.getByLabel("Kata sandi", { exact: true }).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+  await page.getByLabel("Email").fill("demo@noctower.local");
+  await page.getByLabel("Kata sandi", { exact: true }).fill(process.env.NOCTOWER_E2E_PASSWORD!);
   await page.getByRole("button", { name: "Masuk", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Pusat komando", exact: true })).toBeVisible();
   await page.goto("/#/topology");

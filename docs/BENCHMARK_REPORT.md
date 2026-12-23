@@ -40,7 +40,7 @@ Measured on 2026-11-29. Machine: Linux sandbox, Intel Xeon 2.1 GHz, 4 cores, 16 
 **Method.** `scripts/load-test.sh 1000 10 90`: start the binary in demo mode with an empty data directory, create 1,000
 TCP checks against the demo's local lab on loopback (interval 10 s, timeout 2 s) through the API, let it run 90 seconds,
 then read the scheduler counters from `/api/v1/system` and the process's memory and CPU from `ps`. Because the targets
-are on loopback, the numbers show NexusNOC's own overhead, not network latency.
+are on loopback, the numbers show NocTower's own overhead, not network latency.
 
 | Measure | Result |
 |---|---|

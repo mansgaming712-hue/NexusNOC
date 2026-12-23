@@ -1,7 +1,7 @@
-// The NexusNOC mark: an N drawn as a path between two nodes. The two filled
+// The NocTower mark: an N drawn as a path between two nodes. The two filled
 // nodes are the probe and the target; the stroke is the path being measured.
 
-export function Symbol({ size = 22, title = "NexusNOC" }: { size?: number; title?: string }) {
+export function Symbol({ size = 22, title = "NocTower" }: { size?: number; title?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label={title} className="brand-symbol">
       <rect width="32" height="32" rx="7" fill="currentColor" className="brand-tile" />
@@ -14,10 +14,10 @@ export function Symbol({ size = 22, title = "NexusNOC" }: { size?: number; title
 
 export function Wordmark({ size = 15 }: { size?: number }) {
   return (
-    <span className="wordmark" aria-label="NexusNOC">
+    <span className="wordmark" aria-label="NocTower">
       <Symbol size={Math.round(size * 1.45)} title="" />
       <span className="wordmark-text" aria-hidden="true">
-        Nexus<b>NOC</b>
+        Noc<b>Tower</b>
       </span>
     </span>
   );

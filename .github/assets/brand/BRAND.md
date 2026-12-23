@@ -1,9 +1,9 @@
-# NexusNOC brand guide
+# NocTower brand guide
 
 ## Name
 
-**NexusNOC**, one word, capital N and NOC. "NOC" is a network operations centre. Don't write "Nexus NOC", "Nexusnoc" or
-"NEXUSNOC" in prose (the environment variable prefix `NEXUSNOC_` is the exception).
+**NocTower**, one word, capital N and T. Don't write "Noctower", "Noc Tower" or
+"NOCTOWER" in prose (the environment variable prefix `NOCTOWER_` is the exception).
 
 ## Mark
 
@@ -43,7 +43,7 @@ live text, so they render with the viewer's Inter or the fallback; use the PNGs 
 
 ## Voice
 
-Plain, specific and checkable. Say what NexusNOC measured and how, and say what it doesn't do. No superlatives,
+Plain, specific and checkable. Say what NocTower measured and how, and say what it doesn't do. No superlatives,
 invented numbers, testimonials, star counts or certifications. Prefer "shows a gap when nothing was measured" over
 "enterprise-grade accuracy".
 

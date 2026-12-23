@@ -1,6 +1,6 @@
 # Multi-tenant for MSPs
 
-A managed service provider (MSP) runs NexusNOC for several customers from one instance. Each customer keeps its own
+A managed service provider (MSP) runs NocTower for several customers from one instance. Each customer keeps its own
 isolated tenant (monitors, incidents, users, tokens, audit log), and the MSP's own staff can work inside their
 customers' tenants, and in no other tenant.
 
@@ -71,11 +71,11 @@ Paths are relative to `/api/v1`. All of these need a browser session; API tokens
 
 ### Acting in a customer per request
 
-Scripts that use a browser session can send `X-NexusNOC-Tenant: <customer id>` with any request instead of switching
+Scripts that use a browser session can send `X-NocTower-Tenant: <customer id>` with any request instead of switching
 the session. The header wins over the session's saved tenant.
 
 ```bash
-curl -b cookies.txt -H 'X-NexusNOC-Tenant: 42' https://noc.example.com/api/v1/monitors
+curl -b cookies.txt -H 'X-NocTower-Tenant: 42' https://noc.example.com/api/v1/monitors
 ```
 
 API tokens never switch tenant: a token always acts in the tenant it was created in, and the header is ignored.

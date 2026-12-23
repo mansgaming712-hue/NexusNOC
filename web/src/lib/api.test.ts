@@ -21,7 +21,7 @@ describe("tenant pin", () => {
     pinTenant(42);
     await get("/api/v1/monitors");
     await post("/api/v1/monitors", { name: "x" });
-    expect(calls.map((c) => c.headers["X-NexusNOC-Tenant"])).toEqual(["42", "42"]);
+    expect(calls.map((c) => c.headers["X-NocTower-Tenant"])).toEqual(["42", "42"]);
   });
 
   it("leaves account routes and unpinned tabs alone", async () => {
@@ -31,7 +31,7 @@ describe("tenant pin", () => {
     await get("/api/v1/auth/me");
     await post("/api/v1/auth/tenant", { tenant_id: 7 });
     await post("/api/v1/auth/logout");
-    expect(calls.map((c) => c.headers["X-NexusNOC-Tenant"])).toEqual([undefined, undefined, undefined, undefined]);
+    expect(calls.map((c) => c.headers["X-NocTower-Tenant"])).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("reports a pinned tenant the session can no longer use", async () => {
@@ -64,7 +64,7 @@ describe("pinned downloads and live stream", () => {
     });
     pinTenant(42);
     const f = await fetchDownload("/api/v1/reports/sla?format=csv", "fallback.csv");
-    expect(calls[0].headers["X-NexusNOC-Tenant"]).toBe("42");
+    expect(calls[0].headers["X-NocTower-Tenant"]).toBe("42");
     expect(f.name).toBe("sla-report.csv");
     expect(await f.blob.text()).toBe("a,b\n");
   });

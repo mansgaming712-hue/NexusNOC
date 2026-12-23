@@ -1,7 +1,7 @@
 # Probe agents
 
 A probe agent runs a tenant's checks from another network, such as a branch office or a second data center, and reports
-the results to the server. It is the same binary: `nexusnoc agent`.
+the results to the server. It is the same binary: `noctower agent`.
 
 ## How it works
 
@@ -32,20 +32,20 @@ the results to the server. It is the same binary: `nexusnoc agent`.
 
 ```bash
 # First start: enrol with the one-time token shown in the UI.
-NEXUSNOC_AGENT_SERVER=https://noc.example.com \
-NEXUSNOC_AGENT_TOKEN=nne_... \
-NEXUSNOC_AGENT_STATE=/var/lib/nexusnoc-agent \
-nexusnoc agent
+NOCTOWER_AGENT_SERVER=https://noc.example.com \
+NOCTOWER_AGENT_TOKEN=nne_... \
+NOCTOWER_AGENT_STATE=/var/lib/noctower-agent \
+noctower agent
 
 # Later starts need no token; the credential is read from the state directory.
 ```
 
 | Variable | Meaning |
 |---|---|
-| `NEXUSNOC_AGENT_SERVER` | Server URL. `https://` required (plain `http://` only for a loopback address). |
-| `NEXUSNOC_AGENT_TOKEN` | One-time enrolment token. Needed only while the state directory has no credential. |
-| `NEXUSNOC_AGENT_STATE` | State directory for the credential and result buffer (default `./nexusnoc-agent`, mode 0700). |
-| `NEXUSNOC_ALLOW_CIDRS`, `NEXUSNOC_DENY_CIDRS`, `NEXUSNOC_ALLOW_LOOPBACK`, `NEXUSNOC_ALLOW_LINK_LOCAL` | The agent's own destination policy, as for the server ([configuration](configuration.md)). |
+| `NOCTOWER_AGENT_SERVER` | Server URL. `https://` required (plain `http://` only for a loopback address). |
+| `NOCTOWER_AGENT_TOKEN` | One-time enrolment token. Needed only while the state directory has no credential. |
+| `NOCTOWER_AGENT_STATE` | State directory for the credential and result buffer (default `./noctower-agent`, mode 0700). |
+| `NOCTOWER_ALLOW_CIDRS`, `NOCTOWER_DENY_CIDRS`, `NOCTOWER_ALLOW_LOOPBACK`, `NOCTOWER_ALLOW_LINK_LOCAL` | The agent's own destination policy, as for the server ([configuration](configuration.md)). |
 
 ICMP checks need the same privileges as on the server (unprivileged ping sockets or `CAP_NET_RAW`).
 

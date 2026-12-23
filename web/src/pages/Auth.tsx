@@ -55,9 +55,9 @@ export function ssoErrorText(code: string): string {
     case "email_domain":
       return t("Your email domain is not allowed for this organization.");
     case "no_role":
-      return t("None of your groups gives you access to NexusNOC. Ask your administrator.");
+      return t("None of your groups gives you access to NocTower. Ask your administrator.");
     case "no_account":
-      return t("You do not have a NexusNOC account yet. Ask your administrator.");
+      return t("You do not have a NocTower account yet. Ask your administrator.");
     case "not_configured":
       return t("Single sign-on is not set up for this organization.");
     case "rate_limited":
@@ -143,7 +143,7 @@ export function Login({ onDone, mfaPending, demo }: { onDone: () => Promise<void
 
   const title = { password: t("Sign in"), mfa: t("Two-factor check"), sso: t("Sign in with SSO"), ldap: t("Sign in with your directory account") }[step];
   const sub = {
-    password: t("Use your NexusNOC account."),
+    password: t("Use your NocTower account."),
     mfa: t("Enter the 6-digit code from your authenticator app, or a recovery code."),
     sso: t("Enter your work email or your organization ID."),
     ldap: t("Use the username and password of your company directory (LDAP or Active Directory)."),
@@ -161,7 +161,7 @@ export function Login({ onDone, mfaPending, demo }: { onDone: () => Promise<void
           </div>
           {demo && step === "password" && (
             <div className="note">
-              <b>{t("Demo mode.")}</b> {t("Sign in as")} <span className="mono">demo@nexusnoc.local</span>. {t("The password is printed in the server log when the demo starts, or set with NEXUSNOC_DEMO_PASSWORD.")}
+              <b>{t("Demo mode.")}</b> {t("Sign in as")} <span className="mono">demo@noctower.local</span>. {t("The password is printed in the server log when the demo starts, or set with NOCTOWER_DEMO_PASSWORD.")}
             </div>
           )}
           {err && (
@@ -243,7 +243,7 @@ export function Login({ onDone, mfaPending, demo }: { onDone: () => Promise<void
             </button>
           )}
           <a className="small" href="#/">
-            {t("About NexusNOC")}
+            {t("About NocTower")}
           </a>
         </form>
       </div>
@@ -282,7 +282,7 @@ export function Setup({ onDone }: { onDone: () => Promise<void> }) {
       <div className="auth-main">
         <form className="form" onSubmit={submit} noValidate>
           <div>
-            <h1>{t("Set up NexusNOC")}</h1>
+            <h1>{t("Set up NocTower")}</h1>
             <div className="muted">{t("Create the first administrator. This page is only available until an account exists.")}</div>
           </div>
           {err && (

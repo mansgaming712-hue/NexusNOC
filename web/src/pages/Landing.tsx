@@ -41,9 +41,9 @@ export function Landing({ demo }: { demo: boolean }) {
   return (
     <div className="landing" ref={root}>
       <nav className="l-nav" aria-label={t("Site")}>
-        <a className="l-nav-mark" href="#/" aria-label="NexusNOC">
+        <a className="l-nav-mark" href="#/" aria-label="NocTower">
           <Symbol size={26} title="" />
-          <span>NexusNOC</span>
+          <span>NocTower</span>
         </a>
         <div className="spacer" />
         <button className="l-link hide-sm" onClick={() => jump("features")}>
@@ -62,7 +62,7 @@ export function Landing({ demo }: { demo: boolean }) {
       </nav>
 
       <header className="l-hero">
-        <h1 className="l-wordmark" aria-label="NexusNOC">
+        <h1 className="l-wordmark" aria-label="NocTower">
           <Symbol size={120} title="" />
           <span className="word" aria-hidden="true">
             N<span className="fade">exus</span>
@@ -83,7 +83,7 @@ export function Landing({ demo }: { demo: boolean }) {
 
       <section className="l-section" id="features">
         <h2>{t("Built from the path up.")}</h2>
-        <p className="lede">{t("Every number on screen is a measurement this server made. When something was not measured, NexusNOC says so instead of drawing a flat line.")}</p>
+        <p className="lede">{t("Every number on screen is a measurement this server made. When something was not measured, NocTower says so instead of drawing a flat line.")}</p>
         <div className="l-features">
           <div className="l-feature">
             <h3>{t("Continuous MTR")}</h3>
@@ -114,7 +114,7 @@ export function Landing({ demo }: { demo: boolean }) {
 
       <section className="l-section" id="honest">
         <h2>{t("What it is, and what it is not yet.")}</h2>
-        <p className="lede">{t("NexusNOC is early. This is the current state, not a roadmap dressed up as features.")}</p>
+        <p className="lede">{t("NocTower is early. This is the current state, not a roadmap dressed up as features.")}</p>
         <div className="l-honest">
           <div>
             <h3>{t("Works today")}</h3>
@@ -148,7 +148,7 @@ export function Landing({ demo }: { demo: boolean }) {
       </section>
 
       <footer className="l-foot">
-        <span>NexusNOC · Apache-2.0</span>
+        <span>NocTower · Apache-2.0</span>
         <a href="/api/v1/openapi.json">OpenAPI</a>
         <a href="#/login">{t("Sign in")}</a>
       </footer>

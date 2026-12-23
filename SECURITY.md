@@ -2,23 +2,23 @@
 
 ## Supported versions
 
-NexusNOC is at 0.2 (alpha). Only the latest release gets security fixes.
+NocTower is at 0.2 (alpha). Only the latest release gets security fixes.
 
 ## Reporting a vulnerability
 
 Please don't open a public issue. Use **GitHub private vulnerability reporting** on this repository (Security tab,
 "Report a vulnerability"). Include the version, how to reproduce, and what an attacker gains.
 
-We aim to acknowledge a report within 7 days and to agree a disclosure date with you. NexusNOC is maintained by
+We aim to acknowledge a report within 7 days and to agree a disclosure date with you. NocTower is maintained by
 volunteers, so there is no bounty and no guaranteed response time.
 
 ## Scope
 
-In scope: the `nexusnoc` binary, its HTTP API and web UI, the container image and Compose file in this repository.
+In scope: the `noctower` binary, its HTTP API and web UI, the container image and Compose file in this repository.
 
 Out of scope: deployments that disable the shipped protections (for example binding to a public address without TLS,
 or allowing cloud metadata ranges through a custom fork), denial of service by an authenticated administrator, and
-issues in third-party services that NexusNOC sends notifications to.
+issues in third-party services that NocTower sends notifications to.
 
 ## Security checklist for changes
 

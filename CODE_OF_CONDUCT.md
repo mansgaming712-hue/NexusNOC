@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We want NexusNOC to be a welcoming project for everyone, whatever their background, experience, identity or the
+We want NocTower to be a welcoming project for everyone, whatever their background, experience, identity or the
 network they run. We pledge to make participation a harassment-free experience.
 
 ## Expected behaviour

@@ -92,7 +92,7 @@ export function DeviceLogsPage() {
             {!d.listening.syslog && !d.listening.trap && (
               <p className="faint" style={{ marginBottom: 12 }}>
                 {t(
-                  "The syslog and trap listeners are off. An administrator turns them on with NEXUSNOC_SYSLOG_ADDR and NEXUSNOC_TRAP_ADDR.",
+                  "The syslog and trap listeners are off. An administrator turns them on with NOCTOWER_SYSLOG_ADDR and NOCTOWER_TRAP_ADDR.",
                 )}
               </p>
             )}

@@ -140,7 +140,7 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
       <TenantBanner />
       <aside className="sidebar" data-open={menu} aria-label={t("Main navigation")}>
         <div className="brand-row">
-          <a href="#/overview" aria-label="NexusNOC home">
+          <a href="#/overview" aria-label="NocTower home">
             <Wordmark />
           </a>
           <button className="menu-toggle btn" aria-expanded={menu} aria-controls="main-navigation" onClick={() => setMenu(!menu)}>{t("Menu")}</button>
@@ -181,7 +181,7 @@ function Shell({ path, children, activeIncidents }: { path: string; children: Re
       </aside>
       <div className="main">
         <header className="topbar">
-          <div className="crumbs ellipsis">{current ? t(current.label) : "NexusNOC"}</div>
+          <div className="crumbs ellipsis">{current ? t(current.label) : "NocTower"}</div>
           <div className="spacer" />
           <button className="search-btn" onClick={() => setPalette(true)} aria-label={t("Search and commands")}>
             <Icon name="search" />
@@ -333,11 +333,11 @@ function SessionApp({ path }: { path: string }) {
     };
   }, [boot.state]);
 
-  if (boot.state === "loading") return <div className="empty">{t("Loading NexusNOC…")}</div>;
+  if (boot.state === "loading") return <div className="empty">{t("Loading NocTower…")}</div>;
   if (boot.state === "error")
     return (
       <div className="empty" role="alert">
-        <h3>{t("NexusNOC is not reachable")}</h3>
+        <h3>{t("NocTower is not reachable")}</h3>
         <p>{boot.error}</p>
         <button className="btn" onClick={() => void refresh()}>
           {t("Try again")}

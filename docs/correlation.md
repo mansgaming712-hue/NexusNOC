@@ -6,7 +6,7 @@ the switch's incident as **correlated alerts**, and only that incident notifies.
 correlated alerts.
 
 Correlation is on by default with a two-minute window. It never sends network traffic: it only uses measurements and
-inventory NexusNOC already has.
+inventory NocTower already has.
 
 ## The dependency graph
 
@@ -44,7 +44,7 @@ is cut off: every one of its paths runs into a node that is down. The nearest su
 
 A neighbor reported by LLDP (system name) or CDP (device ID) joins an enrolled device of the same tenant only when the
 name matches that device's name exactly, ignoring case and surrounding spaces, and only one device has that name.
-LLDP and CDP links have no direction, so NexusNOC orients them by distance from the **core devices** you choose on the
+LLDP and CDP links have no direction, so NocTower orients them by distance from the **core devices** you choose on the
 **Alert correlation** page: a device further from the core depends on its neighbor nearer the core. Links between two
 devices at the same distance, and links in a part of the topology with no core device, are shown but not used. With no
 core devices, topology adds no edges. Turn off **Use LLDP and CDP links** to ignore topology altogether.
@@ -60,7 +60,7 @@ When a rule fires for a monitor or SNMP device and correlation is on:
    it. When the window ends:
    - if its upstream is reachable again, the alert is **released** and notified on its own;
    - if an incident now explains it, it joins that incident;
-   - otherwise NexusNOC opens an **inferred root incident** for the upstream node ("core-1 is down: root cause of
+   - otherwise NocTower opens an **inferred root incident** for the upstream node ("core-1 is down: root cause of
      correlated alerts"), attaches the held alert and notifies once, through the channels of the rule that fired. An
      inferred root resolves, with a recovery notification, as soon as its node is no longer down or suspect.
 3. **Nothing upstream is failing.** The incident opens and notifies as before. It also **adopts** held alerts and alerts
@@ -102,7 +102,7 @@ Acknowledging or assigning a root incident does not change its correlated alerts
 Maintenance windows still apply first: an alert on a monitor in maintenance opens no incident. Correlation follows
 them too: no inferred root incident is opened for an upstream node in a maintenance window, and a held alert whose own
 node or upstream is in one is not notified; it stays held until the window ends and is then settled as in step 2.
-When correlation is turned off for a tenant, NexusNOC falls back to the previous behaviour: a monitor's alerts are
+When correlation is turned off for a tenant, NocTower falls back to the previous behaviour: a monitor's alerts are
 suppressed, with no incident, while every monitor in its `depends_on` list is down.
 
 ## Settings
@@ -112,7 +112,7 @@ Under **Alerting → Alert correlation**, or `PUT /api/v1/correlation/settings`,
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | on | Correlate alerts. Off restores the old dependency rule |
-| `window_s` | `NEXUSNOC_CORRELATION_WINDOW_S` (120) | 10 to 3600 seconds. How long an alert is held for its upstream, and how far back a new root adopts alerts |
+| `window_s` | `NOCTOWER_CORRELATION_WINDOW_S` (120) | 10 to 3600 seconds. How long an alert is held for its upstream, and how far back a new root adopts alerts |
 | `use_topology` | on | Use LLDP and CDP links between enrolled devices |
 | `anchor_device_ids` | none | Up to 32 of the tenant's SNMP devices used as the core when orienting links |
 
@@ -121,7 +121,7 @@ seconds; incidents already open keep their state.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
-| `NEXUSNOC_CORRELATION_WINDOW_S` | `120` | Default correlation window for tenants that have not saved their own. `0` turns correlation off by default; otherwise 10 to 3600 |
+| `NOCTOWER_CORRELATION_WINDOW_S` | `120` | Default correlation window for tenants that have not saved their own. `0` turns correlation off by default; otherwise 10 to 3600 |
 
 ## API
 

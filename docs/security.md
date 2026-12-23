@@ -2,7 +2,7 @@
 
 ## Default encryption key
 
-The generated `secret.key` grants owner access on Unix. On Windows, the file has a protected ACL granting access to the running service account and LocalSystem. Opening an existing generated key restricts its permissions and preserves its bytes. For externally managed encryption keys use `NEXUSNOC_SECRET_KEY_FILE`. The first startup publishes the default key atomically on the data volume.
+The generated `secret.key` grants owner access on Unix. On Windows, the file has a protected ACL granting access to the running service account and LocalSystem. Opening an existing generated key restricts its permissions and preserves its bytes. For externally managed encryption keys use `NOCTOWER_SECRET_KEY_FILE`. The first startup publishes the default key atomically on the data volume.
 
 ## 0.2 controls
 
@@ -12,16 +12,16 @@ Browser session management and pre-MFA tenant selection are restricted. Session 
 
 Raw MTR rechecks the tenant's destination policy before each round. Scope changes cancel that tenant's active sessions. Queued writes retain the original tenant and durable monitor identity. The verification record describes the local regression tests. [Verification](phase-a-verification.md)
 
-This page describes the protections in NexusNOC 0.2.0 and how they are tested. What we defend against, and what we
+This page describes the protections in NocTower 0.2.0 and how they are tested. What we defend against, and what we
 don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
 
 ## Deployment
 
-- The Compose file publishes the port on `127.0.0.1` only. Before exposing NexusNOC, choose one of two TLS setups and
-  set `NEXUSNOC_PUBLIC_URL` to the `https` URL users open; cookies then get `Secure` and responses send HSTS:
-  - **Native hybrid HTTPS:** set `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE`. The binary then serves HTTPS
+- The Compose file publishes the port on `127.0.0.1` only. Before exposing NocTower, choose one of two TLS setups and
+  set `NOCTOWER_PUBLIC_URL` to the `https` URL users open; cookies then get `Secure` and responses send HSTS:
+  - **Native hybrid HTTPS:** set `NOCTOWER_TLS_CERT_FILE` and `NOCTOWER_TLS_KEY_FILE`. The binary then serves HTTPS
     itself, TLS 1.3 with X25519MLKEM768 only ([post-quantum-tls.md](post-quantum-tls.md)).
-  - **Reverse proxy:** without a certificate and key NexusNOC serves plain HTTP; terminate TLS at a proxy and
+  - **Reverse proxy:** without a certificate and key NocTower serves plain HTTP; terminate TLS at a proxy and
     configure it to offer X25519MLKEM768.
 - The container runs as uid 10001 with a read-only root filesystem and a small `/tmp` tmpfs. All Linux capabilities
   are dropped except `NET_RAW`, which ICMP and MTR need. The binary carries that one capability as a file capability.
@@ -32,13 +32,13 @@ don't, is in [threat-model.md](threat-model.md). Report vulnerabilities as descr
 
 ## Post-quantum cryptography
 
-NexusNOC protects key exchange against "record now, decrypt later" attacks with hybrid post-quantum TLS, and uses
+NocTower protects key exchange against "record now, decrypt later" attacks with hybrid post-quantum TLS, and uses
 only symmetric or hash-based primitives with 256-bit security for data it stores.
 
 | Where | What is used |
 |---|---|
-| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE`; without them the listener is plain HTTP. Classical-only clients are refused |
-| Behind a reverse proxy | The proxy negotiates with browsers. NexusNOC logs a warning at startup and the System page says so; configure the proxy for X25519MLKEM768 |
+| Dashboard, API, status pages and metrics with native HTTPS | TLS 1.3 with X25519MLKEM768 only. Turned on by setting `NOCTOWER_TLS_CERT_FILE` and `NOCTOWER_TLS_KEY_FILE`; without them the listener is plain HTTP. Classical-only clients are refused |
+| Behind a reverse proxy | The proxy negotiates with browsers. NocTower logs a warning at startup and the System page says so; configure the proxy for X25519MLKEM768 |
 | Outbound: webhooks, Slack, Discord, Teams, Telegram, email (TLS and STARTTLS), RIPEstat, HTTP and TLS checks | X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 offered first; classical groups only when the peer has none of them |
 | HTTP and TLS checks | Report the negotiated `key_exchange` and `post_quantum` for every monitored endpoint |
 | Stored credentials and MFA seeds | AES-256-GCM, key derived with HKDF-SHA256 |
@@ -119,7 +119,7 @@ shows the cryptography in use on a running instance.
 
 ## Active discovery
 
-- A scan contacts only addresses the policy positively authorizes (`NEXUSNOC_ALLOW_CIDRS` or the tenant's target
+- A scan contacts only addresses the policy positively authorizes (`NOCTOWER_ALLOW_CIDRS` or the tenant's target
   scope), checked again for every packet at connect time; without either nothing can be scanned
   (`TestScanOnlyProbesAuthorizedAddresses`, `TestDefaultProbeUsesPolicyAndFindsPorts`).
 - At most 1,024 addresses and 8 ports per scan, 20 addresses a second, one scan per tenant and two per server, six
@@ -157,7 +157,7 @@ shows the cryptography in use on a running instance.
   sending floods of templates or keys, or packets forged from their addresses, can fill them; other exporters then
   keep the templates they already refresh, but new templates are refused and new keys of a minute go to the
   per-interface totals until the flood stops (templates expire an hour after their last refresh). Watch
-  `nexusnoc_flow_templates_refused_total` and filter the collector port to your exporters.
+  `noctower_flow_templates_refused_total` and filter the collector port to your exporters.
 ## Ticket integrations
 
 - Jira and ServiceNow credentials are sealed with the integration's id as additional data, never returned (the API
@@ -165,7 +165,7 @@ shows the cryptography in use on a running instance.
   Basic header (`TestPermanentFailureIsNotRetriedAndHidesSecrets`, `TestTicketIntegrationLifecycle`).
 - Requests use the notification dialer: the destination policy is applied to every resolved address at connect time,
   cloud metadata is always refused, no environment proxy, no redirects, `https` required unless
-  `NEXUSNOC_TICKETS_ALLOW_HTTP` is set (`TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused`, `TestValidate`).
+  `NOCTOWER_TICKETS_ALLOW_HTTP` is set (`TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused`, `TestValidate`).
 - A changed base URL, authentication mode or credential source requires the credentials again, so a tenant user can't
   send stored secrets to a server of their choosing; server credentials from the environment go only to the URL
   configured with them and only a super admin can assign them (`TestTicketCredentialsCannotBeRedirected`,
@@ -216,7 +216,7 @@ shows the cryptography in use on a running instance.
 ## Secrets
 
 - Notification credentials, MFA seeds, the LDAP service password and the SAML signing key are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
-  `NEXUSNOC_SECRET_KEY` (at least 32 characters) or from a random key generated into the data volume. Each value is
+  `NOCTOWER_SECRET_KEY` (at least 32 characters) or from a random key generated into the data volume. Each value is
   bound to its owner with additional data, so a sealed value can't be moved to another row.
 - The API never returns stored credentials; the UI shows that one is set and lets you replace it.
 - Secrets can come from files (`*_FILE`) so they stay out of the environment listing.
@@ -224,9 +224,9 @@ shows the cryptography in use on a running instance.
 
 ## Privacy
 
-- With `NEXUSNOC_ASN_LOOKUP=true` (the default), public MTR hop addresses are sent to Team Cymru's DNS service to find
+- With `NOCTOWER_ASN_LOOKUP=true` (the default), public MTR hop addresses are sent to Team Cymru's DNS service to find
   their owner. Private addresses never are. Set it to `false` to keep everything local.
-- NexusNOC sends no telemetry and checks for no updates.
+- NocTower sends no telemetry and checks for no updates.
 
 ## Supply chain
 

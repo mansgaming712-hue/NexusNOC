@@ -12,7 +12,7 @@ export const LANGS: { value: Lang; label: string; short: string }[] = [
   { value: "id", label: "Bahasa Indonesia", short: "ID" },
 ];
 
-const KEY = "nexusnoc.lang";
+const KEY = "noctower.lang";
 const DICTS: Record<Lang, Record<string, string>> = { en: {}, id: ID };
 
 /** Picks the stored choice first, then the browser's preferred languages. */

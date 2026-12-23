@@ -1,9 +1,9 @@
 # Third-party licences
 
-NexusNOC is licensed under Apache-2.0. This is the audit of everything shipped with it, last refreshed on 2026-12-16 from
-`go list -deps ./cmd/nexusnoc` and `web/package-lock.json` (the same sources `make sbom` uses). Every licence below is
-compatible with distributing NexusNOC under Apache-2.0. Each component's own licence text ships in its source
-distribution; the release archives include NexusNOC's LICENSE and the SBOM lists every component with its version.
+NocTower is licensed under Apache-2.0. This is the audit of everything shipped with it, last refreshed on 2026-12-16 from
+`go list -deps ./cmd/noctower` and `web/package-lock.json` (the same sources `make sbom` uses). Every licence below is
+compatible with distributing NocTower under Apache-2.0. Each component's own licence text ships in its source
+distribution; the release archives include NocTower's LICENSE and the SBOM lists every component with its version.
 
 ## Compiled into the binary (Go)
 
@@ -45,7 +45,7 @@ The build and test tree includes Vite, TypeScript, Vitest and Playwright. `@play
 ## Container base image
 
 The final image is built on Alpine Linux 3.22 (pinned by digest). Alpine's packages carry their own licences, mostly
-MIT, BSD and GPL-2.0 for BusyBox; NexusNOC doesn't modify them.
+MIT, BSD and GPL-2.0 for BusyBox; NocTower doesn't modify them.
 
 ## Brand assets
 

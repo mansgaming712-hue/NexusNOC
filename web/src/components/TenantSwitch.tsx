@@ -7,7 +7,7 @@ import { useSession } from "../lib/session";
 import type { SwitchableTenants } from "../lib/types";
 
 /** localStorage key written on every switch; the other tabs of the session reload when it changes. */
-export const TENANT_SWITCH_KEY = "nexusnoc.tenant-switch";
+export const TENANT_SWITCH_KEY = "noctower.tenant-switch";
 
 /** Moves this browser session into another tenant (or back home), then reloads so no page keeps the old tenant's data. */
 export async function enterTenant(id: number, then = "/overview") {

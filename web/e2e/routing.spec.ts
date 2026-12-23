@@ -1,9 +1,9 @@
 import { expect,test } from "@playwright/test";
 test("display an attributed RIPE collector observation",async({page},info)=>{
- test.skip(!process.env.NEXUSNOC_TEST_RIPE,"opt-in public RIPE integration");
+ test.skip(!process.env.NOCTOWER_TEST_RIPE,"opt-in public RIPE integration");
  await page.goto("/#/login");
- await page.getByLabel("Email").fill("demo@nexusnoc.local");
- await page.getByLabel("Password",{exact:true}).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+ await page.getByLabel("Email").fill("demo@noctower.local");
+ await page.getByLabel("Password",{exact:true}).fill(process.env.NOCTOWER_E2E_PASSWORD!);
  await page.getByRole("button",{name:"Sign in",exact:true}).click();
  await expect(page.getByRole("heading",{name:"Command center",exact:true})).toBeVisible();
  await page.goto("/#/routing");
@@ -20,8 +20,8 @@ test("display an attributed RIPE collector observation",async({page},info)=>{
 
 test("enroll a public prefix watch and stop it",async({page},info)=>{
  await page.goto("/#/login");
- await page.getByLabel("Email").fill("demo@nexusnoc.local");
- await page.getByLabel("Password",{exact:true}).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+ await page.getByLabel("Email").fill("demo@noctower.local");
+ await page.getByLabel("Password",{exact:true}).fill(process.env.NOCTOWER_E2E_PASSWORD!);
  await page.getByRole("button",{name:"Sign in",exact:true}).click();
  await expect(page.getByRole("heading",{name:"Command center",exact:true})).toBeVisible();
  await page.goto("/#/routing");
@@ -31,7 +31,7 @@ test("enroll a public prefix watch and stop it",async({page},info)=>{
  await page.getByRole("button",{name:"Add routing watch"}).click();
  const table=page.getByRole("table",{name:"Scheduled routing watches"});
  await expect(table.getByRole("cell",{name:/193\.0\.0\.0\/21.*AS3333/})).toBeVisible();
- if(process.env.NEXUSNOC_TEST_RIPE){
+ if(process.env.NOCTOWER_TEST_RIPE){
   await expect(table.locator("details summary")).toBeVisible({timeout:45000});
   await table.locator("details summary").click();
   await expect(table.getByText(/RIPEstat RPKI validation/)).toBeVisible();

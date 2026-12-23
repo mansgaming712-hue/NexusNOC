@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 
 // Opt-in evidence capture. Authenticate before recording so the video contains only the wallboard.
 test("record the live loopback wallboard", async ({browser,request,baseURL},info) => {
-  test.skip(!process.env.NEXUSNOC_CAPTURE || info.project.name !== "desktop", "Opt-in desktop recording");
+  test.skip(!process.env.NOCTOWER_CAPTURE || info.project.name !== "desktop", "Opt-in desktop recording");
   const login=await request.post("/api/v1/auth/login",{headers:{Origin:baseURL!},data:{
-    email:"demo@nexusnoc.local",password:process.env.NEXUSNOC_E2E_PASSWORD
+    email:"demo@noctower.local",password:process.env.NOCTOWER_E2E_PASSWORD
   }});
   expect(login.ok()).toBeTruthy();
   const size={width:1280,height:800};

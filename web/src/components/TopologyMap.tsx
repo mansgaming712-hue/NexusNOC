@@ -192,7 +192,7 @@ export function TopologyMap({ devices }: { devices: TopoDevice[] }) {
                   <a className="btn sm" href={"#/snmp/" + selected.deviceId}>{t("Open device interfaces")}</a>
                 </>
               ) : (
-                <p className="small">{t("Reported by {names}. NexusNOC does not poll this neighbor.", { names: selected.reporters.map((r) => byKey.get("d" + r)?.label ?? "#" + r).join(", ") })}</p>
+                <p className="small">{t("Reported by {names}. NocTower does not poll this neighbor.", { names: selected.reporters.map((r) => byKey.get("d" + r)?.label ?? "#" + r).join(", ") })}</p>
               )}
               <h4>{t("Links ({n})", { n: links.length })}</h4>
               <ul className="topo-links">

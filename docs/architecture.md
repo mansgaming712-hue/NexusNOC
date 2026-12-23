@@ -1,6 +1,6 @@
 # Architecture
 
-NexusNOC is a single process. This page describes its parts, how data moves, and the decisions behind them.
+NocTower is a single process. This page describes its parts, how data moves, and the decisions behind them.
 Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 
 ![Architecture](../.github/assets/diagrams/architecture.png)
@@ -9,8 +9,8 @@ Decisions with their alternatives are recorded in [DECISIONS.md](DECISIONS.md).
 
 | Package | Job |
 |---|---|
-| `cmd/nexusnoc` | Entry point: `serve`, `healthcheck`, `migrate`, `reset-password`, `version` |
-| `internal/config` | Reads `NEXUSNOC_*` environment variables, validates them, creates the secret key if none is given |
+| `cmd/noctower` | Entry point: `serve`, `healthcheck`, `migrate`, `reset-password`, `version` |
+| `internal/config` | Reads `NOCTOWER_*` environment variables, validates them, creates the secret key if none is given |
 | `internal/api` | HTTP server, route table, auth middleware, tenant resolution and MSP switching ([msp.md](msp.md)), REST handlers, OpenAPI, SSE, Prometheus metrics, static UI |
 | `internal/auth` | Argon2id hashing, password policy, TOTP (RFC 6238), recovery codes, roles and permissions |
 | `internal/monitor` | Scheduler: one loop per monitor with jitter, a bounded worker pool, missed-tick accounting, MTR runner |

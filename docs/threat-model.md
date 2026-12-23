@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: NexusNOC 0.2.0, one node, deployed as documented (container, with native hybrid HTTPS or behind a TLS reverse proxy). Method: STRIDE over the
+Scope: NocTower 0.2.0, one node, deployed as documented (container, with native hybrid HTTPS or behind a TLS reverse proxy). Method: STRIDE over the
 trust boundaries below. Each threat names its mitigation and the test or evidence for it. Residual risks are listed at
 the end and are honest about what isn't covered.
 
@@ -16,8 +16,8 @@ the end and are honest about what isn't covered.
 
 1. Browser or script ↔ HTTP API (over native hybrid HTTPS, or through the reverse proxy).
 2. Tenant ↔ tenant inside one instance.
-3. NexusNOC ↔ monitored networks (probes and MTR).
-4. NexusNOC ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
+3. NocTower ↔ monitored networks (probes and MTR).
+4. NocTower ↔ outside services (webhooks, chat, SMTP, Team Cymru ASN lookups).
 5. Container ↔ host.
 6. Primary ↔ standby (high availability; the snapshot is the whole database).
 7. Probe agent ↔ server (agents run on networks the server doesn't control).
@@ -59,22 +59,22 @@ the end and are honest about what isn't covered.
 | T30 | Denial of service: flow floods, template exhaustion, malformed packets | Off by default; unknown sources dropped before parsing; per-exporter rate limit; caps on records, templates, domains, samplers, keys and open windows; template expiry; decoder panic guard and fuzzing | `TestTemplateCaps`, `TestCollectorRateLimitAndErrors`, `TestAggregateKeyCapsAndTenants`, `FuzzDecode` |
 | T31 | Information disclosure: ticket credentials redirected to an attacker's server, or ticket requests used for SSRF | Credentials sealed and write-only; a new base URL or auth mode needs the credentials again; server credentials only to their configured URL and only by a super admin; connect-time destination policy with metadata hard-denied, no proxy, no redirects, https by default; errors reported by kind | `TestTicketCredentialsCannotBeRedirected`, `TestTicketServerCredentials`, `TestMetadataAddressRefused`, `TestTicketMetadataTargetRefused` |
 | T32 | Denial of service: alert storm floods a ticket system or blocks alerting | Bounded asynchronous queue that never blocks the engine; 30 creates a minute per tenant; correlation key prevents duplicates on retry; retries capped | `TestRetryAndIdempotency`, `TestDroppedJobsAreReconciled`, `TestCreateRateLimit` |
-| T17 | Abuse: NexusNOC used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
+| T17 | Abuse: NocTower used as a flooding tool | Minimum interval 1 s per check, timeouts capped, MTR rounds at least 1 s apart, only admins and operators create checks | Validation in `internal/monitor` and `internal/api` |
 
 ## Residual risks
 
-- **An admin of a tenant can make NexusNOC probe any address the policy allows**, including private ranges by default.
-  That is the product's purpose. Restrict it with `NEXUSNOC_ALLOW_CIDRS` on shared instances.
-- **TLS depends on configuration.** With `NEXUSNOC_TLS_CERT_FILE` and `NEXUSNOC_TLS_KEY_FILE` set, the binary serves
+- **An admin of a tenant can make NocTower probe any address the policy allows**, including private ranges by default.
+  That is the product's purpose. Restrict it with `NOCTOWER_ALLOW_CIDRS` on shared instances.
+- **TLS depends on configuration.** With `NOCTOWER_TLS_CERT_FILE` and `NOCTOWER_TLS_KEY_FILE` set, the binary serves
   HTTPS itself with TLS 1.3 and X25519MLKEM768 only. Without them it serves plain HTTP; without a reverse proxy in
   front, cookies and tokens then cross the network in clear text. Behind a proxy, the browser's key exchange is with
-  the proxy, so post-quantum protection depends on the proxy's configuration. NexusNOC warns at startup about a plain
+  the proxy, so post-quantum protection depends on the proxy's configuration. NocTower warns at startup about a plain
   HTTP listener on a non-loopback address or behind an `https` public URL. Certificates still use classical
   signatures. [Hybrid post-quantum HTTPS](post-quantum-tls.md)
 - Metrics are disabled until a dedicated scrape token is configured. Limit token access to the monitoring system.
 - **ASN lookups disclose public hop addresses** to Team Cymru when enabled (the default).
 - **The secret key in the data volume:** anyone with the volume can decrypt stored credentials. Supply the key from a
-  secret store with `NEXUSNOC_SECRET_KEY_FILE` to separate them.
+  secret store with `NOCTOWER_SECRET_KEY_FILE` to separate them.
 - **SQLite backups** taken by copying files while the server runs can be inconsistent; see
   [disaster-recovery.md](disaster-recovery.md).
 - **No independent penetration test** has been done. This model and the tests are the maintainers' own review.
@@ -86,7 +86,7 @@ the end and are honest about what isn't covered.
   messages for that device. Keep the listeners on a management network.
 - **Flow export has no authentication.** Someone who can send UDP with an enrolled exporter's source address can add
   traffic to that tenant's flow reports. Keep the collector on a management network. [Flows](flows.md)
-- **Ticket systems receive incident data.** Titles, rule details and a link to NexusNOC are sent to the configured
+- **Ticket systems receive incident data.** Titles, rule details and a link to NocTower are sent to the configured
   Jira or ServiceNow; anyone who can read those tickets sees them. The ticket queue is in memory, so pending comments
   are lost on restart (creates and resolves are reconciled). [Ticket integrations](tickets.md)
 - **No SSO**, so password policy and MFA enforcement depend on each user.

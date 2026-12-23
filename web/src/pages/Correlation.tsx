@@ -108,7 +108,7 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
               </select>
             </Field>
             <div className="field full row">
-              <span className="faint small">{set.stored ? `Last changed ${dateTime(set.updated_at)}` : "Using the server default (NEXUSNOC_CORRELATION_WINDOW_S)."}</span>
+              <span className="faint small">{set.stored ? `Last changed ${dateTime(set.updated_at)}` : "Using the server default (NOCTOWER_CORRELATION_WINDOW_S)."}</span>
               {write && (
                 <button className="btn primary" disabled={busy} style={{ marginLeft: "auto" }}>
                   Save settings

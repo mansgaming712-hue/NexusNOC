@@ -1,10 +1,10 @@
 # Phase A verification
 
-Released as **0.2.0** (alpha) on 2026-12-06. This record started at development version 0.2.0-dev, based on published v0.1.0 and main commit `122dd76`. The hosted checks for the release are on [pull request #18](https://github.com/mansgaming712-hue/NexusNOC/pull/18). The active application still covers core probes, MTR, alerting, tenant administration and reports.
+Released as **0.2.0** (alpha) on 2026-12-06. This record started at development version 0.2.0-dev, based on published v0.1.0 and main commit `122dd76`. The hosted checks for the release are on [pull request #18](https://github.com/mansgaming712-hue/NocTower/pull/18). The active application still covers core probes, MTR, alerting, tenant administration and reports.
 
 ## Verified checkpoint on 2026-12-03
 
-The branch `checkpoint/v0.2-core` pins commit `e67c2c1a5c770f5729f245fc2c11a970040e6528`. Linux Go and web jobs, secrets scanning, native macOS and Windows jobs, Docker Compose and both Kubernetes profiles passed. The kind tests installed the standard and restricted images, checked the reported raw socket capability in each, authenticated the scrape and retained data across a pod replacement. Both CodeQL language jobs succeeded. Enforcing tenant egress using a production CNI and a screen-reader audit remain outside these runs. [CI](https://github.com/mansgaming712-hue/NexusNOC/actions/runs/47065660086) · [CodeQL](https://github.com/mansgaming712-hue/NexusNOC/actions/runs/47065660133)
+The branch `checkpoint/v0.2-core` pins commit `e67c2c1a5c770f5729f245fc2c11a970040e6528`. Linux Go and web jobs, secrets scanning, native macOS and Windows jobs, Docker Compose and both Kubernetes profiles passed. The kind tests installed the standard and restricted images, checked the reported raw socket capability in each, authenticated the scrape and retained data across a pod replacement. Both CodeQL language jobs succeeded. Enforcing tenant egress using a production CNI and a screen-reader audit remain outside these runs. [CI](https://github.com/mansgaming712-hue/NocTower/actions/runs/47065660086) · [CodeQL](https://github.com/mansgaming712-hue/NocTower/actions/runs/47065660133)
 
 The follow-up local race run passed 105 top-level Go test functions. The unprivileged raw ICMP test skipped. All six Chromium navigation tests passed and both cold restore drills succeeded. Windows CI verified private ACLs and protection of an existing key. The core checkpoint allows Phase B development. PR review and publication remain separate release steps.
 
@@ -17,7 +17,7 @@ The follow-up local race run passed 105 top-level Go test functions. The unprivi
 | Browser and accessibility | Eight Vitest tests passed. Six Playwright tests passed across 1440×960 and 390×844 Chromium viewports. The separate desktop wallboard recording passed. Its duplicate mobile capture was intentionally skipped. Keyboard navigation, page width, monitored detail navigation and public-link revocation were exercised. Light and dark colour-token contrast checks passed. Screen-reader and physical-device coverage remain open. |
 | Storage and recovery | A fresh cold restore and a restore from the v0.1 binary both reached schema 5. Login, site data, key identity and encrypted channel summary survived. SQLite integrity and foreign-key checks passed. |
 | Tenant and account boundaries | Local regressions cover delayed writes after monitor deletion, incident fingerprint isolation, scoped MTR cancellation, MTR quotas, concurrent MFA reservations, credential rotation, interactive check budgets and status key log masking. |
-| Grafana and Prometheus | Grafana OSS 13.2.3 imported the shipped dashboard. Prometheus 3.16.0 scraped NexusNOC with a dedicated bearer token on loopback. All eight panel expressions returned data through Grafana. |
+| Grafana and Prometheus | Grafana OSS 13.2.3 imported the shipped dashboard. Prometheus 3.16.0 scraped NocTower with a dedicated bearer token on loopback. All eight panel expressions returned data through Grafana. |
 | Kubernetes packaging | Helm 4.3.2 passed strict lint and reproduced the committed default manifest byte-for-byte. Runtime testing requires a cluster and persistent-volume provisioner. The workflow installs the chart, verifies authentication and checks data after a pod restart. NetworkPolicy enforcement requires a supporting CNI. |
 | Dependencies | Go vulnerability analysis reported no vulnerable calls. npm audit reported zero advisories across the locked production and development dependencies. These observations apply at the time of the run. |
 | Core load | Three minutes with 160 extra loopback TCP monitors and the demo lab. The final poll observed 14,977 probes, ten failed probe measurements, zero missed ticks, zero dropped writes and zero failed writes. SQLite held 14,981 samples after draining the writer. [Full measurements](BENCHMARK_REPORT.md) |
@@ -26,19 +26,19 @@ The follow-up local race run passed 105 top-level Go test functions. The unprivi
 
 ```sh
 (cd web && npm ci && npm run build && npm test)
-go build -o bin/nexusnoc ./cmd/nexusnoc
+go build -o bin/noctower ./cmd/noctower
 go vet ./...
 go test -race -count=1 ./...
 (cd web && npx playwright install chromium && npm run test:e2e)
 python3 tools/contrast/check.py web/src/styles.css
-python3 scripts/restore-test.py bin/nexusnoc
+python3 scripts/restore-test.py bin/noctower
 # Pass a v0.1 binary as the second argument to exercise the upgrade.
-helm lint --strict deploy/helm/nexusnoc
-helm template nexusnoc deploy/helm/nexusnoc | diff - deploy/kubernetes/nexusnoc.yaml
+helm lint --strict deploy/helm/noctower
+helm template noctower deploy/helm/noctower | diff - deploy/kubernetes/noctower.yaml
 bash scripts/soak-test.sh 160 2 3
 ```
 
-To repeat the dashboard import, run `python3 scripts/grafana-smoke.py --binary bin/nexusnoc --prometheus /path/to/prometheus --grafana-home /path/to/grafana`. The optional `--screenshot /path/to/output.png` waits for measured samples and all eight visible series. The test uses disposable stores and loopback services.
+To repeat the dashboard import, run `python3 scripts/grafana-smoke.py --binary bin/noctower --prometheus /path/to/prometheus --grafana-home /path/to/grafana`. The optional `--screenshot /path/to/output.png` waits for measured samples and all eight visible series. The test uses disposable stores and loopback services.
 
 ## Quality gates and next milestone
 

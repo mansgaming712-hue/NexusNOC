@@ -1,10 +1,10 @@
 # Single sign-on (SAML 2.0 and LDAP / Active Directory)
 
-Each tenant can let its people sign in through its own identity provider instead of a NexusNOC password:
+Each tenant can let its people sign in through its own identity provider instead of a NocTower password:
 
-- **SAML 2.0**, service-provider initiated: NexusNOC sends the browser to the IdP with an HTTP-Redirect
+- **SAML 2.0**, service-provider initiated: NocTower sends the browser to the IdP with an HTTP-Redirect
   `AuthnRequest`, and the IdP posts a signed response back (HTTP-POST binding). IdP-initiated sign-in is refused.
-- **LDAP or Active Directory**: NexusNOC finds the user with a service account and checks the password by binding as
+- **LDAP or Active Directory**: NocTower finds the user with a service account and checks the password by binding as
   that user.
 
 Single sign-on sits on top of the existing roles and audit log. A verified identity is matched to an account of the
@@ -28,20 +28,20 @@ Each tenant has one configuration, which can enable SAML, LDAP or both.
 
 ## Before you start
 
-- Set `NEXUSNOC_PUBLIC_URL` to the address users open (for example `https://noc.example.com`). SAML needs it to build
+- Set `NOCTOWER_PUBLIC_URL` to the address users open (for example `https://noc.example.com`). SAML needs it to build
   the entity ID and the assertion consumer service URL; without it the metadata endpoint returns 404 and SAML can't
   be enabled.
-- Serve NexusNOC over HTTPS. The SAML state cookie and the session cookie follow `NEXUSNOC_COOKIE_SECURE`.
+- Serve NocTower over HTTPS. The SAML state cookie and the session cookie follow `NOCTOWER_COOKIE_SECURE`.
 - The directory host of an LDAP configuration must be allowed by the destination policy, like notification webhooks
   ([configuration.md](configuration.md#destination-policy)). Cloud metadata addresses are always refused.
 
 ## SAML
 
-1. Save the page once (SAML can stay off). NexusNOC creates a 3072-bit RSA signing key for this tenant's service
+1. Save the page once (SAML can stay off). NocTower creates a 3072-bit RSA signing key for this tenant's service
    provider and shows:
    - **Entity ID and metadata URL**: `https://<public-url>/api/v1/sso/saml/<tenant-id>/metadata`
    - **Assertion consumer service**: `https://<public-url>/api/v1/sso/saml/<tenant-id>/acs` (HTTP-POST)
-2. Register NexusNOC at the IdP with the metadata URL, or with those two values. The metadata has no expiry date and
+2. Register NocTower at the IdP with the metadata URL, or with those two values. The metadata has no expiry date and
    lists a signing key only. Ask the IdP to sign the response, the
    assertion or both with RSA-SHA256 (SHA-1 signatures are refused), and to send:
    - an email address (attribute `email`, `mail`, the Microsoft `emailaddress` claim, or an email-format NameID),
@@ -77,7 +77,7 @@ to the server log only.
 `GET /api/v1/sso/saml/<tenant>/login` creates the `AuthnRequest` and stores its ID, the tenant and an expiry (10
 minutes) in a cookie sealed with the server key (`internal/secret`, AES-256-GCM), `HttpOnly`, `SameSite=Strict`, scoped
 to `/api/v1/sso/saml/<tenant>`. Because the IdP posts across sites, the strict cookie is not sent with that post: the
-`/acs` endpoint answers with a small page that re-posts the response from NexusNOC's own origin to `/acs/complete`
+`/acs` endpoint answers with a small page that re-posts the response from NocTower's own origin to `/acs/complete`
 (submitted by `/api/v1/sso/continue.js`, which the strict content security policy allows; without JavaScript the user
 presses **Continue**). That page is served with `Referrer-Policy: same-origin` instead of the site-wide `no-referrer`,
 because under `no-referrer` browsers send `Origin: null` with a form post. `/acs/complete` checks the Origin, reads and deletes the cookie, and only then verifies the
@@ -89,7 +89,7 @@ response. One started sign-in accepts one response.
 |---|---|---|
 | Directory URL | `ldaps://dc1.example.com:636` | `ldaps://`, or `ldap://` with **StartTLS** |
 | CA certificate | PEM | Optional. Trust only this CA instead of the system roots. The host name is always verified |
-| Service account DN / password | `CN=nexusnoc-svc,OU=Service,DC=example,DC=com` | Read-only account used to find users. The password is sealed at rest and never returned |
+| Service account DN / password | `CN=noctower-svc,OU=Service,DC=example,DC=com` | Read-only account used to find users. The password is sealed at rest and never returned |
 | Search base DN | `DC=example,DC=com` | |
 | User filter | `(&(objectClass=user)(sAMAccountName={username}))` | Must contain `{username}` |
 | Email / name / group attributes | `mail`, `displayName`, `memberOf` | Defaults shown; upper and lower case don't matter |
@@ -100,22 +100,22 @@ Sign-in works like this:
 
 1. An empty password is refused before anything is sent to the directory: many directories treat a simple bind with an
    empty password as an anonymous bind and report success.
-2. NexusNOC binds as the service account and searches with the user filter. The username is escaped as RFC 4515
+2. NocTower binds as the service account and searches with the user filter. The username is escaped as RFC 4515
    requires (`*`, `(`, `)`, `\` and NUL become `\2a`, `\28`, `\29`, `\5c`, `\00`), so it is always one literal value and
    can't add wildcards or filter terms. Usernames with control characters, leading or trailing spaces or over 256 bytes
    are refused.
-3. Exactly one entry must match; then NexusNOC binds as that entry's DN with the password.
+3. Exactly one entry must match; then NocTower binds as that entry's DN with the password.
 
 Unknown user, several matches and wrong password all give the same `invalid username or password`. A directory that
 can't be reached gives `directory_unavailable` (HTTP 502) without echoing addresses or directory messages.
 
 **Plain LDAP.** `ldap://` without StartTLS sends passwords in clear text and is refused unless the operator sets
-`NEXUSNOC_LDAP_ALLOW_PLAINTEXT=true` **and** the tenant ticks **Allow plain LDAP without TLS**. Use it only on an isolated
+`NOCTOWER_LDAP_ALLOW_PLAINTEXT=true` **and** the tenant ticks **Allow plain LDAP without TLS**. Use it only on an isolated
 lab network.
 
 The service account password is reused from storage only while the URL, TLS settings, CA and bind DN stay the same.
 Changing any of them requires entering the password again, so someone who can edit the settings but doesn't know the
-password can't point NexusNOC at their own server to capture it.
+password can't point NocTower at their own server to capture it.
 
 ## Roles, accounts and just-in-time provisioning
 
@@ -159,13 +159,13 @@ change its role, to end its sessions at once.
 the IdP is down or misconfigured. So is any account that outranks the administrator who last saved the configuration
 (for example MSP admins and operators when the MSP tenant's tenant admin saved it): the identity provider may never sign
 those accounts in, so the requirement leaves them their password rather than locking them out. Keep at least one local super admin with a strong password and two-factor
-authentication. `nexusnoc reset-password` also still works.
+authentication. `noctower reset-password` also still works.
 
 ## Two-factor authentication
 
-- **SAML** sign-ins skip NexusNOC's own TOTP step: the identity provider did the authentication, including any second
+- **SAML** sign-ins skip NocTower's own TOTP step: the identity provider did the authentication, including any second
   factor it requires. Enforce MFA at the IdP.
-- **LDAP** only checks a password, so an account with NexusNOC two-factor turned on is still asked for its code after a
+- **LDAP** only checks a password, so an account with NocTower two-factor turned on is still asked for its code after a
   directory sign-in. An account created by LDAP has no local password; it turns two-factor off with a valid code alone.
 - Accounts created by single sign-on can't use password sign-in, and a password guess against them doesn't count
   toward the lockout. A locked account can't sign in with LDAP until the lockout ends; a SAML sign-in, which uses

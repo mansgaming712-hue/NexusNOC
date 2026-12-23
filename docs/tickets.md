@@ -1,6 +1,6 @@
 # Ticket integrations: Jira and ServiceNow
 
-NexusNOC can open a ticket in Jira or ServiceNow when an incident opens, add comments as the incident is acknowledged,
+NocTower can open a ticket in Jira or ServiceNow when an incident opens, add comments as the incident is acknowledged,
 assigned or annotated, and resolve the ticket when the incident resolves. The ticket's key and link show on the
 incident page.
 
@@ -11,8 +11,8 @@ one ticket per integration.
 
 | Incident event | Jira | ServiceNow |
 |---|---|---|
-| Opened (at or above the integration's minimum severity) | Issue in the project with the configured issue type, priority from the severity map, summary `[NexusNOC] <incident title>`, description with severity, times, last value, rule details and a link back to NexusNOC, labels `nexusnoc` and a correlation key | Incident record with `short_description`, `description`, impact and urgency from the severity map, optional assignment group, `correlation_id` set to the correlation key |
-| Acknowledged, assigned, note added | Comment `NexusNOC: <message> (<user>)` | Work note with the same text |
+| Opened (at or above the integration's minimum severity) | Issue in the project with the configured issue type, priority from the severity map, summary `[NocTower] <incident title>`, description with severity, times, last value, rule details and a link back to NocTower, labels `noctower` and a correlation key | Incident record with `short_description`, `description`, impact and urgency from the severity map, optional assignment group, `correlation_id` set to the correlation key |
+| Acknowledged, assigned, note added | Comment `NocTower: <message> (<user>)` | Work note with the same text |
 | Resolved (automatically or by hand) | The configured transition (by id, name or target status name), then the resolution note as a comment. If no transition matches but the issue is already in a *done* status, it counts as resolved; if it is not done either, nothing is posted and the error shows in the activity log. A retried resolve does not post the note twice | `state` set to the resolved state (6 by default), `close_code` and `close_notes` |
 
 **Create ticket** on an incident page files a ticket now, whatever the minimum severity, in every enabled integration.
@@ -24,7 +24,7 @@ field limits (Jira summary 250 characters, ServiceNow short description 160). Ji
 so nothing is interpreted as markup; Jira Server/Data Center text is wrapped in `{noformat}`; ServiceNow `[code]` tags
 are removed so a journal entry can't carry HTML.
 
-With `NEXUSNOC_DEMO=true`, ticket summaries start with `[DEMO DATA]` and the description says the ticket came from
+With `NOCTOWER_DEMO=true`, ticket summaries start with `[DEMO DATA]` and the description says the ticket came from
 demo data.
 
 ## Setting up Jira
@@ -46,7 +46,7 @@ REST API v3, Server/Data Center v2.
 | Setting | Meaning |
 |---|---|
 | Base URL | `https://<instance>.service-now.com` |
-| Authentication | **Basic**: user name and password. **OAuth**: an access token sent as `Authorization: Bearer`. NexusNOC does not refresh OAuth tokens; replace the token before it expires or use basic auth with an integration user |
+| Authentication | **Basic**: user name and password. **OAuth**: an access token sent as `Authorization: Bearer`. NocTower does not refresh OAuth tokens; replace the token before it expires or use basic auth with an integration user |
 | Assignment group | Optional; the group's sys_id or exact name |
 | Close code, resolved state | Used when resolving (defaults `Solved (Permanently)` and `6`) |
 | Impact and urgency | 1 to 3 per severity (default 1, 2, 3) |
@@ -73,14 +73,14 @@ a minute, two at a time per server.
   whose incident resolved without the ticket being resolved (for example after a restart). It gives up after 10
   operations on one ticket.
 - **No duplicates.** Each incident has a correlation key (an HMAC of tenant, incident and fingerprint under a key
-  derived from `NEXUSNOC_SECRET_KEY`). It is stored as a Jira label or the ServiceNow `correlation_id`. Before
-  retrying a create, NexusNOC searches for that key, so a create whose answer was lost is adopted instead of filed
+  derived from `NOCTOWER_SECRET_KEY`). It is stored as a Jira label or the ServiceNow `correlation_id`. Before
+  retrying a create, NocTower searches for that key, so a create whose answer was lost is adopted instead of filed
   again. Jira Cloud's search index can lag a few seconds behind a create, so a retry within that window may still file
   a second issue in rare cases.
 - At most 30 tickets a minute are created per tenant, so an alert storm can't flood the ticket system; the rest are
   logged as **rate limited** and created by the reconciler.
 - Every call is recorded under **Recent ticket activity** (create, comment, resolve, test, with attempts and the error)
-  and kept as long as one-minute rollups (`NEXUSNOC_RETENTION_AGG_DAYS`). Ticket creation and resolution also appear
+  and kept as long as one-minute rollups (`NOCTOWER_RETENTION_AGG_DAYS`). Ticket creation and resolution also appear
   on the incident timeline.
 
 ## Server credentials
@@ -93,16 +93,16 @@ same scheme, host, port and path.
 
 | Variable | Meaning |
 |---|---|
-| `NEXUSNOC_JIRA_URL` | Jira base URL the server credentials belong to |
-| `NEXUSNOC_JIRA_USER` | Account email (Jira Cloud) |
-| `NEXUSNOC_JIRA_TOKEN` | **secret.** API token (Cloud) or personal access token (Data Center) |
-| `NEXUSNOC_SERVICENOW_URL` | ServiceNow base URL the server credentials belong to |
-| `NEXUSNOC_SERVICENOW_USER` | User name for basic auth |
-| `NEXUSNOC_SERVICENOW_PASSWORD` | **secret.** Password for basic auth |
-| `NEXUSNOC_SERVICENOW_TOKEN` | **secret.** OAuth access token |
-| `NEXUSNOC_TICKETS_ALLOW_HTTP` | `false`. Allow `http://` base URLs. Only for a ticket system on a trusted network or a lab; credentials then cross the network in clear text |
+| `NOCTOWER_JIRA_URL` | Jira base URL the server credentials belong to |
+| `NOCTOWER_JIRA_USER` | Account email (Jira Cloud) |
+| `NOCTOWER_JIRA_TOKEN` | **secret.** API token (Cloud) or personal access token (Data Center) |
+| `NOCTOWER_SERVICENOW_URL` | ServiceNow base URL the server credentials belong to |
+| `NOCTOWER_SERVICENOW_USER` | User name for basic auth |
+| `NOCTOWER_SERVICENOW_PASSWORD` | **secret.** Password for basic auth |
+| `NOCTOWER_SERVICENOW_TOKEN` | **secret.** OAuth access token |
+| `NOCTOWER_TICKETS_ALLOW_HTTP` | `false`. Allow `http://` base URLs. Only for a ticket system on a trusted network or a lab; credentials then cross the network in clear text |
 
-Secrets also accept `<NAME>_FILE`. A URL must be `https` (unless `NEXUSNOC_TICKETS_ALLOW_HTTP=true`) without user
+Secrets also accept `<NAME>_FILE`. A URL must be `https` (unless `NOCTOWER_TICKETS_ALLOW_HTTP=true`) without user
 info, query or fragment, and a token or password needs its URL; otherwise the server refuses to start.
 
 ## Security
@@ -114,8 +114,8 @@ info, query or fragment, and a token or password needs its URL; otherwise the se
   again, so stored secrets can't be redirected to another server.
 - Base URLs must be `https` by default and may not carry credentials, a query or a fragment. Outbound requests use the
   same destination policy as webhooks: every resolved address is checked at connect time (so DNS rebinding can't get
-  around it), cloud metadata addresses are always refused, loopback and link-local follow `NEXUSNOC_ALLOW_LOOPBACK` and
-  `NEXUSNOC_ALLOW_LINK_LOCAL`, a tenant's target scope applies to private addresses, no proxy from the environment is
+  around it), cloud metadata addresses are always refused, loopback and link-local follow `NOCTOWER_ALLOW_LOOPBACK` and
+  `NOCTOWER_ALLOW_LINK_LOCAL`, a tenant's target scope applies to private addresses, no proxy from the environment is
   used and redirects are not followed. Failures are reported by kind (could not connect, timed out, destination not
   allowed by policy) so the test button can't map a network.
 - Responses are capped at 1 MiB, and keys, ids and links returned by the ticket system are validated before they are
@@ -163,5 +163,5 @@ Example Jira Cloud integration:
 
 - The queue is in memory. Changes waiting in it when the server stops are recovered by the reconciler for creates and
   resolves, but pending comments are lost.
-- Changes made in the ticket system (a ticket closed or reassigned there) are not copied back to NexusNOC.
+- Changes made in the ticket system (a ticket closed or reassigned there) are not copied back to NocTower.
 - ServiceNow OAuth tokens are not refreshed automatically.

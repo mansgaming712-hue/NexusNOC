@@ -115,7 +115,7 @@ export function SSOPage() {
     if (!f || !q.data) return;
     setErr("");
     setMsg("");
-    if (f.sso_required && !window.confirm("Require single sign-on? Everyone in this organization except super admins will no longer be able to sign in with a NexusNOC password.")) return;
+    if (f.sso_required && !window.confirm("Require single sign-on? Everyone in this organization except super admins will no longer be able to sign in with a NocTower password.")) return;
     setBusy(true);
     try {
       await put<SSOConfig>("/api/v1/sso", ssoBody(f, q.data.can_edit_domains));
@@ -192,21 +192,21 @@ export function SSOPage() {
                   </label>
                   {!c.public_url_configured ? (
                     <div className="note">
-                      SAML needs the server&apos;s public address. Set <span className="mono">NEXUSNOC_PUBLIC_URL</span> and restart NexusNOC.
+                      SAML needs the server&apos;s public address. Set <span className="mono">NOCTOWER_PUBLIC_URL</span> and restart NocTower.
                     </div>
                   ) : c.saml.sp_entity_id ? (
                     <>
-                      <p className="small muted">Register NexusNOC with your identity provider using these values, or give it the metadata URL.</p>
+                      <p className="small muted">Register NocTower with your identity provider using these values, or give it the metadata URL.</p>
                       <Copyable label="Entity ID and metadata URL" value={c.saml.sp_entity_id} />
                       <Copyable label="Assertion consumer service (HTTP-POST)" value={c.saml.sp_acs_url} />
                       {c.saml.sp_entity_id && (
-                        <a className="btn sm" href={c.saml.sp_entity_id} download="nexusnoc-sp-metadata.xml">
+                        <a className="btn sm" href={c.saml.sp_entity_id} download="noctower-sp-metadata.xml">
                           <Icon name="download" /> Download metadata
                         </a>
                       )}
                     </>
                   ) : (
-                    <p className="small muted">Save once to create NexusNOC&apos;s signing key; its metadata URL then appears here.</p>
+                    <p className="small muted">Save once to create NocTower&apos;s signing key; its metadata URL then appears here.</p>
                   )}
                   <Field label="Identity provider metadata (XML)" help="Paste the metadata document to fill in the three fields below. It is read once and not stored.">
                     <textarea rows={4} className="mono" value={f.saml.idp_metadata_xml} onChange={(e) => setSAML("idp_metadata_xml", e.target.value)} />
@@ -260,7 +260,7 @@ export function SSOPage() {
                   </Field>
                   <div className="grid cols-2">
                     <Field label="Service account DN">
-                      <input maxLength={1024} value={f.ldap.bind_dn} onChange={(e) => setLDAP("bind_dn", e.target.value)} placeholder="CN=nexusnoc-svc,OU=Service,DC=example,DC=com" />
+                      <input maxLength={1024} value={f.ldap.bind_dn} onChange={(e) => setLDAP("bind_dn", e.target.value)} placeholder="CN=noctower-svc,OU=Service,DC=example,DC=com" />
                     </Field>
                     <Field label="Service account password" help={c.ldap.bind_password_configured ? "Stored. Leave empty to keep it; enter it again if you change the URL, TLS settings or DN." : undefined}>
                       <input

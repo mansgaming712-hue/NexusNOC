@@ -9,8 +9,8 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 // Opt-in README tour. Records the real UI of the labelled demo, a local Net-SNMP agent, NetFlow v5
-// sent from loopback when NEXUSNOC_E2E_FLOW_LISTEN is set, and a public RIPE routing watch when
-// NEXUSNOC_TEST_RIPE is set. tools/demo-render/tour.sh runs it and turns the frames into the README GIF.
+// sent from loopback when NOCTOWER_E2E_FLOW_LISTEN is set, and a public RIPE routing watch when
+// NOCTOWER_TEST_RIPE is set. tools/demo-render/tour.sh runs it and turns the frames into the README GIF.
 const pause = (page: Page, ms: number) => page.waitForTimeout(ms);
 let frame = 0;
 // Capture frames for `ms` milliseconds. Screenshots instead of recordVideo keep the tour independent of
@@ -62,12 +62,12 @@ function netflow5(seq: number): Buffer {
 }
 
 test("record the README feature tour", async ({ browser, page, baseURL }, info) => {
-  const bin = process.env.NEXUSNOC_TEST_SNMPD;
-  test.skip(!process.env.NEXUSNOC_TOUR || !bin || info.project.name !== "desktop", "Opt-in desktop tour recording");
+  const bin = process.env.NOCTOWER_TEST_SNMPD;
+  test.skip(!process.env.NOCTOWER_TOUR || !bin || info.project.name !== "desktop", "Opt-in desktop tour recording");
   test.setTimeout(360000);
   let flowTimer: ReturnType<typeof setInterval> | undefined;
   let flowSocket: ReturnType<typeof createSocket> | undefined;
-  const dir = await mkdtemp(join(tmpdir(), "nexusnoc-tour-"));
+  const dir = await mkdtemp(join(tmpdir(), "noctower-tour-"));
   const socket = createSocket("udp4");
   socket.bind(0, "127.0.0.1");
   await once(socket, "listening");
@@ -98,8 +98,8 @@ test("record the README feature tour", async ({ browser, page, baseURL }, info) 
 
     // Set up off camera: sign in, enroll the agent, add a routing watch and wait for evidence.
     await page.goto("/#/login");
-    await page.getByLabel("Email").fill("demo@nexusnoc.local");
-    await page.getByLabel("Password", { exact: true }).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+    await page.getByLabel("Email").fill("demo@noctower.local");
+    await page.getByLabel("Password", { exact: true }).fill(process.env.NOCTOWER_E2E_PASSWORD!);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Command center", exact: true })).toBeVisible();
     await page.goto("/#/snmp");
@@ -114,7 +114,7 @@ test("record the README feature tour", async ({ browser, page, baseURL }, info) 
     await form.getByRole("button", { name: "Enroll device" }).click();
     await expect(page.getByText("Responding", { exact: true })).toBeVisible({ timeout: 25000 });
     const device = page.url().split("#")[1];
-    const ripe = !!process.env.NEXUSNOC_TEST_RIPE;
+    const ripe = !!process.env.NOCTOWER_TEST_RIPE;
     if (ripe) {
       await page.goto("/#/routing");
       await page.getByLabel("Watched public prefix").fill("193.0.0.0/21");
@@ -124,7 +124,7 @@ test("record the README feature tour", async ({ browser, page, baseURL }, info) 
       const watches = page.getByRole("table", { name: "Scheduled routing watches" });
       await expect(watches.locator("details summary")).toBeVisible({ timeout: 60000 });
     }
-    const flowListen = process.env.NEXUSNOC_E2E_FLOW_LISTEN;
+    const flowListen = process.env.NOCTOWER_E2E_FLOW_LISTEN;
     if (flowListen) {
       await page.goto("/#/flows");
       await page.getByRole("button", { name: "Enroll exporter" }).click();

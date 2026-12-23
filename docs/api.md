@@ -7,10 +7,10 @@ Everything the UI does goes through the same REST API under `/api/v1`. The OpenA
 ## Authentication
 
 **API tokens** (for scripts): create one under **Admin → API tokens**, choose scopes and an optional expiry. The token
-(`nxn_…`) is shown once; only its hash is stored.
+(`nct_…`) is shown once; only its hash is stored.
 
 ```bash
-curl -H "Authorization: Bearer $NEXUSNOC_TOKEN" https://noc.example.com/api/v1/monitors
+curl -H "Authorization: Bearer $NOCTOWER_TOKEN" https://noc.example.com/api/v1/monitors
 ```
 
 A token's rights are its scopes **intersected** with its owner's role, so a token can never do more than the user who
@@ -76,7 +76,7 @@ permissions need a browser session. [Multi-tenant for MSPs](msp.md)
 | Discovery | `POST /inventory/discovery` (passive reconciliation), `GET/POST /inventory/scans`, `GET/DELETE /inventory/scans/{id}` (active scan of an authorized range; browser session) |
 | Device events | `GET /api/v1/device-events` with `kind` (`syslog` or `trap`), `device_id`, `max_severity` (0 to 7), `before_id` and `limit` (up to 500); newest first, plus which listeners are on |
 | Flows | `GET /flows/exporters`, `GET /flows/exporters/{id}/interfaces`, `GET /flows/top` with `by` (`src`, `dst`, `conversation`, `application`), `exporter_id` and `limit` (up to 100), `GET /flows/bandwidth` with `exporter_id`, `if_index` and `direction` (`in`, `out`); all take `from_ms` and `to_ms` (at most 31 days). `POST /flows/exporters`, `PUT/DELETE /flows/exporters/{id}` need `snmp:manage` and a browser session |
-| High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NEXUSNOC_HA_ROLE` is set |
+| High availability | `GET /api/v1/ha/status`, `GET /api/v1/ha/snapshot` with the shared HA token; exist only when `NOCTOWER_HA_ROLE` is set |
 | Probe agents | `GET /agents`, `POST /agents` and `DELETE /agents/{id}` with an administrator session; agent side `POST /agent/enroll`, `GET /agent/assignments`, `POST /agent/results`. Monitors take `agent_id` to run from an agent. |
 | Reports | `GET /reports/sla` (`format=csv` for CSV), `GET /reports/isp` |
 
@@ -87,7 +87,7 @@ Paths after the first column are relative to `/api/v1`.
 Create an HTTP check:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $NEXUSNOC_TOKEN" -H 'Content-Type: application/json' \
+curl -X POST -H "Authorization: Bearer $NOCTOWER_TOKEN" -H 'Content-Type: application/json' \
   https://noc.example.com/api/v1/monitors -d '{
     "name": "Website", "kind": "http", "target": "https://www.example.com/",
     "interval_s": 30, "timeout_ms": 5000, "enabled": true,
@@ -99,8 +99,8 @@ With no configured scrape token `/metrics` returns 404. With a configured token,
 
 ```yaml
 scrape_configs:
-  - job_name: nexusnoc
-    authorization: { credentials_file: /etc/prometheus/nexusnoc_token }
+  - job_name: noctower
+    authorization: { credentials_file: /etc/prometheus/noctower_token }
     static_configs: [{ targets: ["noc.example.com:443"] }]
     scheme: https
 ```
@@ -109,8 +109,8 @@ scrape_configs:
 
 Webhook channels `POST` JSON with these headers:
 
-- `X-NexusNOC-Event`: `incident.opened`, `incident.resolved` or `test`
-- `X-NexusNOC-Timestamp`: Unix seconds
-- `X-NexusNOC-Signature`: `sha256=` followed by the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with the channel secret (only when a secret is set)
+- `X-NocTower-Event`: `incident.opened`, `incident.resolved` or `test`
+- `X-NocTower-Timestamp`: Unix seconds
+- `X-NocTower-Signature`: `sha256=` followed by the hex HMAC-SHA256 of `timestamp + "." + body`, keyed with the channel secret (only when a secret is set)
 
 Check the signature with a constant-time comparison and refuse old timestamps to stop replays.

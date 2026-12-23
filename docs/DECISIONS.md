@@ -118,3 +118,17 @@ Phase 2 implements gaps `a–e` from the release brief plus addendum items `f–
 - `g)` Topology map upgrade (inspect existing first; add only missing: live link status and utilization colors, stable auto layout, site grouping, click device/link to open page, PNG/SVG export)
 
 No Google, Microsoft, OIDC, or cloud sign-in will be added.
+
+## D-020 Rename to NocTower with full backward compatibility
+
+Renamed the GitHub repository (`mansgaming712-hue/NocTower`), Go module (`github.com/mansgaming712-hue/noctower`),
+binary (`noctower`), container/Helm/Kubernetes manifests, UI branding, docs, and default prefixes to NocTower while
+preserving compatibility for existing NexusNOC installations:
+- Kept the AES-256-GCM HKDF salt (`nexusnoc-secret-box-v1`) so existing encrypted secrets decrypt unchanged.
+- Kept the Jira/ServiceNow correlation key prefix (`nexusnoc-ticket-correlation-v1` / `nexusnoc-<hex>`) and Jira
+  `nexusnoc` label so upgrading never files duplicate tickets or breaks existing filters.
+- `NOCTOWER_*` env vars take precedence; `NEXUSNOC_*` fall back with a deprecation warning.
+- `config.ResolveDBPath` reuses existing `nexusnoc.db` in place (avoiding WAL/SHM split); fresh installs use `noctower.db`.
+- Legacy `nexusnoc-agent` state dirs, `nexusnoc_session` cookies, `X-NexusNOC-Tenant` headers,
+  `X-NexusNOC-Agent-Version` headers, `nxn_` API tokens, `demo@nexusnoc.local`, and `nexusnoc.theme` localStorage
+  continue to work alongside their NocTower equivalents.

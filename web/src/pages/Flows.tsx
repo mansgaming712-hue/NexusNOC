@@ -89,7 +89,7 @@ export function FlowsPage() {
       />
       {exporters.data && !exporters.data.listening && (
         <p className="faint" style={{ marginBottom: 12 }}>
-          {t("The flow collector is off. An administrator turns it on with NEXUSNOC_FLOW_LISTEN.")}
+          {t("The flow collector is off. An administrator turns it on with NOCTOWER_FLOW_LISTEN.")}
         </p>
       )}
       <div className="row" style={{ marginBottom: 12, gap: 12, flexWrap: "wrap", alignItems: "center" }}>

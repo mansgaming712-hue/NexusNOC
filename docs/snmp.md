@@ -1,6 +1,6 @@
 # Read-only SNMP monitoring
 
-An administrator enrolls a single numeric IPv4 or IPv6 address and UDP port. Add the address to the tenant target scope or the operator's `NEXUSNOC_ALLOW_CIDRS` first. Both the server destination policy and any narrower tenant scope apply on every datagram. Prefer an exact /32 or /128 for a single agent. The collector has no automatic enrollment.
+An administrator enrolls a single numeric IPv4 or IPv6 address and UDP port. Add the address to the tenant target scope or the operator's `NOCTOWER_ALLOW_CIDRS` first. Both the server destination policy and any narrower tenant scope apply on every datagram. Prefer an exact /32 or /128 for a single agent. The collector has no automatic enrollment.
 
 ## Credentials and polling
 
@@ -10,7 +10,7 @@ Session-authenticated administrators can POST `/api/v1/snmp/devices` with JSON f
 
 Tenant readers can list devices and GET `/{id}` for the latest successful inventory. GET `/{id}/interfaces/{index}/samples` returns newest-first history, with `limit` up to 500 and an exclusive `before_ms` cursor. All sample timestamps are Unix milliseconds. A failed poll updates the attempt status while retaining the last successful observation and its timestamp. A timeout can also result from access-view or authentication problems. It does not establish device downtime.
 
-Defaults are a 60-second interval, 2-second request timeout, zero retries and a bulk walk. Select `next` for devices requiring GETNEXT walks. Two independent workers run by default. Configure `NEXUSNOC_SNMP_WORKERS` between 1 and 32. Each poll has a 45-second deadline, a maximum of 256 interfaces, and no partial snapshots. Repeated failures increase the interval up to 15 minutes or the configured interval if longer. Enrollment is capped at 128 devices per tenant and 2,048 per instance. Interface history uses the raw retention window and a maximum of 32,768 rows per device. High-port-count devices can therefore have a shorter history.
+Defaults are a 60-second interval, 2-second request timeout, zero retries and a bulk walk. Select `next` for devices requiring GETNEXT walks. Two independent workers run by default. Configure `NOCTOWER_SNMP_WORKERS` between 1 and 32. Each poll has a 45-second deadline, a maximum of 256 interfaces, and no partial snapshots. Repeated failures increase the interval up to 15 minutes or the configured interval if longer. Enrollment is capped at 128 devices per tenant and 2,048 per instance. Interface history uses the raw retention window and a maximum of 32,768 rows per device. High-port-count devices can therefore have a shorter history.
 
 ## Interpreting interface measurements
 
@@ -20,7 +20,7 @@ The 256-interface bound applies to one device. A device over that limit reports 
 
 ## Reproduce the agent test
 
-Set `NEXUSNOC_TEST_SNMPD` to the absolute path to a Net-SNMP binary with SHA-256 support, then run `go test -race -v ./internal/snmp`. The test creates a private configuration directory and isolated agent bound to 127.0.0.1 on an ephemeral port. It checks both walk modes with v2c and v3. Apple Net-SNMP 5.6.2.1 only supports older authentication protocols. Use `NEXUSNOC_TEST_SNMP_VERSIONS=2c` to run its v2c subset.
+Set `NOCTOWER_TEST_SNMPD` to the absolute path to a Net-SNMP binary with SHA-256 support, then run `go test -race -v ./internal/snmp`. The test creates a private configuration directory and isolated agent bound to 127.0.0.1 on an ephemeral port. It checks both walk modes with v2c and v3. Apple Net-SNMP 5.6.2.1 only supports older authentication protocols. Use `NOCTOWER_TEST_SNMP_VERSIONS=2c` to run its v2c subset.
 
 ## Host resources and physical entities
 
@@ -42,7 +42,7 @@ The existing engine applies consecutive breach/recovery counts, tenant maintenan
 
 The Interface analytics page retains hourly sample counts, direction-specific valid-rate counts, arithmetic means and peaks independently of raw history. Each rate belongs to the UTC hour of its second reading. A missing rate is excluded from the mean. An observed zero contributes to it. Names and descriptions distinguish different interfaces that used the same index within an hour. The mean describes observed poll rates and does not estimate traffic volume during gaps.
 
-Use GET `/{id}/interfaces/{index}/hourly` for the latest 24 hourly buckets or set the exclusive `end_ms` bound to read another UTC day. Hourly rows expire according to `NEXUSNOC_RETENTION_AGG_DAYS`. The API enforces the same tenant read permission as raw samples.
+Use GET `/{id}/interfaces/{index}/hourly` for the latest 24 hourly buckets or set the exclusive `end_ms` bound to read another UTC day. Hourly rows expire according to `NOCTOWER_RETENTION_AGG_DAYS`. The API enforces the same tenant read permission as raw samples.
 
 ## Agent identification
 
@@ -52,8 +52,8 @@ Interface inventory includes IP-MIB address rows where accessible. The topology 
 
 ## Syslog and traps
 
-NexusNOC can receive syslog (RFC 3164 and RFC 5424 over UDP) and SNMPv1/v2c traps from enrolled devices. Turn the
-listeners on with `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` ([configuration](configuration.md#syslog-and-snmp-traps)),
+NocTower can receive syslog (RFC 3164 and RFC 5424 over UDP) and SNMPv1/v2c traps from enrolled devices. Turn the
+listeners on with `NOCTOWER_SYSLOG_ADDR` and `NOCTOWER_TRAP_ADDR` ([configuration](configuration.md#syslog-and-snmp-traps)),
 point the devices at them, and read the messages under **Monitor → Logs and traps** or `GET /api/v1/device-events`.
 
 What is kept:
@@ -61,18 +61,18 @@ What is kept:
 - Only packets whose source address is an enrolled SNMP device that is still inside its tenant's target scope.
   Everything else is dropped and counted. When an address is enrolled in more than one tenant, a trap goes to the
   device whose community it carries, and syslog goes to the oldest enrolment; both are counted in
-  `nexusnoc_device_events_tenant_conflicts_total`. Changes to enrolment or scope apply within 30 seconds.
+  `noctower_device_events_tenant_conflicts_total`. Changes to enrolment or scope apply within 30 seconds.
 - Traps must carry the device's stored v2c community. SNMPv3 traps, informs and traps for devices enrolled with v3
   are dropped; v3 trap support is not built yet.
 - Each source can send 100 syslog messages and 100 traps a second (bursts of 200 each); the rest are dropped. Traps
   with a wrong community don't count against the limit. Messages are cut to 2,048 bytes,
   traps keep at most 32 variables of 256 characters, and control and invisible formatting characters are removed.
-- Events follow `NEXUSNOC_RETENTION_RAW_DAYS`, with at most 100,000 per tenant. Over that, the oldest are removed from
+- Events follow `NOCTOWER_RETENTION_RAW_DAYS`, with at most 100,000 per tenant. Over that, the oldest are removed from
   the devices with the most events first, so one noisy device can't push out the others' history. Removing a
   device removes its events.
 
 The receive time is stored, not the time in the message, because device clocks are often wrong. Syslog has no
 authentication, so anyone who can send UDP from a device's address can add messages for it; keep the listeners on a
 management network. Messages don't open incidents or trigger alert rules yet. Drop and storage counters are in
-`/metrics` as `nexusnoc_device_events_*`.
+`/metrics` as `noctower_device_events_*`.
 

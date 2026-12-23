@@ -1,31 +1,31 @@
 # Backup and disaster recovery
 
-Everything NexusNOC keeps is in the data directory (`/data` in the container, the `nexusnoc-data` volume in Compose):
+Everything NocTower keeps is in the data directory (`/data` in the container, the `noctower-data` volume in Compose):
 
 | File | Contents |
 |---|---|
-| `nexusnoc.db` (+ `-wal`, `-shm` while running) | All configuration, users, history, incidents, audit log |
-| `secret.key` | Generated encryption key, only when `NEXUSNOC_SECRET_KEY` isn't set |
+| `noctower.db` (+ `-wal`, `-shm` while running) | All configuration, users, history, incidents, audit log |
+| `secret.key` | Generated encryption key, only when `NOCTOWER_SECRET_KEY` isn't set |
 
 **Without the secret key, stored notification credentials and MFA seeds can't be decrypted.** Back the key up
-separately from the database, or supply it yourself with `NEXUSNOC_SECRET_KEY_FILE`.
+separately from the database, or supply it yourself with `NOCTOWER_SECRET_KEY_FILE`.
 
 ## Consistent backup
 
-The database runs in WAL mode, so copying `nexusnoc.db` alone while the server writes can miss recent changes. Stop the
-service for a moment and archive the volume. The NexusNOC image itself has `tar`, so no other image is needed:
+The database runs in WAL mode, so copying `noctower.db` alone while the server writes can miss recent changes. Stop the
+service for a moment and archive the volume. The NocTower image itself has `tar`, so no other image is needed:
 
 ```bash
-docker compose stop nexusnoc
-docker run --rm --entrypoint tar -u 0 -v nexusnoc_nexusnoc-data:/data:ro -v "$PWD":/backup \
-  nexusnoc:local czf /backup/nexusnoc-$(date +%F).tar.gz -C /data .
-docker compose start nexusnoc
+docker compose stop noctower
+docker run --rm --entrypoint tar -u 0 -v noctower_noctower-data:/data:ro -v "$PWD":/backup \
+  noctower:local czf /backup/noctower-$(date +%F).tar.gz -C /data .
+docker compose start noctower
 ```
 
 If you have the `sqlite3` tool and access to the volume from the host, its online backup works without stopping:
-`sqlite3 /path/to/volume/nexusnoc.db ".backup '/backups/nexusnoc.db'"` (copy `secret.key` separately).
+`sqlite3 /path/to/volume/noctower.db ".backup '/backups/noctower.db'"` (copy `secret.key` separately).
 
-The volume name (`nexusnoc_nexusnoc-data`) assumes the Compose project is called `nexusnoc`; check with
+The volume name (`noctower_noctower-data`) assumes the Compose project is called `noctower`; check with
 `docker volume ls`. Backups contain internal addresses and the audit log: store them encrypted and with restricted
 access.
 
@@ -35,10 +35,10 @@ Restore into a new, empty volume, then point the service at it (or remove the ol
 
 ```bash
 docker compose down
-docker volume rm nexusnoc_nexusnoc-data        # only once you're sure the backup is good
-docker volume create nexusnoc_nexusnoc-data
-docker run --rm --entrypoint sh -u 0 -v nexusnoc_nexusnoc-data:/data -v "$PWD":/backup:ro nexusnoc:local -c \
-  'tar xzf /backup/nexusnoc-2026-11-29.tar.gz -C /data && chown -R 10001:10001 /data && chmod 700 /data'
+docker volume rm noctower_noctower-data        # only once you're sure the backup is good
+docker volume create noctower_noctower-data
+docker run --rm --entrypoint sh -u 0 -v noctower_noctower-data:/data -v "$PWD":/backup:ro noctower:local -c \
+  'tar xzf /backup/noctower-2026-11-29.tar.gz -C /data && chown -R 10001:10001 /data && chmod 700 /data'
 docker compose up -d
 ```
 

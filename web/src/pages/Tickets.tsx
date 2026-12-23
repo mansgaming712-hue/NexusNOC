@@ -164,7 +164,7 @@ function IntegrationForm({ integration, onClose, onSaved }: { integration?: Tick
             <input type="password" autoComplete="new-password" value={secret} required={!integration} maxLength={4096} onChange={(e) => setSecret(e.target.value)} />
           </Field>
         )}
-        {useEnv && <div className="note field full">The server's NEXUSNOC_{jira ? "JIRA" : "SERVICENOW"}_* credentials are used. They only work with the base URL configured next to them.</div>}
+        {useEnv && <div className="note field full">The server's NOCTOWER_{jira ? "JIRA" : "SERVICENOW"}_* credentials are used. They only work with the base URL configured next to them.</div>}
         {jira ? (
           <>
             {text("project_key", "Project key", { required: true, placeholder: "OPS", maxLength: 20 })}

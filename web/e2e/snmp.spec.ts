@@ -9,9 +9,9 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 test("enroll a local agent and open its measured interface history", async ({ page }, info) => {
-  const bin = process.env.NEXUSNOC_TEST_SNMPD;
+  const bin = process.env.NOCTOWER_TEST_SNMPD;
   test.skip(!bin, "requires local Net-SNMP");
-  const dir = await mkdtemp(join(tmpdir(), "nexusnoc-ui-snmp-"));
+  const dir = await mkdtemp(join(tmpdir(), "noctower-ui-snmp-"));
   const socket = createSocket("udp4");
   socket.bind(0, "127.0.0.1");
   await once(socket, "listening");
@@ -23,7 +23,7 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     conf,
     [
       "agentaddress udp:127.0.0.1:" + port,
-      "sysName NexusNOC-loopback",
+      "sysName NocTower-loopback",
       "pass_persist .1.3.6.1.4.1.9.9.23 /usr/bin/python3 "+resolve("../internal/snmp/testdata/lldp_agent.py")+" cdp",
       "pass_persist .1.0.8802.1.1.2 /usr/bin/python3 " + resolve("../internal/snmp/testdata/lldp_agent.py"),
       "sysDescr Net-SNMP loopback integration agent",
@@ -44,12 +44,12 @@ test("enroll a local agent and open its measured interface history", async ({ pa
     await expect.poll(async ()=>{
       try {
         const result=await promisify(execFile)("snmpget",["-v2c","-t","1","-r","0","-On","127.0.0.1:"+port,".1.3.6.1.2.1.1.5.0"],{env:agentEnv,timeout:2500});
-        return result.stdout.includes("NexusNOC-loopback");
+        return result.stdout.includes("NocTower-loopback");
       }catch{return false}
     },{timeout:20000,message:"the isolated SNMP agent answers sysName"}).toBe(true);
     await page.goto("/#/login");
-    await page.getByLabel("Email").fill("demo@nexusnoc.local");
-    await page.getByLabel("Password", { exact: true }).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+    await page.getByLabel("Email").fill("demo@noctower.local");
+    await page.getByLabel("Password", { exact: true }).fill(process.env.NOCTOWER_E2E_PASSWORD!);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Command center", exact: true })).toBeVisible();
     await page.goto("/#/snmp");

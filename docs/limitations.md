@@ -1,6 +1,6 @@
 # Limitations
 
-This page lists what NexusNOC (main, after 0.3.0) doesn't do and what hasn't been tested, so nobody relies on something that doesn't
+This page lists what NocTower (main, after 0.3.0) doesn't do and what hasn't been tested, so nobody relies on something that doesn't
 exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 ## Not implemented
@@ -17,7 +17,7 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 - **High availability:** an active/passive pair with snapshot copies and automatic failover. Up to one sync interval
   of data is lost on failover, failback is manual, and only two nodes are supported. [High availability](high-availability.md)
-- **Probe agents:** checks can run from remote agents (`nexusnoc agent`) with offline buffering. An agent that goes
+- **Probe agents:** checks can run from remote agents (`noctower agent`) with offline buffering. An agent that goes
   silent shows its checks as stale but doesn't open an incident yet. [Probe agents](agent-deployment.md)
 - **SNMP polling:** read-only SNMPv2c and SNMPv3 authPriv for explicitly enrolled devices, using standard MIBs
   (SNMPv2-MIB, IF-MIB, IP-MIB, HOST-RESOURCES-MIB, ENTITY-MIB, ENTITY-SENSOR-MIB). No automatic enrollment, no
@@ -51,7 +51,7 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
   limits listed there. [Flows](flows.md)
 - **SSO:** SAML 2.0 and LDAP/AD, without encrypted assertions, single logout or IdP-initiated sign-in. [SSO](sso.md)
 - **MSP tenancy:** one level of parent and customer tenants. [MSP](msp.md)
-- **Ticketing:** Jira and ServiceNow, one-way from NexusNOC; tested against in-process fakes only. [Tickets](tickets.md)
+- **Ticketing:** Jira and ServiceNow, one-way from NocTower; tested against in-process fakes only. [Tickets](tickets.md)
 - **Service monitoring:** HTTP, TLS, DNS, NTP, TCP. No multi-step browser transactions, no database or mail protocol
   checks beyond a TCP connect.
 - **NOC command centre:** overview, live updates, incident board and a full-screen wallboard. No custom dashboards or
@@ -67,9 +67,9 @@ exist. Planned work is in [ROADMAP.md](../ROADMAP.md).
 
 ## By design
 
-- NexusNOC doesn't fill gaps, estimate missing values or show "100 % uptime" for periods it didn't measure.
+- NocTower doesn't fill gaps, estimate missing values or show "100 % uptime" for periods it didn't measure.
 - Native HTTPS is strict: with a certificate and key set, the listener accepts only TLS 1.3 with X25519MLKEM768 and
   refuses classical-only clients. There is no mode that offers classical key exchange on the native listener; use a
-  reverse proxy if you need to serve such clients. Without a certificate and key, NexusNOC serves plain HTTP.
+  reverse proxy if you need to serve such clients. Without a certificate and key, NocTower serves plain HTTP.
   [Hybrid post-quantum HTTPS](post-quantum-tls.md)
 - It doesn't scan ranges or change devices; it measures only the targets you add.

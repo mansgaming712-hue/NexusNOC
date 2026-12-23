@@ -445,7 +445,7 @@ export function AgentsPage() {
         <Card title="Start the agent with this enrolment token">
           <div className="secret-box">{created}</div>
           <p className="small muted">It works once and expires in 24 hours. On the remote machine run:</p>
-          <pre className="secret-box small">{`NEXUSNOC_AGENT_SERVER=${origin} NEXUSNOC_AGENT_TOKEN=${created} nexusnoc agent`}</pre>
+          <pre className="secret-box small">{`NOCTOWER_AGENT_SERVER=${origin} NOCTOWER_AGENT_TOKEN=${created} noctower agent`}</pre>
           <button className="btn sm" onClick={() => setCreated(null)}>
             I have saved it
           </button>
@@ -750,7 +750,7 @@ export function SystemPage() {
   const q = useGet<SystemInfo>("/api/v1/system", 5000);
   return (
     <>
-      <PageHead title="System" sub="The health of this NexusNOC instance itself, measured live." />
+      <PageHead title="System" sub="The health of this NocTower instance itself, measured live." />
       <Async q={q}>
         {(sys) => (
           <div className="grid cols-2">
@@ -779,7 +779,7 @@ export function SystemPage() {
               <KV obj={sys.crypto} />
               {!sys.crypto.inbound_post_quantum && (
                 <div className="note" style={{ marginTop: 8 }}>
-                  Set NEXUSNOC_TLS_CERT_FILE and NEXUSNOC_TLS_KEY_FILE to serve the dashboard over hybrid post-quantum HTTPS, or configure your reverse proxy for X25519MLKEM768.
+                  Set NOCTOWER_TLS_CERT_FILE and NOCTOWER_TLS_KEY_FILE to serve the dashboard over hybrid post-quantum HTTPS, or configure your reverse proxy for X25519MLKEM768.
                 </div>
               )}
             </Card>
@@ -920,7 +920,7 @@ function MFACard() {
   if (s.me.auth_source === "saml" && s.me.password_login === false && !enabled)
     return (
       <Card title="Two-factor authentication">
-        <p className="muted">You sign in through your organization&apos;s identity provider, which handles two-factor authentication. NexusNOC does not ask for its own code on these sign-ins.</p>
+        <p className="muted">You sign in through your organization&apos;s identity provider, which handles two-factor authentication. NocTower does not ask for its own code on these sign-ins.</p>
       </Card>
     );
   return (
@@ -1070,7 +1070,7 @@ export function AccountPage() {
         {s.me.password_login === false ? (
           <Card title="Password">
             <p className="muted">
-              This account signs in through your organization&apos;s single sign-on ({s.me.auth_source === "ldap" ? "LDAP directory" : "SAML identity provider"}), so it has no NexusNOC password. Change your password
+              This account signs in through your organization&apos;s single sign-on ({s.me.auth_source === "ldap" ? "LDAP directory" : "SAML identity provider"}), so it has no NocTower password. Change your password
               with your identity provider.
             </p>
           </Card>

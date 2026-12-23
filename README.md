@@ -1,20 +1,20 @@
 <p align="center">
-  <img src=".github/assets/brand/logo.svg" alt="NexusNOC" width="244" height="64">
+  <img src=".github/assets/brand/logo.svg" alt="NocTower" width="244" height="64">
 </p>
 
 <p align="center"><strong>Self-hosted network observability that only shows what it measured.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/mansgaming712-hue/nexusnoc/actions/workflows/codeql.yml/badge.svg"></a>
+  <a href="https://github.com/mansgaming712-hue/noctower/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mansgaming712-hue/noctower/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mansgaming712-hue/noctower/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/mansgaming712-hue/noctower/actions/workflows/codeql.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-127a66"></a>
   <a href="go.mod"><img alt="Go 1.26.12" src="https://img.shields.io/badge/go-1.26.12-00add8?logo=go&logoColor=white"></a>
 </p>
 
-NexusNOC watches the hosts, links and services you care about with ICMP, TCP, HTTP, TLS, DNS and NTP checks and
+NocTower (formerly NexusNOC) watches the hosts, links and services you care about with ICMP, TCP, HTTP, TLS, DNS and NTP checks and
 continuous MTR, polls enrolled devices over read-only SNMP, takes in flows, syslog and traps, turns what it sees into
 correlated incidents, and writes SLA and ISP reports you can hand to a provider. It is one Go binary with a React UI and
-an embedded SQLite database, and it starts with one command. When a value wasn't measured, NexusNOC shows a gap, never
+an embedded SQLite database, and it starts with one command. When a value wasn't measured, NocTower shows a gap, never
 an estimate.
 
 > **Status: alpha.** The latest release is **0.3.0** (probe agents, active discovery, active/passive high availability,
@@ -26,13 +26,13 @@ an estimate.
 
 ## The running application
 
-![NexusNOC tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, NetFlow traffic, alert correlation, incidents and SLA reports](.github/assets/demo/tour.gif)
+![NocTower tour: command center, wallboard, SNMP interface analytics, LLDP/CDP topology, NetFlow traffic, alert correlation, incidents and SLA reports](.github/assets/demo/tour.gif)
 
 The tour was recorded in a real Chromium window against the labelled demo, a local Net-SNMP agent and NetFlow v5
 sent from loopback, all with demo data. It shows the command center, wallboard, SNMP interface analytics, LLDP/CDP
 topology, flow top talkers and applications, the alert correlation settings and dependency graph, incidents and SLA
 reports. Rebuild it with `tools/demo-render/tour.sh` (it adds the RIPEstat routing watch scene when it can reach
-stat.ripe.net; set `NEXUSNOC_TEST_RIPE=` to leave it out).
+stat.ripe.net; set `NOCTOWER_TEST_RIPE=` to leave it out).
 
 [MP4](.github/assets/demo/tour.mp4) · [Wallboard recording](.github/assets/screenshots/wallboard.gif) ·
 [Desktop overview](.github/assets/screenshots/overview-desktop.png) ·
@@ -52,7 +52,7 @@ Items marked **partial** work but have documented gaps (see [Current limitations
   computed only from received replies.
 - Continuous MTR (IPv4 and IPv6) with per-hop loss and latency, ECMP path detection, route-change events and optional
   ASN/owner lookup for public hops.
-- Probe agents (`nexusnoc agent`) run checks from other networks over outbound HTTPS and buffer results while offline.
+- Probe agents (`noctower agent`) run checks from other networks over outbound HTTPS and buffer results while offline.
   [Probe agents](docs/agent-deployment.md)
 
 ### Devices, topology and routing
@@ -70,10 +70,10 @@ Items marked **partial** work but have documented gaps (see [Current limitations
 ### Flow analytics (*unreleased*)
 
 - UDP collector for NetFlow v5, NetFlow v9, IPFIX and sFlow v5; one port accepts all four. Off until
-  `NEXUSNOC_FLOW_LISTEN` is set.
+  `NOCTOWER_FLOW_LISTEN` is set.
 - Only packets from exporters a tenant has enrolled are decoded; everything else is dropped and counted. Counters are
   scaled by the sampling rate.
-- Per-minute, per-tenant buckets keep the top `NEXUSNOC_FLOW_TOP_N` keys by bytes; the rest is folded into
+- Per-minute, per-tenant buckets keep the top `NOCTOWER_FLOW_TOP_N` keys by bytes; the rest is folded into
   per-interface totals, so bandwidth charts stay exact.
 - Top sources, destinations, conversations and applications, and bandwidth over time per exporter and interface.
   Decoders are bounds-checked, capped and fuzzed. [NetFlow, IPFIX and sFlow](docs/flows.md)
@@ -147,7 +147,7 @@ flowchart LR
     IdP["SAML IdP"]
     Devices["Routers, switches,<br/>firewalls"]
 
-    subgraph NexusNOC["nexusnoc serve: one Go process"]
+    subgraph NocTower["noctower serve: one Go process"]
         API["HTTP server<br/>REST API, auth, RBAC,<br/>tenant scoping, SSO"]
         Sched["Scheduler<br/>probes and MTR"]
         SNMP["SNMP poller"]
@@ -200,8 +200,8 @@ Details: [docs/architecture.md](docs/architecture.md).
 You need Docker with Compose v2.
 
 ```bash
-git clone https://github.com/mansgaming712-hue/nexusnoc.git
-cd nexusnoc
+git clone https://github.com/mansgaming712-hue/noctower.git
+cd noctower
 docker compose up -d --build
 ```
 
@@ -214,14 +214,14 @@ Open <http://localhost:8080>. The first visit asks you to create the super admin
 
 ```bash
 docker compose --profile demo up -d --build
-docker compose logs demo | grep -i password   # sign in as demo@nexusnoc.local
+docker compose logs demo | grep -i password   # sign in as demo@noctower.local
 ```
 
-Then open <http://localhost:8081>. Set `NEXUSNOC_DEMO_PASSWORD` to choose the password instead.
+Then open <http://localhost:8081>. Set `NOCTOWER_DEMO_PASSWORD` to choose the password instead.
 
-The UDP receivers are off by default. To collect flows, set `NEXUSNOC_FLOW_LISTEN=:2055`, publish that port as UDP
+The UDP receivers are off by default. To collect flows, set `NOCTOWER_FLOW_LISTEN=:2055`, publish that port as UDP
 (`2055:2055/udp`) and enroll each exporter under **Monitor → Flows** ([docs/flows.md](docs/flows.md)). Syslog and traps
-work the same way with `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` ([docs/snmp.md](docs/snmp.md#syslog-and-traps)).
+work the same way with `NOCTOWER_SYSLOG_ADDR` and `NOCTOWER_TRAP_ADDR` ([docs/snmp.md](docs/snmp.md#syslog-and-traps)).
 
 <details>
 <summary><strong>Run without Docker</strong></summary>
@@ -229,11 +229,11 @@ work the same way with `NEXUSNOC_SYSLOG_ADDR` and `NEXUSNOC_TRAP_ADDR` ([docs/sn
 Needs Go 1.26.12 or later and Node.js 22.
 
 ```bash
-make build                 # builds the web UI and bin/nexusnoc with it embedded
-./bin/nexusnoc serve       # data goes to ./data
+make build                 # builds the web UI and bin/noctower with it embedded
+./bin/noctower serve       # data goes to ./data
 ```
 
-MTR needs a raw socket: give the binary the capability once with `sudo setcap cap_net_raw+ep bin/nexusnoc`. ICMP checks
+MTR needs a raw socket: give the binary the capability once with `sudo setcap cap_net_raw+ep bin/noctower`. ICMP checks
 fall back to unprivileged ping sockets where the kernel allows them (`net.ipv4.ping_group_range` on Linux). Without the
 capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page shows MTR as unavailable.
 
@@ -241,29 +241,29 @@ capability, TCP, HTTP, TLS, DNS and NTP checks still work and the System page sh
 
 ## Configuration
 
-NexusNOC reads `NEXUSNOC_*` environment variables. With Compose, copy [`.env.example`](.env.example) to `.env`. Secrets
+NocTower reads `NOCTOWER_*` environment variables. With Compose, copy [`.env.example`](.env.example) to `.env`. Secrets
 can also be read from a file named by `<NAME>_FILE`. The most important variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `NEXUSNOC_ADDR` | `:8080` | Listen address |
-| `NEXUSNOC_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key |
-| `NEXUSNOC_PUBLIC_URL` | empty | The URL users open. Used for the Origin check and `Secure` cookies; **required for SAML** (entity ID and ACS URL) |
-| `NEXUSNOC_SECRET_KEY` | generated | **Secret**, 32+ characters. Seals notification credentials, MFA seeds, SSO secrets and ticket credentials. Back it up with the database |
-| `NEXUSNOC_TLS_CERT_FILE`, `NEXUSNOC_TLS_KEY_FILE` | empty | Native HTTPS with hybrid post-quantum key exchange |
-| `NEXUSNOC_TRUSTED_PROXIES` | empty | Reverse proxies whose `X-Forwarded-For` is trusted |
-| `NEXUSNOC_METRICS_TOKEN` | empty | **Secret.** Enables `/metrics` with a bearer token |
-| `NEXUSNOC_ALLOW_CIDRS`, `NEXUSNOC_DENY_CIDRS` | empty | Destination policy: ranges probes may or may not reach |
-| `NEXUSNOC_RETENTION_RAW_DAYS`, `NEXUSNOC_RETENTION_AGG_DAYS` | `7`, `90` | Days of raw samples (flow buckets follow this) and of one-minute rollups (ticket activity follows this) |
-| `NEXUSNOC_SYSLOG_ADDR`, `NEXUSNOC_TRAP_ADDR` | off | UDP addresses for syslog and SNMP traps |
-| `NEXUSNOC_HA_ROLE` | empty | `primary` or `standby` for the active/passive pair |
-| `NEXUSNOC_FLOW_LISTEN` | off | UDP addresses for the flow collector, e.g. `:2055` or `:2055,:4739,:6343` (at most 8) |
-| `NEXUSNOC_FLOW_TOP_N` | `200` | Flow keys kept per tenant and minute, by bytes (10 to 5000) |
-| `NEXUSNOC_CORRELATION_WINDOW_S` | `120` | Default alert correlation window for tenants without their own: 10 to 3600, or `0` to turn correlation off by default |
-| `NEXUSNOC_LDAP_ALLOW_PLAINTEXT` | `false` | Allow plain `ldap://` without StartTLS; each tenant must opt in too. Lab networks only |
-| `NEXUSNOC_TICKETS_ALLOW_HTTP` | `false` | Allow `http://` ticket system URLs. Lab or trusted networks only |
-| `NEXUSNOC_JIRA_URL`, `NEXUSNOC_JIRA_USER`, `NEXUSNOC_JIRA_TOKEN` | empty | Optional server-wide Jira credentials (the token is **secret**), only ever sent to that URL |
-| `NEXUSNOC_SERVICENOW_URL`, `NEXUSNOC_SERVICENOW_USER`, `NEXUSNOC_SERVICENOW_PASSWORD`, `NEXUSNOC_SERVICENOW_TOKEN` | empty | Optional server-wide ServiceNow credentials (password and token are **secret**), only ever sent to that URL |
+| `NOCTOWER_ADDR` | `:8080` | Listen address |
+| `NOCTOWER_DATA_DIR` | `./data` (`/data` in the image) | Database and generated secret key |
+| `NOCTOWER_PUBLIC_URL` | empty | The URL users open. Used for the Origin check and `Secure` cookies; **required for SAML** (entity ID and ACS URL) |
+| `NOCTOWER_SECRET_KEY` | generated | **Secret**, 32+ characters. Seals notification credentials, MFA seeds, SSO secrets and ticket credentials. Back it up with the database |
+| `NOCTOWER_TLS_CERT_FILE`, `NOCTOWER_TLS_KEY_FILE` | empty | Native HTTPS with hybrid post-quantum key exchange |
+| `NOCTOWER_TRUSTED_PROXIES` | empty | Reverse proxies whose `X-Forwarded-For` is trusted |
+| `NOCTOWER_METRICS_TOKEN` | empty | **Secret.** Enables `/metrics` with a bearer token |
+| `NOCTOWER_ALLOW_CIDRS`, `NOCTOWER_DENY_CIDRS` | empty | Destination policy: ranges probes may or may not reach |
+| `NOCTOWER_RETENTION_RAW_DAYS`, `NOCTOWER_RETENTION_AGG_DAYS` | `7`, `90` | Days of raw samples (flow buckets follow this) and of one-minute rollups (ticket activity follows this) |
+| `NOCTOWER_SYSLOG_ADDR`, `NOCTOWER_TRAP_ADDR` | off | UDP addresses for syslog and SNMP traps |
+| `NOCTOWER_HA_ROLE` | empty | `primary` or `standby` for the active/passive pair |
+| `NOCTOWER_FLOW_LISTEN` | off | UDP addresses for the flow collector, e.g. `:2055` or `:2055,:4739,:6343` (at most 8) |
+| `NOCTOWER_FLOW_TOP_N` | `200` | Flow keys kept per tenant and minute, by bytes (10 to 5000) |
+| `NOCTOWER_CORRELATION_WINDOW_S` | `120` | Default alert correlation window for tenants without their own: 10 to 3600, or `0` to turn correlation off by default |
+| `NOCTOWER_LDAP_ALLOW_PLAINTEXT` | `false` | Allow plain `ldap://` without StartTLS; each tenant must opt in too. Lab networks only |
+| `NOCTOWER_TICKETS_ALLOW_HTTP` | `false` | Allow `http://` ticket system URLs. Lab or trusted networks only |
+| `NOCTOWER_JIRA_URL`, `NOCTOWER_JIRA_USER`, `NOCTOWER_JIRA_TOKEN` | empty | Optional server-wide Jira credentials (the token is **secret**), only ever sent to that URL |
+| `NOCTOWER_SERVICENOW_URL`, `NOCTOWER_SERVICENOW_USER`, `NOCTOWER_SERVICENOW_PASSWORD`, `NOCTOWER_SERVICENOW_TOKEN` | empty | Optional server-wide ServiceNow credentials (password and token are **secret**), only ever sent to that URL |
 
 SSO, MSP customers, correlation settings and ticket integrations are otherwise configured per tenant in the UI. Every
 variable, including the probe agent and high-availability settings, is described in
@@ -321,10 +321,10 @@ development runs on an Apple M2 are in the [benchmark report](docs/BENCHMARK_REP
 
 ## How it compares
 
-NexusNOC is narrower than a full network management system today. A rough guide from each project's public
+NocTower is narrower than a full network management system today. A rough guide from each project's public
 documentation, not a side-by-side test; check theirs for current details.
 
-| | NexusNOC 0.3 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
+| | NocTower 0.3 | Uptime Kuma | SmokePing | Zabbix / LibreNMS |
 |---|---|---|---|---|
 | Main focus | Reachability, latency, path and incident evidence | Service uptime and status pages | Latency and loss graphs | Full infrastructure and SNMP monitoring |
 | Continuous MTR with route-change events | Yes | No | No (latency per target) | Not built in |

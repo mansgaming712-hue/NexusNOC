@@ -1,10 +1,10 @@
 # Network Intelligence (0.2.0)
 
-NexusNOC 0.2.0 adds operator-authorized SNMP monitoring, passive public routing observations, scheduled routing watches, tenant inventory, LLDP/CDP neighbor maps and cross-source ISP reports. It also adds a strict hybrid TLS listener for the dashboard and API.
+NocTower 0.2.0 adds operator-authorized SNMP monitoring, passive public routing observations, scheduled routing watches, tenant inventory, LLDP/CDP neighbor maps and cross-source ISP reports. It also adds a strict hybrid TLS listener for the dashboard and API.
 
 ## Enable hybrid HTTPS
 
-Set the public HTTPS URL and provide its certificate chain and private key. Setting the certificate and key selects `NEXUSNOC_TLS_MODE=hybrid-required` automatically; without them NexusNOC serves plain HTTP. The TLS 1.3 listener requires X25519MLKEM768, including for health checks. It rejects classical-only clients. Production needs a certificate valid for the deployed hostname and a compatible browser, API client and metrics scraper. [Deployment and verification](post-quantum-tls.md)
+Set the public HTTPS URL and provide its certificate chain and private key. Setting the certificate and key selects `NOCTOWER_TLS_MODE=hybrid-required` automatically; without them NocTower serves plain HTTP. The TLS 1.3 listener requires X25519MLKEM768, including for health checks. It rejects classical-only clients. Production needs a certificate valid for the deployed hostname and a compatible browser, API client and metrics scraper. [Deployment and verification](post-quantum-tls.md)
 
 ## Upgrade and rollback
 

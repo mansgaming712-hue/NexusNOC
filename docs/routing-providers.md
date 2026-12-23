@@ -1,6 +1,6 @@
 # Passive routing data providers
 
-NexusNOC 0.2.0 supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
+NocTower 0.2.0 supports interactive ASN, prefix, update and RPKI queries using RIPEstat. RIB and event rows identify the RIS collector and reporting peer. RPKI results identify the validator when the provider supplies it. The table records the provider evaluation dated December 2, 2026.
 
 | Provider | Data and coverage | Operational constraints |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Open **BGP intelligence** to query a prefix snapshot, ASN prefix periods, one ho
 
 Queries contact the fixed RIPEstat HTTPS endpoint and display the returned scope, peer, AS path, and timestamp. A withdrawal carries no asserted origin. A provider error produces an unavailable response, or a visibly stale previously cached observation. The cache holds up to 128 queries. Limits are 30 lookups per tenant per minute, one upstream request per second, two simultaneous upstream requests, and 900 upstream requests per UTC day per running instance. The scheduler below shares these upstream limits. The ISP report can also query one hour of public update observations for an operator-selected prefix.
 
-Run `go test -race ./internal/routing` for the recorded data and error cases. Set `NEXUSNOC_TEST_RIPE=1` to include the read-only live provider test.
+Run `go test -race ./internal/routing` for the recorded data and error cases. Set `NOCTOWER_TEST_RIPE=1` to include the read-only live provider test.
 
 Snapshot summaries count distinct peers that reported each prefix and list observed origins. Event comparisons use successive announcements for the same collector, peer and prefix. A withdrawal clears the previous path. Simultaneous timestamps are excluded from comparisons. These changes describe the collector view and do not establish an attack or a global outage. Cached responses share a 16 MiB serialized-size budget.
 

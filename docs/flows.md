@@ -1,6 +1,6 @@
 # NetFlow, IPFIX and sFlow
 
-NexusNOC can collect flow records from routers, switches and firewalls and show who is using the bandwidth: top
+NocTower can collect flow records from routers, switches and firewalls and show who is using the bandwidth: top
 sources, destinations, conversations and applications, and traffic over time per exporter and interface. It reads
 NetFlow v5, NetFlow v9, IPFIX (v10) and sFlow v5 on UDP, stores per-minute summaries per tenant and shows them under
 **Monitor → Flows**.
@@ -9,19 +9,19 @@ The collector is written in Go's standard library only and is off until you give
 
 ## Setup
 
-1. Turn the collector on with `NEXUSNOC_FLOW_LISTEN`, for example `NEXUSNOC_FLOW_LISTEN=:2055`
+1. Turn the collector on with `NOCTOWER_FLOW_LISTEN`, for example `NOCTOWER_FLOW_LISTEN=:2055`
    ([configuration](configuration.md#netflow-ipfix-and-sflow)). One port accepts all four formats; the format is
    recognised from each packet's version field. List up to eight addresses separated by commas if your exporters use
    different ports, for example `:2055,:4739,:6343`. In a container, publish the ports as UDP
    (`-p 2055:2055/udp`).
-2. Make sure the exporter's address is authorized: it must be inside `NEXUSNOC_ALLOW_CIDRS` or the tenant's target
+2. Make sure the exporter's address is authorized: it must be inside `NOCTOWER_ALLOW_CIDRS` or the tenant's target
    scope, the same rule as SNMP devices.
 3. As a tenant administrator, open **Monitor → Flows**, choose **Enroll exporter**, and give it a name and the source
    address the device sends flow packets from (often its loopback or management address, not the interface facing the
    collector). The API equivalent is `POST /api/v1/flows/exporters`.
 4. Point the device at the collector. Typical settings:
    - NetFlow v9 or IPFIX: active timeout 60 seconds, inactive timeout 15 seconds, template refresh at least every
-     few minutes (NexusNOC forgets a template that hasn't been refreshed for an hour).
+     few minutes (NocTower forgets a template that hasn't been refreshed for an hour).
    - sFlow: flow samples with the raw packet header; counter samples are counted but not stored.
 
 Traffic appears a minute or two after the device starts sending: each minute is stored a few seconds after it ends.
@@ -30,7 +30,7 @@ Traffic appears a minute or two after the device starts sending: each minute is 
 
 - **Only enrolled exporters.** A packet is decoded only when its source address is an exporter that exactly one
   tenant has enrolled and that is still inside that tenant's scope. Everything else is dropped before parsing and
-  counted in `nexusnoc_flow_unknown_source_total`. An address enrolled by two tenants is dropped, because the sender
+  counted in `noctower_flow_unknown_source_total`. An address enrolled by two tenants is dropped, because the sender
   can't be told apart. Changes to enrolment or scope apply within 30 seconds, and at once for changes made in the UI
   or API.
 - **NetFlow v5**: up to 30 records a packet; the header's sampling interval is applied.
@@ -45,7 +45,7 @@ Traffic appears a minute or two after the device starts sending: each minute is 
   including fragments, IPv6 with extension headers, TCP, UDP, SCTP) or sampled IPv4/IPv6 records. Each sample counts
   as one packet of the sampled frame length.
 - **Sampling.** Counters are multiplied by the sampling rate so reports show estimated real traffic. The rate comes,
-  in order of preference, from the exporter's **Sampling rate** field in NexusNOC (set it when the device samples
+  in order of preference, from the exporter's **Sampling rate** field in NocTower (set it when the device samples
   but doesn't report the rate), the record itself (field 34 or 50, or IPFIX 305 and 306), the sampler the record names (v9 field 48, IPFIX 302) as
   described in the exporter's options data, a rate the options data gives for the whole observation domain, the v5
   header, or the sFlow sample. A rate of 0 or above 16,777,216 is ignored.
@@ -53,13 +53,13 @@ Traffic appears a minute or two after the device starts sending: each minute is 
 ## Storage and retention
 
 Records are added up per tenant and minute into buckets keyed by exporter, source, destination, protocol, ports and
-input and output interface. Each minute keeps only the `NEXUSNOC_FLOW_TOP_N` biggest keys per tenant (200 by default,
+input and output interface. Each minute keeps only the `NOCTOWER_FLOW_TOP_N` biggest keys per tenant (200 by default,
 by bytes). The rest is not lost: it is folded into an **other** row per exporter and interface pair, so bandwidth
 totals and per-interface charts stay exact while top-talker tables cover the busiest flows. The Flows page says how
 much traffic fell outside the top lists.
 
-Buckets follow `NEXUSNOC_RETENTION_RAW_DAYS` (7 days by default) and are deleted in small batches every 10 minutes.
-Removing an exporter removes its buckets. The time stored is the minute the packet arrived at NexusNOC, not the flow
+Buckets follow `NOCTOWER_RETENTION_RAW_DAYS` (7 days by default) and are deleted in small batches every 10 minutes.
+Removing an exporter removes its buckets. The time stored is the minute the packet arrived at NocTower, not the flow
 start time in the record, because exporter clocks are often wrong and long-lived flows are reported late; a flow
 exported with a long active timeout is counted in the minute it was exported.
 
@@ -92,12 +92,12 @@ and a browser session, and is written to the audit log. Exporter changes are lim
 
 ## Monitoring the collector
 
-`/metrics` exposes `nexusnoc_flow_packets_received_total`, `nexusnoc_flow_unknown_source_total`,
-`nexusnoc_flow_rate_limited_total`, `nexusnoc_flow_unsupported_total`, `nexusnoc_flow_malformed_total`,
-`nexusnoc_flow_no_template_total` (data that arrived before its template, normal for a few minutes after a restart),
-`nexusnoc_flow_templates_refused_total`, `nexusnoc_flow_records_total`, `nexusnoc_flow_records_invalid_total`,
-`nexusnoc_flow_records_truncated_total`, `nexusnoc_flow_records_overflow_total`, `nexusnoc_flow_rows_stored_total`,
-`nexusnoc_flow_store_errors_total` and the `nexusnoc_flow_listeners` gauge. The Flows page shows, per exporter, the
+`/metrics` exposes `noctower_flow_packets_received_total`, `noctower_flow_unknown_source_total`,
+`noctower_flow_rate_limited_total`, `noctower_flow_unsupported_total`, `noctower_flow_malformed_total`,
+`noctower_flow_no_template_total` (data that arrived before its template, normal for a few minutes after a restart),
+`noctower_flow_templates_refused_total`, `noctower_flow_records_total`, `noctower_flow_records_invalid_total`,
+`noctower_flow_records_truncated_total`, `noctower_flow_records_overflow_total`, `noctower_flow_rows_stored_total`,
+`noctower_flow_store_errors_total` and the `noctower_flow_listeners` gauge. The Flows page shows, per exporter, the
 protocol seen, records counted, packets dropped and when the last flow arrived.
 
 ## Security notes

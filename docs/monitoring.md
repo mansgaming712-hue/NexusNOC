@@ -46,7 +46,7 @@ every `interval_s` (1 to 300) seconds. For each hop it keeps loss and latency st
 - **ECMP:** when one TTL answers from several addresses, all are listed.
 - **Route changes:** a changed hop sequence becomes an event with the before and after path.
 - **ASN lookup** (optional, on by default): public hop addresses get their autonomous system and owner from Team Cymru's
-  DNS service. Private addresses are never sent. Turn it off with `NEXUSNOC_ASN_LOOKUP=false`.
+  DNS service. Private addresses are never sent. Turn it off with `NOCTOWER_ASN_LOOKUP=false`.
 
 MTR needs a raw socket (`CAP_NET_RAW`); the System page says when it is unavailable.
 
@@ -87,7 +87,7 @@ acknowledge, assign and add notes. Every change is in the incident timeline and 
 
 | Channel | Config |
 |---|---|
-| Webhook | `url`, optional `secret`: the body is signed with HMAC-SHA256 in `X-NexusNOC-Signature` |
+| Webhook | `url`, optional `secret`: the body is signed with HMAC-SHA256 in `X-NocTower-Signature` |
 | Slack, Discord, Microsoft Teams | Incoming webhook `url` |
 | Telegram | `bot_token`, `chat_id` |
 | Email | `smtp_host`, `smtp_port` (465 for TLS, otherwise STARTTLS is required), `username`, `password`, `from`, `to` |
@@ -113,4 +113,4 @@ In the monitor detail view use **Public status page**, enter a label suitable fo
 
 ## Grafana
 
-Configure the authenticated Prometheus scrape from the API guide. In Grafana select **Dashboards → Import**, upload the supplied JSON, and choose that Prometheus data source. The eight panels cover attempts, missed ticks, pending and dropped writes, outage duration, worker concurrency and process heap. [Dashboard JSON](../deploy/grafana/nexusnoc.json) · [Running dashboard](../.github/assets/screenshots/grafana.png) · [Scrape configuration](api.md)
+Configure the authenticated Prometheus scrape from the API guide. In Grafana select **Dashboards → Import**, upload the supplied JSON, and choose that Prometheus data source. The eight panels cover attempts, missed ticks, pending and dropped writes, outage duration, worker concurrency and process heap. [Dashboard JSON](../deploy/grafana/noctower.json) · [Running dashboard](../.github/assets/screenshots/grafana.png) · [Scrape configuration](api.md)

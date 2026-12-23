@@ -327,8 +327,8 @@ function ChannelForm({ channel, onClose, onSaved }: { channel?: Channel; onClose
         </Field>
         {kind === "webhook" && (
           <>
-            {f("url", "URL", { placeholder: "https://hooks.example.com/nexusnoc" })}
-            {f("secret", "Signing secret", { type: "password", help: "Requests carry X-NexusNOC-Signature: sha256=HMAC(timestamp.body)." })}
+            {f("url", "URL", { placeholder: "https://hooks.example.com/noctower" })}
+            {f("secret", "Signing secret", { type: "password", help: "Requests carry X-NocTower-Signature: sha256=HMAC(timestamp.body)." })}
           </>
         )}
         {(kind === "slack" || kind === "discord" || kind === "teams") && f("url", "Webhook URL", { type: "password", help: "HTTPS only. Stored encrypted." })}

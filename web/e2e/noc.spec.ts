@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 async function signIn(page: Page) {
   await page.goto("/#/login");
-  await page.getByLabel("Email").fill("demo@nexusnoc.local");
-  await page.getByLabel("Password", {exact:true}).fill(process.env.NEXUSNOC_E2E_PASSWORD!);
+  await page.getByLabel("Email").fill("demo@noctower.local");
+  await page.getByLabel("Password", {exact:true}).fill(process.env.NOCTOWER_E2E_PASSWORD!);
   await page.getByRole("button",{name:"Sign in",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Command center",exact:true})).toBeVisible();
 }
@@ -33,7 +33,7 @@ test("navigate every tenant workspace at the available width", async ({page},inf
     await expect(page.getByText("Could not load this",{exact:true})).toHaveCount(0);
     const width=await page.evaluate(()=>({actual:document.documentElement.scrollWidth,viewport:window.innerWidth, layout:document.documentElement.clientWidth}));
     expect(width.actual,route).toBeLessThanOrEqual(width.layout+1);
-    if(process.env.NEXUSNOC_CAPTURE) await page.screenshot({path:info.outputPath(route+".png")});
+    if(process.env.NOCTOWER_CAPTURE) await page.screenshot({path:info.outputPath(route+".png")});
   }
   await page.goto("/#/reports");
   await page.getByRole("combobox",{name:"Report monitor",exact:true}).selectOption({label:"Web app"});
@@ -43,7 +43,7 @@ test("navigate every tenant workspace at the available width", async ({page},inf
   await expect(page.getByRole("link",{name:"Exit"})).toBeVisible();
   await expect(page.getByRole("button",{name:/Slow API:/})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),"wallboard overflow").toBeLessThanOrEqual(1);
-  if(process.env.NEXUSNOC_CAPTURE) await page.screenshot({path:info.outputPath("wallboard.png")});
+  if(process.env.NOCTOWER_CAPTURE) await page.screenshot({path:info.outputPath("wallboard.png")});
   expect(errors).toEqual([]);
 });
 
