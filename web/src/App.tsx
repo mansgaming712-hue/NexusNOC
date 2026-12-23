@@ -20,6 +20,7 @@ import { MonitorDetail, MonitorsPage } from "./pages/Monitors";
 import { MTRDetail, MTRPage } from "./pages/MTR";
 import { IncidentDetail, IncidentsPage } from "./pages/Incidents";
 import { ChannelsPage, MaintenancePage, RulesPage } from "./pages/Alerting";
+import { EscalationsPage } from "./pages/Escalations";
 import { TicketIntegrationsPage } from "./pages/Tickets";
 import { ReportsPage } from "./pages/Reports";
 import { CorrelationPage } from "./pages/Correlation";
@@ -52,6 +53,7 @@ const NAV: NavItem[] = [
   { path: "/reports", label: "SLA & ISP reports", icon: "reports", group: "Monitor" },
   { path: "/sites", label: "Sites", icon: "sites", group: "Monitor" },
   { path: "/rules", label: "Alert rules", icon: "rules", group: "Alerting" },
+  { path: "/escalations", label: "Escalations & on-call", icon: "incidents", group: "Alerting" },
   { path: "/channels", label: "Notification channels", icon: "channels", group: "Alerting" },
   { path: "/maintenance", label: "Maintenance windows", icon: "maintenance", group: "Alerting" },
   { path: "/correlation", label: "Alert correlation", icon: "topology", group: "Alerting" },
@@ -222,6 +224,7 @@ function Routes({ path }: { path: string }) {
   if (p === "/incidents") return <IncidentsPage />;
   if ((m = match("/incidents/:id", p))) return <IncidentDetail id={Number(m.id)} />;
   if (p === "/rules") return <RulesPage />;
+  if (p === "/escalations") return <EscalationsPage />;
   if (p === "/channels") return <ChannelsPage />;
   if (p === "/maintenance") return <MaintenancePage />;
   if (p === "/correlation") return <CorrelationPage />;

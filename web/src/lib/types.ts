@@ -209,7 +209,53 @@ export interface Rule {
   severity: string;
   cooldown_s: number;
   channel_ids: number[];
+  escalation_policy_id?: number | null;
   enabled: boolean;
+}
+
+export interface OnCallMember {
+  user_id?: number | null;
+  channel_id?: number | null;
+  label: string;
+  has_contact?: boolean;
+}
+
+export interface OnCallActive {
+  label: string;
+  user_id?: number | null;
+  channel_id?: number | null;
+  override: boolean;
+  has_contact?: boolean;
+}
+
+export interface OnCallSchedule {
+  id: number;
+  name: string;
+  timezone: string;
+  rotation_kind: string;
+  rotation_hours: number;
+  handoff_ms: number;
+  members: OnCallMember[];
+  current_oncall: OnCallActive | null;
+  created_at: number;
+}
+
+export interface EscalationStep {
+  id?: number;
+  step_order?: number;
+  delay_min: number;
+  target_kind: "channel" | "schedule" | "user";
+  target_id: number;
+  has_contact?: boolean;
+}
+
+export interface EscalationPolicy {
+  id: number;
+  name: string;
+  repeat_count: number;
+  enabled: boolean;
+  steps: EscalationStep[];
+  created_at: number;
 }
 
 export interface Channel {

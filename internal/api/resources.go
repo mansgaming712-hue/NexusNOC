@@ -804,17 +804,18 @@ func (s *Server) listRules(w http.ResponseWriter, r *http.Request) {
 }
 
 type ruleReq struct {
-	Name       string  `json:"name"`
-	MonitorID  *int64  `json:"monitor_id"`
-	Metric     string  `json:"metric"`
-	Op         string  `json:"op"`
-	Threshold  float64 `json:"threshold"`
-	Window     int     `json:"window"`
-	ForCount   int     `json:"for_count"`
-	Severity   string  `json:"severity"`
-	CooldownS  int     `json:"cooldown_s"`
-	ChannelIDs []int64 `json:"channel_ids"`
-	Enabled    *bool   `json:"enabled"`
+	Name               string  `json:"name"`
+	MonitorID          *int64  `json:"monitor_id"`
+	Metric             string  `json:"metric"`
+	Op                 string  `json:"op"`
+	Threshold          float64 `json:"threshold"`
+	Window             int     `json:"window"`
+	ForCount           int     `json:"for_count"`
+	Severity           string  `json:"severity"`
+	CooldownS          int     `json:"cooldown_s"`
+	ChannelIDs         []int64 `json:"channel_ids"`
+	EscalationPolicyID *int64  `json:"escalation_policy_id"`
+	Enabled            *bool   `json:"enabled"`
 }
 
 func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantID int64, req ruleReq, rule *store.Rule) bool {
@@ -826,6 +827,15 @@ func (s *Server) ruleFromReq(ctx context.Context, w http.ResponseWriter, tenantI
 	}
 	rule.TenantID, rule.Name, rule.MonitorID, rule.Metric, rule.Op, rule.Threshold = tenantID, strings.TrimSpace(req.Name), req.MonitorID, req.Metric, req.Op, req.Threshold
 	rule.Window, rule.ForCount, rule.Severity, rule.CooldownS, rule.ChannelIDs = req.Window, req.ForCount, req.Severity, req.CooldownS, req.ChannelIDs
+	rule.EscalationPolicyID = req.EscalationPolicyID
+	if rule.EscalationPolicyID != nil && *rule.EscalationPolicyID > 0 {
+		if _, err := s.Store.GetEscalationPolicy(ctx, tenantID, *rule.EscalationPolicyID); err != nil {
+			bad(w, "escalation policy not found")
+			return false
+		}
+	} else {
+		rule.EscalationPolicyID = nil
+	}
 	if rule.Window == 0 {
 		rule.Window = 10
 	}

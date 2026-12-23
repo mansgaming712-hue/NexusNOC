@@ -111,35 +111,39 @@ func (s *Store) DeleteChannel(ctx context.Context, tenantID, id int64) error {
 }
 
 type Rule struct {
-	ID         int64   `json:"id"`
-	TenantID   int64   `json:"tenant_id"`
-	Name       string  `json:"name"`
-	MonitorID  *int64  `json:"monitor_id"`
-	Metric     string  `json:"metric"`
-	Op         string  `json:"op"`
-	Threshold  float64 `json:"threshold"`
-	Window     int     `json:"window"`
-	ForCount   int     `json:"for_count"`
-	Severity   string  `json:"severity"`
-	CooldownS  int     `json:"cooldown_s"`
-	ChannelIDs []int64 `json:"channel_ids"`
-	Enabled    bool    `json:"enabled"`
-	CreatedAt  int64   `json:"created_at"`
+	ID                 int64   `json:"id"`
+	TenantID           int64   `json:"tenant_id"`
+	Name               string  `json:"name"`
+	MonitorID          *int64  `json:"monitor_id"`
+	Metric             string  `json:"metric"`
+	Op                 string  `json:"op"`
+	Threshold          float64 `json:"threshold"`
+	Window             int     `json:"window"`
+	ForCount           int     `json:"for_count"`
+	Severity           string  `json:"severity"`
+	CooldownS          int     `json:"cooldown_s"`
+	ChannelIDs         []int64 `json:"channel_ids"`
+	EscalationPolicyID *int64  `json:"escalation_policy_id,omitempty"`
+	Enabled            bool    `json:"enabled"`
+	CreatedAt          int64   `json:"created_at"`
 }
 
-const ruleCols = `id, tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at`
+const ruleCols = `id, tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at, escalation_policy_id`
 
 func scanRule(sc interface{ Scan(...any) error }) (*Rule, error) {
 	var r Rule
-	var mon sql.NullInt64
+	var mon, esc sql.NullInt64
 	var ch string
 	var en int
-	err := sc.Scan(&r.ID, &r.TenantID, &r.Name, &mon, &r.Metric, &r.Op, &r.Threshold, &r.Window, &r.ForCount, &r.Severity, &r.CooldownS, &ch, &en, &r.CreatedAt)
+	err := sc.Scan(&r.ID, &r.TenantID, &r.Name, &mon, &r.Metric, &r.Op, &r.Threshold, &r.Window, &r.ForCount, &r.Severity, &r.CooldownS, &ch, &en, &r.CreatedAt, &esc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if mon.Valid {
 		r.MonitorID = &mon.Int64
+	}
+	if esc.Valid {
+		r.EscalationPolicyID = &esc.Int64
 	}
 	r.ChannelIDs, r.Enabled = splitIDs(ch), en == 1
 	return &r, err
@@ -147,8 +151,8 @@ func scanRule(sc interface{ Scan(...any) error }) (*Rule, error) {
 
 func (s *Store) CreateRule(ctx context.Context, r *Rule) error {
 	r.CreatedAt = Now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO alert_rules(id, tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='alert_rules'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.TenantID, r.Name, r.MonitorID, r.Metric, r.Op, r.Threshold, r.Window, r.ForCount, r.Severity, r.CooldownS, joinIDs(r.ChannelIDs), b2i(r.Enabled), r.CreatedAt)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO alert_rules(id, tenant_id, name, monitor_id, metric, op, threshold, window, for_count, severity, cooldown_s, channel_ids, enabled, created_at, escalation_policy_id) VALUES ((SELECT last_id+1 FROM object_sequences WHERE kind='alert_rules'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.TenantID, r.Name, r.MonitorID, r.Metric, r.Op, r.Threshold, r.Window, r.ForCount, r.Severity, r.CooldownS, joinIDs(r.ChannelIDs), b2i(r.Enabled), r.CreatedAt, r.EscalationPolicyID)
 	if err != nil {
 		return err
 	}
@@ -157,8 +161,8 @@ func (s *Store) CreateRule(ctx context.Context, r *Rule) error {
 }
 
 func (s *Store) UpdateRule(ctx context.Context, r *Rule) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE alert_rules SET name = ?, monitor_id = ?, metric = ?, op = ?, threshold = ?, window = ?, for_count = ?, severity = ?, cooldown_s = ?, channel_ids = ?, enabled = ? WHERE id = ? AND tenant_id = ?`,
-		r.Name, r.MonitorID, r.Metric, r.Op, r.Threshold, r.Window, r.ForCount, r.Severity, r.CooldownS, joinIDs(r.ChannelIDs), b2i(r.Enabled), r.ID, r.TenantID))
+	return affected(s.DB.ExecContext(ctx, `UPDATE alert_rules SET name = ?, monitor_id = ?, metric = ?, op = ?, threshold = ?, window = ?, for_count = ?, severity = ?, cooldown_s = ?, channel_ids = ?, enabled = ?, escalation_policy_id = ? WHERE id = ? AND tenant_id = ?`,
+		r.Name, r.MonitorID, r.Metric, r.Op, r.Threshold, r.Window, r.ForCount, r.Severity, r.CooldownS, joinIDs(r.ChannelIDs), b2i(r.Enabled), r.EscalationPolicyID, r.ID, r.TenantID))
 }
 
 func (s *Store) GetRule(ctx context.Context, tenantID, id int64) (*Rule, error) {
@@ -364,7 +368,11 @@ func (s *Store) ListIncidents(ctx context.Context, tenantID int64, status string
 }
 
 func (s *Store) AckIncident(ctx context.Context, tenantID, id, userID int64) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE incidents SET status = 'acknowledged', acked_at = ?, acked_by = ? WHERE id = ? AND tenant_id = ? AND status = 'open'`, Now(), userID, id, tenantID))
+	if err := affected(s.DB.ExecContext(ctx, `UPDATE incidents SET status = 'acknowledged', acked_at = ?, acked_by = ? WHERE id = ? AND tenant_id = ? AND status = 'open'`, Now(), userID, id, tenantID)); err != nil {
+		return err
+	}
+	_, _ = s.DB.ExecContext(ctx, `UPDATE incident_escalations SET stopped = 1 WHERE incident_id = ? AND tenant_id = ?`, id, tenantID)
+	return nil
 }
 
 func (s *Store) AssignIncident(ctx context.Context, tenantID, id, userID int64) error {
@@ -372,7 +380,11 @@ func (s *Store) AssignIncident(ctx context.Context, tenantID, id, userID int64) 
 }
 
 func (s *Store) ResolveIncident(ctx context.Context, tenantID, id int64) error {
-	return affected(s.DB.ExecContext(ctx, `UPDATE incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND tenant_id = ? AND status != 'resolved'`, Now(), id, tenantID))
+	if err := affected(s.DB.ExecContext(ctx, `UPDATE incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND tenant_id = ? AND status != 'resolved'`, Now(), id, tenantID)); err != nil {
+		return err
+	}
+	_, _ = s.DB.ExecContext(ctx, `UPDATE incident_escalations SET stopped = 1 WHERE incident_id = ? AND tenant_id = ?`, id, tenantID)
+	return nil
 }
 
 type IncidentEvent struct {

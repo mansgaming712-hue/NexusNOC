@@ -17,6 +17,7 @@ export const ID: Record<string, string> = {
   "SLA & ISP reports": "Laporan SLA & ISP",
   "Sites": "Lokasi",
   "Alert rules": "Aturan peringatan",
+  "Escalations & on-call": "Eskalasi & jadwal jaga",
   "Notification channels": "Kanal notifikasi",
   "Maintenance windows": "Jadwal pemeliharaan",
   "Alert correlation": "Korelasi peringatan",

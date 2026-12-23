@@ -467,6 +467,7 @@ func (e *Engine) hook(tenantID, incidentID int64, kind, msg string) {
 // listing the alerts correlated to it. It reports whether the notification
 // was sent, rather than skipped by the rule's cooldown.
 func (e *Engine) notifyOpened(ctx context.Context, r store.Rule, m subject, inc *store.Incident, st *ruleState, children []store.Incident) bool {
+	e.StartEscalationIfConfigured(ctx, inc.TenantID, r.EscalationPolicyID, inc)
 	if st != nil {
 		e.mu.Lock()
 		cool := r.CooldownS > 0 && !st.lastNotified.IsZero() && e.Now().Sub(st.lastNotified) < time.Duration(r.CooldownS)*time.Second

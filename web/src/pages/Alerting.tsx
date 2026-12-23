@@ -4,7 +4,7 @@ import { ApiError, del, post, put } from "../lib/api";
 import { useGet } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { dateTime } from "../lib/format";
-import type { Channel, Delivery, Maintenance, Monitor, Rule } from "../lib/types";
+import type { Channel, Delivery, EscalationPolicy, Maintenance, Monitor, Rule } from "../lib/types";
 import { Async, Card, Empty, Field, Modal, PageHead, Pill } from "../components/ui";
 import { Icon } from "../components/Icons";
 
@@ -36,9 +36,11 @@ const METRICS: { value: string; label: string; unit: string; def: { op: string; 
 function useNames() {
   const mons = useGet<Monitor[]>("/api/v1/monitors");
   const chans = useGet<Channel[]>("/api/v1/channels");
+  const escs = useGet<EscalationPolicy[]>("/api/v1/escalations");
   return {
     mons: mons.data ?? [],
     chans: chans.data ?? [],
+    escs: escs.data ?? [],
     mon: (id: number | null) => (id === null ? "All monitors" : (mons.data?.find((m) => m.id === id)?.name ?? `#${id}`)),
     chan: (id: number) => chans.data?.find((c) => c.id === id)?.name ?? `#${id}`,
   };
@@ -57,6 +59,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
     severity: rule?.severity ?? "critical",
     cooldown_s: String(rule?.cooldown_s ?? 300),
     channel_ids: rule?.channel_ids ?? ([] as number[]),
+    escalation_policy_id: rule?.escalation_policy_id ? String(rule.escalation_policy_id) : "",
     enabled: rule?.enabled ?? true,
   });
   const [err, setErr] = useState("");
@@ -64,7 +67,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
   async function save(e: FormEvent) {
     e.preventDefault();
     setErr("");
-    const body = { ...f, monitor_id: f.monitor_id ? Number(f.monitor_id) : null, threshold: Number(f.threshold), window: Number(f.window), for_count: Number(f.for_count), cooldown_s: Number(f.cooldown_s) };
+    const body = { ...f, monitor_id: f.monitor_id ? Number(f.monitor_id) : null, escalation_policy_id: f.escalation_policy_id ? Number(f.escalation_policy_id) : null, threshold: Number(f.threshold), window: Number(f.window), for_count: Number(f.for_count), cooldown_s: Number(f.cooldown_s) };
     try {
       if (rule) await put(`/api/v1/rules/${rule.id}`, body);
       else await post("/api/v1/rules", body);
@@ -141,6 +144,16 @@ function RuleForm({ rule, onClose, onSaved }: { rule?: Rule; onClose: () => void
         </Field>
         <Field label="Cooldown (seconds)" help="Minimum time between notifications for this incident.">
           <input inputMode="numeric" value={f.cooldown_s} onChange={(e) => setF({ ...f, cooldown_s: e.target.value })} />
+        </Field>
+        <Field label="Escalation policy" help="Optional delayed escalation when unacknowledged.">
+          <select value={f.escalation_policy_id} onChange={(e) => setF({ ...f, escalation_policy_id: e.target.value })}>
+            <option value="">None</option>
+            {n.escs.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Notify" full help={n.chans.length === 0 ? "No channels yet. Incidents still open; add a channel to be notified." : undefined}>
           <div className="row">
