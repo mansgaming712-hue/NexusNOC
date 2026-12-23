@@ -8,12 +8,12 @@
       "pluginName": "Prometheus"
     }
   ],
-  "title": "NexusNOC · Scheduler and storage",
-  "uid": "nexusnoc-runtime",
+  "title": "NocTower · Scheduler and storage",
+  "uid": "noctower-runtime",
   "schemaVersion": 39,
   "version": 2,
   "tags": [
-    "nexusnoc"
+    "noctower"
   ],
   "time": {
     "from": "now-1h",
@@ -51,7 +51,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rate(nexusnoc_probes_total[$__rate_interval])",
+          "expr": "rate(noctower_probes_total[$__rate_interval])",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -86,7 +86,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "increase(nexusnoc_scheduler_missed_ticks_total[$__rate_interval])",
+          "expr": "increase(noctower_scheduler_missed_ticks_total[$__rate_interval])",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -121,7 +121,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nexusnoc_write_queue_depth",
+          "expr": "noctower_write_queue_depth",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -156,7 +156,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "increase(nexusnoc_write_dropped_total[$__rate_interval])",
+          "expr": "increase(noctower_write_dropped_total[$__rate_interval])",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -191,7 +191,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nexusnoc_write_pending",
+          "expr": "noctower_write_pending",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -226,7 +226,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nexusnoc_write_failing_seconds",
+          "expr": "noctower_write_failing_seconds",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -261,7 +261,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nexusnoc_scheduler_in_flight",
+          "expr": "noctower_scheduler_in_flight",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -296,7 +296,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "nexusnoc_go_heap_bytes",
+          "expr": "noctower_go_heap_bytes",
           "legendFormat": "{{job}} · {{instance}}"
         }
       ]
@@ -331,7 +331,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rate(nexusnoc_snmp_poll_cycles_total[5m])",
+          "expr": "rate(noctower_snmp_poll_cycles_total[5m])",
           "legendFormat": "SNMP poll cycles per second"
         }
       ]
@@ -366,7 +366,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "rate(nexusnoc_snmp_poll_failures_total[5m])",
+          "expr": "rate(noctower_snmp_poll_failures_total[5m])",
           "legendFormat": "SNMP failed polls per second"
         }
       ]

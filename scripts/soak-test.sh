@@ -2,10 +2,10 @@
 # Soak: N TCP checks at interval I against the demo lab for M minutes. Every
 # minute, print RSS, CPU time, goroutines, heap and scheduler counters, so leaks
 # show up as a trend. Ends with SIGTERM and a database integrity check.
-# Usage: scripts/soak-test.sh [MONITORS] [INTERVAL_S] [MINUTES]. Needs bin/nexusnoc, curl, python3.
+# Usage: scripts/soak-test.sh [MONITORS] [INTERVAL_S] [MINUTES]. Needs bin/noctower, curl, python3.
 set -euo pipefail
 N=${1:-500}; I=${2:-10}; M=${3:-30}
-BIN=${BIN:-./bin/nexusnoc}
+BIN=${BIN:-./bin/noctower}
 D=$(mktemp -d)
 PID=""
 cleanup() {
@@ -19,7 +19,7 @@ done
 timeout_ms=$((I < 2 ? I * 1000 : 2000))
 demo_password=$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')
 metrics_token=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
-NEXUSNOC_METRICS_TOKEN="$metrics_token" NEXUSNOC_DATA_DIR=$D NEXUSNOC_DEMO=true NEXUSNOC_ASN_LOOKUP=false NEXUSNOC_PUBLIC_URL=http://127.0.0.1:18080 NEXUSNOC_DEMO_PASSWORD="$demo_password" NEXUSNOC_ADDR=127.0.0.1:18080 \
+NOCTOWER_METRICS_TOKEN="$metrics_token" NOCTOWER_DATA_DIR=$D NOCTOWER_DEMO=true NOCTOWER_ASN_LOOKUP=false NOCTOWER_PUBLIC_URL=http://127.0.0.1:18080 NOCTOWER_DEMO_PASSWORD="$demo_password" NOCTOWER_ADDR=127.0.0.1:18080 \
   "$BIN" serve > "$D/log.txt" 2>&1 &
 PID=$!
 B=http://127.0.0.1:18080; O="Origin: $B"
@@ -30,7 +30,7 @@ for _ in {1..100}; do
   sleep .3
 done
 [[ $ready == 1 ]] || { echo "local server missed readiness deadline" >&2; exit 1; }
-CSRF=$(printf '{"email":"demo@nexusnoc.local","password":"%s"}' "$demo_password" |
+CSRF=$(printf '{"email":"demo@noctower.local","password":"%s"}' "$demo_password" |
   curl -fsS --noproxy "*" -c "$D/cj" -H "$O" -H 'Content-Type: application/json' \
     --data-binary @- "$B/api/v1/auth/login" | python3 -c 'import json,sys;print(json.load(sys.stdin)["csrf"])')
 for i in $(seq 1 "$N"); do
@@ -55,9 +55,9 @@ m, rss, cpu = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 parts = cpu.split("-")
 days = int(parts[0]) if len(parts) == 2 else 0
 cpu = days * 86400 + sum(float(value) * 60**index for index, value in enumerate(reversed(parts[-1].split(":"))))
-print(m, round(rss/1024, 1), round(cpu, 1), v["nexusnoc_go_goroutines"], round(float(v["nexusnoc_go_heap_bytes"])/2**20, 1),
-      v["nexusnoc_probes_total"], v["nexusnoc_probe_failures_total"], v["nexusnoc_scheduler_missed_ticks_total"], v["nexusnoc_write_dropped_total"],
-      v["nexusnoc_write_failures_total"], sys.argv[4])
+print(m, round(rss/1024, 1), round(cpu, 1), v["noctower_go_goroutines"], round(float(v["noctower_go_heap_bytes"])/2**20, 1),
+      v["noctower_probes_total"], v["noctower_probe_failures_total"], v["noctower_scheduler_missed_ticks_total"], v["noctower_write_dropped_total"],
+      v["noctower_write_failures_total"], sys.argv[4])
 ' "$m" "$rss" "$cpu_time" "$lat"
 done
 kill -TERM "$PID"; wait "$PID"; PID=""; echo "exit_code 0"

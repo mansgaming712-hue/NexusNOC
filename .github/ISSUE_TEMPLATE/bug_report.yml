@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in NexusNOC doesn't work as documented.
+description: Something in NocTower doesn't work as documented.
 labels: [bug]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `nexusnoc version`, or the image tag.
+      description: Output of `noctower version`, or the image tag.
     validations: { required: true }
   - type: dropdown
     id: deploy
@@ -34,5 +34,5 @@ body:
     id: logs
     attributes:
       label: Relevant log lines
-      description: From `docker compose logs nexusnoc`. Redact private data.
+      description: From `docker compose logs noctower`. Redact private data.
       render: text

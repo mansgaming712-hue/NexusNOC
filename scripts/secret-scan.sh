@@ -26,7 +26,8 @@ AIza[0-9A-Za-z_-]{35}
 hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+
 discord(app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+
 [0-9]{8,10}:AA[0-9A-Za-z_-]{33}
-nxn_[A-Za-z0-9]{20,}'
+nxn_[A-Za-z0-9]{20,}
+nct_[A-Za-z0-9_-]{20,}'
 tmp=$(mktemp)
 printf '%s\n' "$patterns" > "$tmp"
 for rev in $(git rev-list --all); do

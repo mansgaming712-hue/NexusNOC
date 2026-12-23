@@ -62,13 +62,13 @@ def run(args, tmp):
     prom_cfg.write_text(f"""global:
   scrape_interval: 1s
 scrape_configs:
-- job_name: nexusnoc
+- job_name: noctower
   authorization:
     credentials_file: {metrics_key}
   static_configs:
   - targets: ['{noc_addr}']
 """)
-    env = {k:v for k,v in os.environ.items() if not k.startswith(("NEXUSNOC_", "GF_"))}
+    env = {k:v for k,v in os.environ.items() if not k.startswith(("NOCTOWER_", "GF_"))}
     processes = []
     with contextlib.ExitStack() as stack:
         def start(command, settings, name):
@@ -85,10 +85,10 @@ scrape_configs:
                         proc.wait()
             stack.callback(stop)
         start([args.binary, "serve"], {
-            "NEXUSNOC_ADDR": noc_addr, "NEXUSNOC_PUBLIC_URL": "http://" + noc_addr,
-            "NEXUSNOC_DATA_DIR": str(tmp / "noc"), "NEXUSNOC_METRICS_TOKEN_FILE": str(metrics_key),
-            "NEXUSNOC_DEMO": "true", "NEXUSNOC_DEMO_PASSWORD": secrets.token_urlsafe(32),
-            "NEXUSNOC_ASN_LOOKUP": "false"}, "nexusnoc")
+            "NOCTOWER_ADDR": noc_addr, "NOCTOWER_PUBLIC_URL": "http://" + noc_addr,
+            "NOCTOWER_DATA_DIR": str(tmp / "noc"), "NOCTOWER_METRICS_TOKEN_FILE": str(metrics_key),
+            "NOCTOWER_DEMO": "true", "NOCTOWER_DEMO_PASSWORD": secrets.token_urlsafe(32),
+            "NOCTOWER_ASN_LOOKUP": "false"}, "noctower")
         start([args.prometheus, "--config.file="+str(prom_cfg), "--storage.tsdb.path="+str(tmp/"prom"),
                "--web.listen-address="+prom_addr], {}, "prometheus")
         start([str(args.grafana_home / "bin/grafana"), "server", "--homepath", str(args.grafana_home)], {
@@ -99,15 +99,15 @@ scrape_configs:
             "GF_AUTH_ANONYMOUS_ENABLED": "true", "GF_AUTH_ANONYMOUS_ORG_ROLE": "Viewer"}, "grafana")
 
         def scraped():
-            query = urllib.parse.urlencode({"query":'up{job="nexusnoc"}'})
+            query = urllib.parse.urlencode({"query":'up{job="noctower"}'})
             result = api(prom_url + "/api/v1/query?" + query)["data"]["result"]
             return len(result) == 1 and result[0]["value"][1] == "1"
         wait_for(scraped, processes)
         wait_for(lambda: api(gf_url+"/api/health").get("database") == "ok", processes)
-        uid="nexusnoc-smoke"
-        api(gf_url+"/api/datasources", {"name":"NexusNOC smoke","uid":uid,"type":"prometheus",
+        uid="noctower-smoke"
+        api(gf_url+"/api/datasources", {"name":"NocTower smoke","uid":uid,"type":"prometheus",
             "access":"proxy","url":prom_url,"jsonData":{"timeInterval":"1s"}}, auth)
-        dashboard=json.loads((ROOT/"deploy/grafana/nexusnoc.json").read_text())
+        dashboard=json.loads((ROOT/"deploy/grafana/noctower.json").read_text())
         imported=api(gf_url+"/api/dashboards/import", {"dashboard":dashboard,"overwrite":False,
             "inputs":[{"name":"DS_PROMETHEUS","type":"datasource","pluginId":"prometheus","value":uid}]},auth)
         saved=api(gf_url+"/api/dashboards/uid/"+dashboard["uid"],authorization=auth)["dashboard"]
@@ -121,15 +121,15 @@ scrape_configs:
             wait_for(lambda: bool(api(endpoint,authorization=auth)["data"]["result"]),processes,30)
             print("PASS",panel["title"])
         if args.screenshot:
-            count_url=prom_url+"/api/v1/query?"+urllib.parse.urlencode({"query":'count_over_time(nexusnoc_probes_total{job="nexusnoc"}[1m]) >= 30'})
+            count_url=prom_url+"/api/v1/query?"+urllib.parse.urlencode({"query":'count_over_time(noctower_probes_total{job="noctower"}[1m]) >= 30'})
             wait_for(lambda: bool(api(count_url)["data"]["result"]),processes,55)
             target_url=gf_url+imported["importedUrl"]+"?from=now-1m&to=now&kiosk"
             # Playwright is already pinned for the browser suite. The guest is a local viewer.
             js="""const {chromium}=require('playwright'); (async()=>{
-                const browser=await chromium.launch({executablePath:process.env.NEXUSNOC_E2E_CHROMIUM||undefined});
+                const browser=await chromium.launch({executablePath:process.env.NOCTOWER_E2E_CHROMIUM||undefined});
                 try{const page=await browser.newPage({viewport:{width:1440,height:1200}});
                 await page.goto(process.argv[1]);await page.getByText('Probe attempts per second',{exact:true}).first().waitFor();
-                await page.waitForFunction(()=>document.querySelectorAll('.uplot canvas').length>=8 && document.body.innerText.includes('nexusnoc · 127.0.0.1'));await page.screenshot({path:process.argv[2],fullPage:true});
+                await page.waitForFunction(()=>document.querySelectorAll('.uplot canvas').length>=8 && document.body.innerText.includes('noctower · 127.0.0.1'));await page.screenshot({path:process.argv[2],fullPage:true});
                 }finally{await browser.close()}})().catch(err=>{console.error(err.message);process.exitCode=1});"""
             subprocess.run(["node","-e",js,target_url,str(args.screenshot.resolve())],cwd=ROOT/"web",check=True,timeout=60)
         print("Imported", saved["uid"], "with", len(saved["panels"]), "queryable panels")
@@ -143,5 +143,5 @@ if __name__ == "__main__":
     parser.add_argument("--screenshot",type=Path)
     args=parser.parse_args()
     args.binary,args.prometheus,args.grafana_home=(p.resolve() for p in (args.binary,args.prometheus,args.grafana_home))
-    with tempfile.TemporaryDirectory(prefix="nexusnoc-grafana-") as directory:
+    with tempfile.TemporaryDirectory(prefix="noctower-grafana-") as directory:
         run(args,Path(directory))

@@ -27,8 +27,8 @@ def running(binary, data):
     address = "127.0.0.1:" + str(port)
     base = "http://" + address
     # Keep this drill independent of a developer's production settings and credentials.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("NEXUSNOC_")}
-    env.update(NEXUSNOC_ADDR=address, NEXUSNOC_DATA_DIR=str(data), NEXUSNOC_PUBLIC_URL=base)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NOCTOWER_")}
+    env.update(NOCTOWER_ADDR=address, NOCTOWER_DATA_DIR=str(data), NOCTOWER_PUBLIC_URL=base)
     # Windows terminate() bypasses the server's graceful shutdown handler.
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     proc = subprocess.Popen([binary, "serve"], env=env, stdout=subprocess.DEVNULL, creationflags=flags)
@@ -86,7 +86,7 @@ def drill(old, new, root):
         api("/api/v1/auth/login", login)
         assert [s["name"] for s in api("/api/v1/sites")] == ["Restore evidence"]
         assert api("/api/v1/channels")[0]["summary"] == "restore.example.test"
-    with contextlib.closing(sqlite3.connect(restored/"nexusnoc.db")) as db:
+    with contextlib.closing(sqlite3.connect(restored/"noctower.db")) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         print("Restored login, site, encrypted channel and key; SQLite integrity passed; schema", db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0])
@@ -95,5 +95,5 @@ def drill(old, new, root):
 if __name__ == "__main__":
     new = str(Path(sys.argv[1]).resolve())
     old = str(Path(sys.argv[2]).resolve()) if len(sys.argv) > 2 else new
-    with tempfile.TemporaryDirectory(prefix="nexusnoc-restore-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="noctower-restore-") as tmp:
         drill(old, new, Path(tmp))

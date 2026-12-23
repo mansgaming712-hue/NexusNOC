@@ -37,25 +37,25 @@ spec:
         fsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
       containers:
-        - name: nexusnoc
+        - name: noctower
           image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports: [{name: http, containerPort: 8080}]
           env:
-            - {name: NEXUSNOC_DATA_DIR, value: /data}
-            - {name: NEXUSNOC_SECRET_KEY_FILE, value: /etc/nexusnoc/secret-key}
-            - {name: NEXUSNOC_METRICS_TOKEN_FILE, value: /etc/nexusnoc/metrics-token}
-            - {name: NEXUSNOC_PUBLIC_URL, value: {{ .Values.publicURL | quote }}}
+            - {name: NOCTOWER_DATA_DIR, value: /data}
+            - {name: NOCTOWER_SECRET_KEY_FILE, value: /etc/noctower/secret-key}
+            - {name: NOCTOWER_METRICS_TOKEN_FILE, value: /etc/noctower/metrics-token}
+            - {name: NOCTOWER_PUBLIC_URL, value: {{ .Values.publicURL | quote }}}
             {{- if $tls }}
-            - {name: NEXUSNOC_TLS_MODE, value: hybrid-required}
-            - {name: NEXUSNOC_TLS_CERT_FILE, value: /run/nexusnoc-tls/tls.crt}
-            - {name: NEXUSNOC_TLS_KEY_FILE, value: /run/nexusnoc-tls/tls.key}
+            - {name: NOCTOWER_TLS_MODE, value: hybrid-required}
+            - {name: NOCTOWER_TLS_CERT_FILE, value: /run/noctower-tls/tls.crt}
+            - {name: NOCTOWER_TLS_KEY_FILE, value: /run/noctower-tls/tls.key}
             {{- if .Values.hybridTLS.privateCA }}
-            - {name: NEXUSNOC_TLS_CA_FILE, value: /run/nexusnoc-tls/ca.crt}
+            - {name: NOCTOWER_TLS_CA_FILE, value: /run/noctower-tls/ca.crt}
             {{- end }}
             {{- end }}
-            - {name: NEXUSNOC_SNMP_WORKERS, value: {{ .Values.snmpWorkers | quote }}}
-            - {name: NEXUSNOC_ALLOW_CIDRS, value: {{ join "," .Values.monitorCIDRs | quote }}}
+            - {name: NOCTOWER_SNMP_WORKERS, value: {{ .Values.snmpWorkers | quote }}}
+            - {name: NOCTOWER_ALLOW_CIDRS, value: {{ join "," .Values.monitorCIDRs | quote }}}
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: {{ .Values.rawICMP }}
@@ -66,9 +66,9 @@ spec:
               {{- end }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           {{- if $tls }}
-          startupProbe: {exec: {command: [nexusnoc, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 2, failureThreshold: 60}
-          readinessProbe: {exec: {command: [nexusnoc, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 5}
-          livenessProbe: {exec: {command: [nexusnoc, healthcheck]}, timeoutSeconds: 5, periodSeconds: 15}
+          startupProbe: {exec: {command: [noctower, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 2, failureThreshold: 60}
+          readinessProbe: {exec: {command: [noctower, readinesscheck]}, timeoutSeconds: 5, periodSeconds: 5}
+          livenessProbe: {exec: {command: [noctower, healthcheck]}, timeoutSeconds: 5, periodSeconds: 15}
           {{- else }}
           startupProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 2, failureThreshold: 60}
           readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5}
@@ -76,11 +76,11 @@ spec:
           {{- end }}
           volumeMounts:
             {{- if $tls }}
-            - {name: tls, mountPath: /run/nexusnoc-tls, readOnly: true}
+            - {name: tls, mountPath: /run/noctower-tls, readOnly: true}
             {{- end }}
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
-            - {name: secrets, mountPath: /etc/nexusnoc, readOnly: true}
+            - {name: secrets, mountPath: /etc/noctower, readOnly: true}
       volumes:
         {{- if $tls }}
         - name: tls

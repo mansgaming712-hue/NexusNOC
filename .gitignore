@@ -1,7 +1,7 @@
 # Build output
 /bin/
 /dist/
-/nexusnoc
+/noctower
 web/dist/*
 !web/dist/.gitkeep
 web/node_modules/

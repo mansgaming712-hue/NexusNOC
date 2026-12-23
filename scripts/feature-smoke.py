@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""End-to-end functional smoke test of every NexusNOC feature against a real running server.
+"""End-to-end functional smoke test of every NocTower feature against a real running server.
 
-Starts local HTTP, HTTPS, DNS, NTP, webhook and Net-SNMP services on loopback, a NexusNOC server in production
+Starts local HTTP, HTTPS, DNS, NTP, webhook and Net-SNMP services on loopback, a NocTower server in production
 mode (not demo), and checks each feature through the public API, then restarts the server on the same data.
 Prints PASS/FAIL per check and exits non-zero if any check fails.
 
-Usage, from the repository root: python3 scripts/feature-smoke.py bin/nexusnoc /tmp/nexusnoc-smoke
+Usage, from the repository root: python3 scripts/feature-smoke.py bin/noctower /tmp/noctower-smoke
 Needs root or CAP_NET_RAW and CAP_NET_BIND_SERVICE (ICMP, MTR and the NTP responder on port 123), openssl and
-Net-SNMP's snmpd at /usr/sbin/snmpd. Public RIPEstat checks run only with NEXUSNOC_TEST_RIPE=1.
+Net-SNMP's snmpd at /usr/sbin/snmpd. Public RIPEstat checks run only with NOCTOWER_TEST_RIPE=1.
 """
 import base64, hashlib, hmac, http.cookiejar, http.server, json, os, socket, ssl, struct, subprocess, sys, threading
 import time, urllib.error, urllib.request
@@ -26,7 +26,7 @@ def free_port(kind=socket.SOCK_STREAM):
 # ---------- local services ----------
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = b"<html>NexusNOC smoke OK</html>"
+        body = b"<html>NocTower smoke OK</html>"
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 
@@ -88,14 +88,14 @@ snmpenv = dict(os.environ, SNMP_PERSISTENT_DIR=snmpdir, SNMPCONFPATH=snmpdir, HO
 snmpd = subprocess.Popen(["/usr/sbin/snmpd", "-f", "-Lo", "-C", "-c", os.path.join(snmpdir, "agent.conf"), "-p",
                           os.path.join(snmpdir, "pid")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=snmpenv)
 
-# ---------- NexusNOC ----------
+# ---------- NocTower ----------
 PORT = free_port(); BASE = f"http://127.0.0.1:{PORT}"
 METRICS_TOKEN = base64.b16encode(os.urandom(16)).decode()
 data = os.path.join(WORK, "data")
-env = {k: v for k, v in os.environ.items() if not k.startswith("NEXUSNOC_")}
-env.update(NEXUSNOC_ADDR=f"127.0.0.1:{PORT}", NEXUSNOC_DATA_DIR=data, NEXUSNOC_ALLOW_LOOPBACK="true",
-           NEXUSNOC_ALLOW_CIDRS="127.0.0.1/32", NEXUSNOC_ASN_LOOKUP="false", NEXUSNOC_METRICS_TOKEN=METRICS_TOKEN,
-           NEXUSNOC_PUBLIC_URL=BASE, NEXUSNOC_LOG_LEVEL="warn")
+env = {k: v for k, v in os.environ.items() if not k.startswith("NOCTOWER_")}
+env.update(NOCTOWER_ADDR=f"127.0.0.1:{PORT}", NOCTOWER_DATA_DIR=data, NOCTOWER_ALLOW_LOOPBACK="true",
+           NOCTOWER_ALLOW_CIDRS="127.0.0.1/32", NOCTOWER_ASN_LOOKUP="false", NOCTOWER_METRICS_TOKEN=METRICS_TOKEN,
+           NOCTOWER_PUBLIC_URL=BASE, NOCTOWER_LOG_LEVEL="warn")
 srv = subprocess.Popen([BIN, "serve"], env=env, stdout=open(os.path.join(WORK, "server.log"), "w"), stderr=subprocess.STDOUT)
 
 def raw(method, path, body=None, headers=None, opener=None):
@@ -154,7 +154,7 @@ try:
     check("OpenAPI 3.1 document", st == 200 and json.loads(b).get("openapi", "").startswith("3.1"))
     check("/metrics refuses without token", raw("GET", "/metrics")[0] == 401)
     st, b, _ = raw("GET", "/metrics", headers={"Authorization": "Bearer " + METRICS_TOKEN})
-    check("/metrics with token", st == 200 and b"nexusnoc_" in b, st)
+    check("/metrics with token", st == 200 and b"noctower_" in b, st)
 
     # Setup and auth
     st, b, _ = raw("GET", "/api/v1/setup"); check("setup status (needs setup)", st == 200, b)
@@ -238,8 +238,8 @@ try:
     check("channel test delivery", st == 200 and wait(lambda: hooks, 15), (st, j))
     if hooks:
         h, body = hooks[0]
-        sig = h.get("X-Nexusnoc-Signature") or h.get("X-NexusNOC-Signature", "")
-        ts = h.get("X-Nexusnoc-Timestamp") or h.get("X-NexusNOC-Timestamp", "")
+        sig = h.get("X-NocTower-Signature") or h.get("X-Noctower-Signature", "")
+        ts = h.get("X-NocTower-Timestamp") or h.get("X-Noctower-Timestamp", "")
         exp = "sha256=" + hmac.new(secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
         check("webhook HMAC signature verifies", sig == exp, (sig, exp))
     st, rule, _, _ = a.call("POST", "/api/v1/rules", {"name": "Closed port down", "monitor_id": mids["down"], "metric": "down",
@@ -311,7 +311,7 @@ try:
 
     # API tokens
     st, j, _, _ = a.call("POST", "/api/v1/tokens", {"name": "read-only", "scopes": ["read"], "expires_in_days": 30})
-    tok = (j or {}).get("token"); check("create API token", st in (200, 201) and tok and tok.startswith("nxn_"), j)
+    tok = (j or {}).get("token"); check("create API token", st in (200, 201) and tok and tok.startswith("nct_"), j)
     t = Client(); t.token = tok
     check("token can read", t.call("GET", "/api/v1/monitors")[0] == 200)
     check("read token cannot write", t.call("POST", "/api/v1/sites", {"name": "x"})[0] == 403)
@@ -338,7 +338,7 @@ try:
     st, j, _, _ = a.call("POST", "/api/v1/tenants", {"name": "Customer B"}); check("create tenant", st in (200, 201), j)
     tnt = (j or {}).get("id")
     st, j, _, _ = a.call("PUT", f"/api/v1/tenants/{tnt}/targets", {"allow": ["127.0.0.1/32"]}); check("set tenant target scope", st == 200, j)
-    st, j, _, _ = a.call("GET", f"/api/v1/monitors/{mids['http']}", headers={"X-NexusNOC-Tenant": str(tnt)})
+    st, j, _, _ = a.call("GET", f"/api/v1/monitors/{mids['http']}", headers={"X-NocTower-Tenant": str(tnt)})
     check("other tenant cannot see monitor (404 or MFA-gated)", st in (403, 404), st)
 
     # SNMP
@@ -370,7 +370,7 @@ try:
     check("discovery of measured addresses", st == 200 and "127.0.0.1" in json.dumps(j), j)
 
     # Routing (public RIPEstat), opt-in because it reaches the internet
-    if os.environ.get("NEXUSNOC_TEST_RIPE"):
+    if os.environ.get("NOCTOWER_TEST_RIPE"):
         st, j, b, _ = a.call("GET", "/api/v1/routing/prefix?resource=193.0.0.0/21&at=2025-01-01T00:00:00Z")
         check("BGP prefix lookup (RIPEstat)", st == 200 and b"3333" in b, b[:200])
         time.sleep(1.5)  # the routing service allows one provider call per second

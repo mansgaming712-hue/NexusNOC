@@ -1,8 +1,8 @@
-# NexusNOC developer tasks. `make help` lists them.
+# NocTower developer tasks. `make help` lists them.
 VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo 0.3.0)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
-PKG     := github.com/mansgaming712-hue/nexusnoc/internal/version
+PKG     := github.com/mansgaming712-hue/noctower/internal/version
 LDFLAGS := -s -w -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT) -X $(PKG).Date=$(DATE)
 PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
@@ -14,14 +14,14 @@ help: ## List targets
 web: ## Build the web UI into web/dist (embedded by `build`)
 	cd web && npm ci --no-audit --no-fund && npm run build
 
-build: web ## Build bin/nexusnoc with the UI embedded
-	CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags "$(LDFLAGS)" -o bin/nexusnoc ./cmd/nexusnoc
+build: web ## Build bin/noctower with the UI embedded
+	CGO_ENABLED=0 go build -trimpath -tags timetzdata -ldflags "$(LDFLAGS)" -o bin/noctower ./cmd/noctower
 
 run: build ## Run with real monitoring on :8080 (data in ./data)
-	./bin/nexusnoc serve
+	./bin/noctower serve
 
 demo: build ## Run the labelled demo with a local lab on :8080
-	NEXUSNOC_DEMO=true ./bin/nexusnoc serve
+	NOCTOWER_DEMO=true ./bin/noctower serve
 
 test: ## Go tests with the race detector
 	go test -race -count=1 ./...
@@ -45,7 +45,7 @@ vuln: ## govulncheck and npm audit
 check: lint test test-web ## Everything CI runs, except vulnerability scans
 
 docker: ## Build the container image
-	docker build -t nexusnoc:local --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) .
+	docker build -t noctower:local --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg DATE=$(DATE) .
 
 up: ## docker compose up (real monitoring on 127.0.0.1:8080)
 	docker compose up -d --build
@@ -64,4 +64,4 @@ sbom: ## CycloneDX dependency list for Go and npm, printed to stdout
 
 clean: ## Remove build output
 	go clean
-	rm -f bin/nexusnoc
+	rm -f bin/noctower

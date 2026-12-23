@@ -1,6 +1,6 @@
 """Run loopback MTR, SNMP and API traffic with an opt-in public RIPE watch.
 
-Usage: python3 scripts/mixed-observability.py /path/to/nexusnoc /path/to/snmpd
+Usage: python3 scripts/mixed-observability.py /path/to/noctower /path/to/snmpd
 Linux requires CAP_NET_RAW on the tested binary. The demo target is 127.0.0.1.
 """
 import concurrent.futures
@@ -33,7 +33,7 @@ def run(root, stack):
     base = "http://" + addr
     udp = port(socket.SOCK_DGRAM)
     password, community, token = [secrets.token_urlsafe(24) for _ in range(3)]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("NEXUSNOC_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NOCTOWER_")}
 
     def start(args, settings):
         proc = subprocess.Popen(args, env={**env, **settings},
@@ -54,10 +54,10 @@ def run(root, stack):
     config.chmod(0o600)
     start([agent_binary, "-f", "-Lo", "-C", "-c", str(config), "-p", str(root / "pid")],
           {"SNMP_PERSISTENT_DIR": str(root), "SNMPCONFPATH": str(root), "MIBS": ""})
-    server = start([binary, "serve"], {"NEXUSNOC_ADDR": addr, "NEXUSNOC_DATA_DIR": str(root / "db"),
-                   "NEXUSNOC_DEMO": "true", "NEXUSNOC_DEMO_PASSWORD": password,
-                   "NEXUSNOC_ALLOW_CIDRS": "127.0.0.1/32,::1/128", "NEXUSNOC_ASN_LOOKUP": "false",
-                   "NEXUSNOC_METRICS_TOKEN": token, "NEXUSNOC_PUBLIC_URL": base})
+    server = start([binary, "serve"], {"NOCTOWER_ADDR": addr, "NOCTOWER_DATA_DIR": str(root / "db"),
+                   "NOCTOWER_DEMO": "true", "NOCTOWER_DEMO_PASSWORD": password,
+                   "NOCTOWER_ALLOW_CIDRS": "127.0.0.1/32,::1/128", "NOCTOWER_ASN_LOOKUP": "false",
+                   "NOCTOWER_METRICS_TOKEN": token, "NOCTOWER_PUBLIC_URL": base})
 
     jar = http.cookiejar.CookieJar()
     client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
@@ -70,14 +70,14 @@ def run(root, stack):
         req = urllib.request.Request(base + "/metrics", headers={"Authorization": "Bearer " + token})
         with urllib.request.urlopen(req, timeout=5) as r:
             return {p[0]: float(p[1]) for line in r.read().decode().splitlines()
-                    if line.startswith("nexusnoc_") and len(p := line.split()) == 2}
+                    if line.startswith("noctower_") and len(p := line.split()) == 2}
     for _ in range(100):
         try:
             api("/readyz")
             break
         except OSError:
             time.sleep(.15)
-    auth = api("/api/v1/auth/login", {"email":"demo@nexusnoc.local","password":password})
+    auth = api("/api/v1/auth/login", {"email":"demo@noctower.local","password":password})
     headers["X-CSRF-Token"] = auth["csrf"]
     dev = api("/api/v1/snmp/devices", {"name":"Mixed loopback","address":"127.0.0.1","port":udp,
               "interval_seconds":15,"credential":{"version":"2c","community":community}})
@@ -120,18 +120,18 @@ def run(root, stack):
               "reads":len(latencies), "read_errors":errors,
               "api_p95_ms":round(latencies[math.ceil(len(latencies)*.95)-1],3) if latencies else None,
               "peak_rss_kib":max(memory), "mean_sampled_cpu_pct":round(statistics.mean(cpu),2),
-              "scheduler_max_delay_s":after.get("nexusnoc_scheduler_delay_seconds_max"),
+              "scheduler_max_delay_s":after.get("noctower_scheduler_delay_seconds_max"),
               "mtr":[{k:x.get(k) for k in ("state","rounds","dest_ttl","error")} for x in mtr],
               "public_watch":[{k:x.get(k) for k in ("status","attempted_ms","observed_ms","evidence")} for x in watches],
               "counter_deltas":counts}
     print(json.dumps(report,indent=2),flush=True)
     assert latencies and errors == 0
     assert any(m.get("state")=="running" and (m.get("dest_ttl") or 0)>0 for m in mtr)
-    assert counts["nexusnoc_snmp_interface_samples_total"] > 0
-    assert counts["nexusnoc_write_dropped_total"] == 0 and counts["nexusnoc_write_failures_total"] == 0
+    assert counts["noctower_snmp_interface_samples_total"] > 0
+    assert counts["noctower_write_dropped_total"] == 0 and counts["noctower_write_failures_total"] == 0
     assert watches and watches[0]["attempted_ms"] > 0
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="nexusnoc-mixed-") as tmp, contextlib.ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix="noctower-mixed-") as tmp, contextlib.ExitStack() as stack:
         run(Path(tmp), stack)

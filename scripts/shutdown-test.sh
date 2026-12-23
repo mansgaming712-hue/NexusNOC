@@ -3,13 +3,13 @@
 # let it probe for a while, send SIGTERM, and report how long the process took
 # to exit, its exit code, what it logged about lost samples, and whether the
 # SQLite database passes PRAGMA integrity_check afterwards.
-# Usage: scripts/shutdown-test.sh [SECONDS_RUNNING]. Needs bin/nexusnoc, curl, python3.
+# Usage: scripts/shutdown-test.sh [SECONDS_RUNNING]. Needs bin/noctower, curl, python3.
 set -uo pipefail
 W=${1:-30}
-BIN=${BIN:-./bin/nexusnoc}
+BIN=${BIN:-./bin/noctower}
 D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
-NEXUSNOC_DATA_DIR=$D NEXUSNOC_DEMO=true NEXUSNOC_DEMO_PASSWORD='demo-pass-1234567' NEXUSNOC_ADDR=127.0.0.1:18080 \
+NOCTOWER_DATA_DIR=$D NOCTOWER_DEMO=true NOCTOWER_DEMO_PASSWORD='demo-pass-1234567' NOCTOWER_ADDR=127.0.0.1:18080 \
   "$BIN" serve > "$D/log.txt" 2>&1 &
 PID=$!
 until curl -sf --noproxy "*" http://127.0.0.1:18080/healthz >/dev/null; do sleep 0.3; done

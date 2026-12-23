@@ -1,6 +1,6 @@
 apiVersion: v2
-name: nexusnoc
-description: Single-node NexusNOC with persistent SQLite storage
+name: noctower
+description: Single-node NocTower with persistent SQLite storage
 type: application
 version: 0.3.0
 appVersion: "0.3.0"

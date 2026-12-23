@@ -1,8 +1,8 @@
 image:
-  repository: nexusnoc
+  repository: noctower
   tag: local
   pullPolicy: IfNotPresent
-existingSecret: nexusnoc-secrets
+existingSecret: noctower-secrets
 storage:
   size: 5Gi
   storageClassName: null
@@ -15,7 +15,7 @@ monitorCIDRs: []
 snmpWorkers: 2
 networkPolicy:
   clientPodLabels:
-    nexusnoc-client: "true"
+    noctower-client: "true"
   extraEgress: []
 rawICMP: true
 resources:

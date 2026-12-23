@@ -32,7 +32,7 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NexusNOC $GITHUB_REF_NAME" --notes-file CHANGELOG.md dist/*
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NocTower $GITHUB_REF_NAME" --notes-file CHANGELOG.md dist/*
           fi
 
   image:
@@ -54,7 +54,7 @@ jobs:
       - name: Prepare image tags and build metadata
         id: meta
         run: |
-          image="ghcr.io/mansgaming712-hue/nexusnoc"
+          image="ghcr.io/mansgaming712-hue/noctower"
           version="${GITHUB_REF_NAME#v}"
           commit="$(git rev-parse --short HEAD)"
           date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

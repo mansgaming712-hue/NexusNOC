@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end checks of authentication, roles, SNMPv3, SNMP alert rules, IPv6 MTR and native hybrid TLS on loopback.
 
-Usage, from the repository root: python3 scripts/feature-smoke-auth.py bin/nexusnoc /tmp/work [PQ_DIALER]
+Usage, from the repository root: python3 scripts/feature-smoke-auth.py bin/noctower /tmp/work [PQ_DIALER]
 Needs root or CAP_NET_RAW, and Net-SNMP's snmpd at /usr/sbin/snmpd. PQ_DIALER is an optional program taking
 ADDR CURVE(hybrid|x25519) CA_FILE and printing "OK <curve>" or "ERR <reason>"; without it the TLS checks are skipped."""
 import base64, hashlib, hmac, http.cookiejar, json, os, socket, struct, subprocess, sys, time, urllib.error, urllib.request, secrets, ssl
@@ -23,10 +23,10 @@ def totp(secret, t=None):
     k = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8)); c = struct.pack(">Q", int((t or time.time()) // 30))
     h = hmac.new(k, c, hashlib.sha1).digest(); o = h[-1] & 15
     return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF) % 1000000)
-base_env = {k: v for k, v in os.environ.items() if not k.startswith("NEXUSNOC_")}
+base_env = {k: v for k, v in os.environ.items() if not k.startswith("NOCTOWER_")}
 def start(name, port, extra, scheme="http"):
-    env = dict(base_env, NEXUSNOC_ADDR=f"127.0.0.1:{port}", NEXUSNOC_DATA_DIR=os.path.join(WORK, name), NEXUSNOC_ALLOW_LOOPBACK="true",
-               NEXUSNOC_ALLOW_CIDRS="127.0.0.1/32,::1/128", NEXUSNOC_ASN_LOOKUP="false", NEXUSNOC_PUBLIC_URL=f"{scheme}://127.0.0.1:{port}")
+    env = dict(base_env, NOCTOWER_ADDR=f"127.0.0.1:{port}", NOCTOWER_DATA_DIR=os.path.join(WORK, name), NOCTOWER_ALLOW_LOOPBACK="true",
+               NOCTOWER_ALLOW_CIDRS="127.0.0.1/32,::1/128", NOCTOWER_ASN_LOOKUP="false", NOCTOWER_PUBLIC_URL=f"{scheme}://127.0.0.1:{port}")
     env.update(extra)
     p = subprocess.Popen([BIN, "serve"], env=env, stdout=open(os.path.join(WORK, name + ".log"), "a"), stderr=subprocess.STDOUT); procs.append(p); return p
 def raw(base, method, path, body=None, headers=None, opener=None):
@@ -147,7 +147,7 @@ try:
         TP = free_port(); cert, key = os.path.join(WORK, "c.pem"), os.path.join(WORK, "k.pem")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "2", "-subj", "/CN=localhost",
             "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", key, "-out", cert], check=True, capture_output=True)
-        start("tls", TP, {"NEXUSNOC_TLS_CERT_FILE": cert, "NEXUSNOC_TLS_KEY_FILE": key}, "https")
+        start("tls", TP, {"NOCTOWER_TLS_CERT_FILE": cert, "NOCTOWER_TLS_KEY_FILE": key}, "https")
         hy = wait(lambda: (lambda o: o if o.startswith("OK") else None)(subprocess.run([PQ, f"127.0.0.1:{TP}", "hybrid", cert], capture_output=True, text=True).stdout), 30, 0.5)
         check("hybrid X25519MLKEM768 handshake accepted", hy and "X25519MLKEM768" in hy, hy)
         cl = subprocess.run([PQ, f"127.0.0.1:{TP}", "x25519", cert], capture_output=True, text=True).stdout

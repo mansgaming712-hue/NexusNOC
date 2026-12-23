@@ -3,7 +3,7 @@
 
 Covers incident recovery and its webhook, maintenance and dependency suppression, tenant isolation by id, probe agents,
 syslog and SNMP trap intake, active discovery scans, routing watch CRUD and an active/passive HA failover.
-Usage, from the repository root: python3 scripts/feature-smoke-extended.py bin/nexusnoc /tmp/work
+Usage, from the repository root: python3 scripts/feature-smoke-extended.py bin/noctower /tmp/work
 Linux only. Needs Net-SNMP's snmpd at /usr/sbin/snmpd and snmptrap. Agent checks target this host's own first non-loopback
 address (hostname -I), because agents may not probe loopback; nothing outside this host is contacted except the
 public RIPEstat API when a routing watch is added (its result isn't checked)."""
@@ -55,10 +55,10 @@ open(os.path.join(snmpdir, "agent.conf"), "w").write(f"agentaddress udp:127.0.0.
 procs.append(subprocess.Popen(["/usr/sbin/snmpd", "-f", "-Lo", "-C", "-c", os.path.join(snmpdir, "agent.conf"), "-p", os.path.join(snmpdir, "pid")],
     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, SNMP_PERSISTENT_DIR=snmpdir, SNMPCONFPATH=snmpdir, HOME=snmpdir, MIBS="")))
 
-base_env = {k: v for k, v in os.environ.items() if not k.startswith("NEXUSNOC_")}
+base_env = {k: v for k, v in os.environ.items() if not k.startswith("NOCTOWER_")}
 def start(name, port, extra, args=("serve",)):
-    env = dict(base_env, NEXUSNOC_ADDR=f"127.0.0.1:{port}", NEXUSNOC_DATA_DIR=os.path.join(WORK, name), NEXUSNOC_ALLOW_LOOPBACK="true",
-               NEXUSNOC_ALLOW_CIDRS="127.0.0.1/32", NEXUSNOC_ASN_LOOKUP="false", NEXUSNOC_PUBLIC_URL=f"http://127.0.0.1:{port}", NEXUSNOC_LOG_LEVEL="info")
+    env = dict(base_env, NOCTOWER_ADDR=f"127.0.0.1:{port}", NOCTOWER_DATA_DIR=os.path.join(WORK, name), NOCTOWER_ALLOW_LOOPBACK="true",
+               NOCTOWER_ALLOW_CIDRS="127.0.0.1/32", NOCTOWER_ASN_LOOKUP="false", NOCTOWER_PUBLIC_URL=f"http://127.0.0.1:{port}", NOCTOWER_LOG_LEVEL="info")
     env.update(extra)
     p = subprocess.Popen([BIN, *args], env=env, stdout=open(os.path.join(WORK, name + ".log"), "a"), stderr=subprocess.STDOUT)
     procs.append(p); return p
@@ -93,7 +93,7 @@ try:
     # ---------------- Server A: alerts, maintenance, tenants, agents, syslog/traps, scans ----------------
     PA = free_port(); A = f"http://127.0.0.1:{PA}"
     SYSLOG, TRAP = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_DGRAM)
-    start("a", PA, {"NEXUSNOC_SYSLOG_ADDR": f"127.0.0.1:{SYSLOG}", "NEXUSNOC_TRAP_ADDR": f"127.0.0.1:{TRAP}", "NEXUSNOC_ALLOW_CIDRS": "127.0.0.0/24"})
+    start("a", PA, {"NOCTOWER_SYSLOG_ADDR": f"127.0.0.1:{SYSLOG}", "NOCTOWER_TRAP_ADDR": f"127.0.0.1:{TRAP}", "NOCTOWER_ALLOW_CIDRS": "127.0.0.0/24"})
     check("server A ready", ready(A))
     pw = "Ext-Owner-" + secrets.token_hex(6)
     a = Client(A)
@@ -153,7 +153,7 @@ try:
     # tenants: B's admin can't see A's objects
     st, tb = a.call("POST", "/api/v1/tenants", {"name": "Tenant B"}); check("create tenant B", st in (200, 201), tb)
     bpw = "Ten-B-" + secrets.token_hex(6)
-    st, ub = a.call("POST", "/api/v1/users", {"email": "b@ext.test", "name": "B admin", "role": "tenant_admin", "password": bpw}, {"X-NexusNOC-Tenant": str(tb["id"])})
+    st, ub = a.call("POST", "/api/v1/users", {"email": "b@ext.test", "name": "B admin", "role": "tenant_admin", "password": bpw}, {"X-NocTower-Tenant": str(tb["id"])})
     check("create tenant B admin", st in (200, 201), ub)
     b = Client(A); st, _ = b.login("b@ext.test", bpw); check("tenant B login", st == 200)
     st, j = b.call("GET", f"/api/v1/monitors/{flap['id']}"); check("tenant B gets 404 for A's monitor", st == 404, (st, j))
@@ -167,8 +167,8 @@ try:
     # probe agent
     st, ag = a.call("POST", "/api/v1/agents", {"name": "branch-1"}); check("create agent", st == 201 and ag.get("enroll_token", "").startswith("nne_"), ag)
     agent_state = os.path.join(WORK, "agent-state")
-    ap = start("agent", 0, {"NEXUSNOC_AGENT_SERVER": A, "NEXUSNOC_AGENT_TOKEN": ag["enroll_token"], "NEXUSNOC_AGENT_STATE": agent_state,
-                            "NEXUSNOC_ALLOW_CIDRS": OWN_IP + "/32"}, ("agent",))
+    ap = start("agent", 0, {"NOCTOWER_AGENT_SERVER": A, "NOCTOWER_AGENT_TOKEN": ag["enroll_token"], "NOCTOWER_AGENT_STATE": agent_state,
+                            "NOCTOWER_ALLOW_CIDRS": OWN_IP + "/32"}, ("agent",))
     def enrolled():
         st, j = a.call("GET", "/api/v1/agents"); return [x for x in j if x["id"] == ag["agent"]["id"] and x.get("enrolled_at") and x.get("last_seen")]
     check("agent enrols", wait(enrolled, 30), a.call("GET", "/api/v1/agents"))
@@ -257,11 +257,11 @@ try:
     # ---------------- HA pair ----------------
     P1, P2 = free_port(), free_port()
     key, tok = secrets.token_hex(32), secrets.token_hex(32)
-    ha = {"NEXUSNOC_SECRET_KEY": key, "NEXUSNOC_HA_TOKEN": tok, "NEXUSNOC_HA_SYNC_S": "10", "NEXUSNOC_HA_CHECK_S": "2", "NEXUSNOC_HA_FAILOVER_CHECKS": "2"}
+    ha = {"NOCTOWER_SECRET_KEY": key, "NOCTOWER_HA_TOKEN": tok, "NOCTOWER_HA_SYNC_S": "10", "NOCTOWER_HA_CHECK_S": "2", "NOCTOWER_HA_FAILOVER_CHECKS": "2"}
     H1, H2 = f"http://127.0.0.1:{P1}", f"http://127.0.0.1:{P2}"
-    prim = start("ha1", P1, dict(ha, NEXUSNOC_HA_ROLE="primary", NEXUSNOC_HA_PEER=H2))
+    prim = start("ha1", P1, dict(ha, NOCTOWER_HA_ROLE="primary", NOCTOWER_HA_PEER=H2))
     check("HA primary ready", ready(H1))
-    stby = start("ha2", P2, dict(ha, NEXUSNOC_HA_ROLE="standby", NEXUSNOC_HA_PEER=H1))
+    stby = start("ha2", P2, dict(ha, NOCTOWER_HA_ROLE="standby", NOCTOWER_HA_PEER=H1))
     check("standby healthz 200", wait(lambda: raw(H2, "GET", "/healthz", timeout=2)[0] == 200, 20, 0.3))
     check("standby readyz 503 while passive", raw(H2, "GET", "/readyz")[0] == 503)
     check("standby refuses API while passive", raw(H2, "GET", "/api/v1/setup")[0] == 503)
@@ -284,7 +284,7 @@ try:
         st, j = g.call("POST", f"/api/v1/channels/{cl[0]['id']}/test")
         check("sealed channel secret readable after failover", st == 200 and wait(lambda: [x for x in hooks if b"test" in x.lower()], 10), (st, j))
     # fencing: an old primary that finds its peer active refuses to start
-    prim2 = start("ha1", P1, dict(ha, NEXUSNOC_HA_ROLE="primary", NEXUSNOC_HA_PEER=H2))
+    prim2 = start("ha1", P1, dict(ha, NOCTOWER_HA_ROLE="primary", NOCTOWER_HA_PEER=H2))
     try:
         rc = prim2.wait(30)
     except subprocess.TimeoutExpired:

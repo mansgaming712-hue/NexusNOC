@@ -28,12 +28,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends snmpd
       - run: go test -race -count=1 ./...
         env:
-          NEXUSNOC_TEST_SNMPD: /usr/sbin/snmpd
+          NOCTOWER_TEST_SNMPD: /usr/sbin/snmpd
       - name: Measure a mixed workload with loopback raw ICMP and passive routing
         run: |
-          go build -o "$RUNNER_TEMP/nexusnoc-mixed" ./cmd/nexusnoc
-          sudo setcap cap_net_raw=ep "$RUNNER_TEMP/nexusnoc-mixed"
-          python3 scripts/mixed-observability.py "$RUNNER_TEMP/nexusnoc-mixed" /usr/sbin/snmpd
+          go build -o "$RUNNER_TEMP/noctower-mixed" ./cmd/noctower
+          sudo setcap cap_net_raw=ep "$RUNNER_TEMP/noctower-mixed"
+          python3 scripts/mixed-observability.py "$RUNNER_TEMP/noctower-mixed" /usr/sbin/snmpd
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -59,12 +59,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends snmpd snmp
       - name: Test the embedded UI in Chromium
         env:
-          NEXUSNOC_TEST_SNMPD: /usr/sbin/snmpd
+          NOCTOWER_TEST_SNMPD: /usr/sbin/snmpd
         run: |
-          (cd .. && go build -o bin/nexusnoc ./cmd/nexusnoc)
+          (cd .. && go build -o bin/noctower ./cmd/noctower)
           npx playwright install --with-deps chromium
           npm run test:e2e
-          python3 ../scripts/restore-test.py ../bin/nexusnoc
+          python3 ../scripts/restore-test.py ../bin/noctower
       - run: npm audit --omit=dev --audit-level=moderate
       - name: WCAG contrast of the colour tokens
         run: python3 ../tools/contrast/check.py src/styles.css
@@ -84,8 +84,8 @@ jobs:
         with: { persist-credentials: false }
       - name: Build image
         run: |
-          docker build -t nexusnoc:local .
-          docker build --target restricted -t nexusnoc:restricted .
+          docker build -t noctower:local .
+          docker build --target restricted -t noctower:restricted .
       - name: Start demo with compose and wait for healthy
         run: |
           docker compose --profile demo up -d --no-build demo
@@ -94,16 +94,16 @@ jobs:
             sleep 2
           done
           docker compose logs demo; exit 1
-        env: { NEXUSNOC_DEMO_PASSWORD: ci-demo-password-123 }
+        env: { NOCTOWER_DEMO_PASSWORD: ci-demo-password-123 }
 
       - name: Validate the Helm chart and rendered manifests
         run: |
-          helm lint --strict deploy/helm/nexusnoc
-          helm template nexusnoc deploy/helm/nexusnoc | diff - deploy/kubernetes/nexusnoc.yaml
+          helm lint --strict deploy/helm/noctower
+          helm template noctower deploy/helm/noctower | diff - deploy/kubernetes/noctower.yaml
       - name: Deploy to a disposable Kubernetes cluster
         run: |
-          kind create cluster --name nexusnoc-ci --wait 120s
-          kind load docker-image nexusnoc:local nexusnoc:restricted --name nexusnoc-ci
+          kind create cluster --name noctower-ci --wait 120s
+          kind load docker-image noctower:local noctower:restricted --name noctower-ci
           bash scripts/kind-smoke.sh standard
           bash scripts/kind-smoke.sh restricted
 
@@ -118,5 +118,5 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with: {go-version-file: go.mod}
-      - run: go build ./cmd/nexusnoc
+      - run: go build ./cmd/noctower
       - run: go test -count=1 ./internal/store ./internal/auth ./internal/config
