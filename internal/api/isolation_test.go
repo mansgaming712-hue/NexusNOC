@@ -65,7 +65,7 @@ var isoKind = map[string]string{
 	"exporters": "exporter", "ticket-integrations": "ticketint",
 	"schedules": "schedule", "overrides": "override", "escalations": "escalation",
 	"devlog-rules": "devlogrule", "report-schedules": "reportsched", "config-backups": "cfgbackup",
-	"scan-schedules": "scansched",
+	"scan-schedules": "scansched", "capacity-rules": "caprule",
 }
 
 type isoIDs map[string]int64
@@ -128,6 +128,9 @@ var isoBodies = map[string]func(isoIDs) any{
 	"POST /api/v1/config-backups/{id}/pull": func(isoIDs) any { return map[string]any{} },
 	"PUT /api/v1/inventory/scan-schedules/{id}": func(isoIDs) any {
 		return map[string]any{"cidr": "192.0.2.0/30", "interval_hours": 12, "enabled": true}
+	},
+	"PUT /api/v1/capacity-rules/{id}": func(ids isoIDs) any {
+		return map[string]any{"name": "edited-caprule", "device_id": ids["device"], "metric_kind": "cpu", "threshold_pct": 85, "horizon_days": 30, "alert_severity": "warning", "channel_ids": []int64{ids["channel"]}, "enabled": true}
 	},
 }
 
@@ -228,6 +231,14 @@ var isoCreate = map[string]struct {
 			return map[string]any{"device_id": 999999, "channel_ids": []int64{ids["channel"]}, "credential": map[string]any{"username": "ro", "password": "secret-password"}}
 		},
 	}},
+	"POST /api/v1/capacity-rules": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-cap", "device_id": ids["device"], "metric_kind": "cpu", "threshold_pct": 80, "horizon_days": 30}
+		},
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-cap2", "metric_kind": "any", "threshold_pct": 80, "horizon_days": 30, "channel_ids": []int64{ids["channel"]}}
+		},
+	}},
 	"POST /api/v1/maintenance": {probes: []func(isoIDs) any{
 		func(ids isoIDs) any {
 			start := time.Now().Add(time.Hour).UnixMilli()
@@ -299,7 +310,7 @@ var isoListsWithMarker = []string{
 	"/api/v1/snmp/devices", "/api/v1/device-events", "/api/v1/auth/me",
 	"/api/v1/sso", "/api/v1/flows/exporters", "/api/v1/flows/top", "/api/v1/correlation/graph",
 	"/api/v1/ticket-integrations", "/api/v1/ticket-deliveries",
-	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules", "/api/v1/report-schedules", "/api/v1/config-backups",
+	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules", "/api/v1/report-schedules", "/api/v1/config-backups", "/api/v1/capacity-rules",
 }
 
 func isoTicketSettings() map[string]any {
@@ -419,6 +430,7 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 		"email_config": map[string]any{"smtp_host": "smtp.example.com", "smtp_port": 587, "from": "noc@example.com", "to": "ops@example.com"}})
 	create("cfgbackup", "/api/v1/config-backups", map[string]any{"device_id": ids["device"], "ssh_port": 22, "command": "show running-config",
 		"credential": map[string]any{"username": "backup-ro", "password": "a-ssh-password"}})
+	create("caprule", "/api/v1/capacity-rules", map[string]any{"name": tag + " caprule", "device_id": ids["device"], "metric_kind": "cpu", "threshold_pct": 80, "horizon_days": 30, "alert_severity": "warning", "channel_ids": []int64{ids["channel"]}})
 	// The tenant's single sign-on configuration (one per tenant; the last seed wins).
 	code, b, _ = w.aAdmin.do("PUT", "/api/v1/sso", map[string]any{
 		"saml": map[string]any{},

@@ -330,6 +330,30 @@ func (s *Service) save(ctx context.Context, j job, snap Snapshot, state string) 
 			return err
 		}
 	}
+	if snap.Health != nil {
+		obs := snap.Health.Observed
+		if obs == 0 {
+			obs = now.UnixMilli()
+		}
+		hstmt, err := tx.PrepareContext(ctx, "INSERT INTO snmp_health_samples(tenant_id,device_id,metric_kind,resource,observed_ms,pct) VALUES(?,?,?,?,?,?)")
+		if err != nil {
+			return err
+		}
+		if snap.Health.CPU != nil {
+			_, _ = hstmt.ExecContext(ctx, j.tenant, j.ID, "cpu", "cpu", obs, *snap.Health.CPU)
+		}
+		for _, pool := range snap.Health.RAM {
+			if pool.Total > 0 {
+				_, _ = hstmt.ExecContext(ctx, j.tenant, j.ID, "memory", pool.Name, obs, 100*float64(pool.Used)/float64(pool.Total))
+			}
+		}
+		for _, pool := range snap.Health.Disks {
+			if pool.Total > 0 {
+				_, _ = hstmt.ExecContext(ctx, j.tenant, j.ID, "disk", pool.Name, obs, 100*float64(pool.Used)/float64(pool.Total))
+			}
+		}
+		_ = hstmt.Close()
+	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return err
@@ -390,6 +414,7 @@ func (s *Service) Run(ctx context.Context) {
 			if err != nil && ctx.Err() == nil && s.Log != nil {
 				s.Log.Warn("SNMP hourly expiry failed")
 			}
+			_, _ = s.DB.ExecContext(ctx, "DELETE FROM snmp_health_samples WHERE observed_ms<?", time.Now().Add(-s.AggRetention).UnixMilli())
 		}
 		if s.Retention > 0 {
 			_, err := s.DB.ExecContext(ctx, "DELETE FROM snmp_interface_samples WHERE observed_ms<?", time.Now().Add(-s.Retention).UnixMilli())

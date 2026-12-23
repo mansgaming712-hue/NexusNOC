@@ -325,6 +325,70 @@ function HealthCard({ health }: { health?: DeviceHealth }) {
     </Card>
   );
 }
+interface ForecastResult {
+  status: "ok" | "insufficient_data";
+  samples: number;
+  span_hours: number;
+  coverage_pct: number;
+  last_pct: number | null;
+  slope_per_day: number | null;
+  seasonality: "weekly" | "none";
+  days_to_80: number | null;
+  days_to_100: number | null;
+  summary: string;
+}
+interface CapacityEntry {
+  device_id: number;
+  device_name: string;
+  metric_kind: string;
+  resource: string;
+  forecast: ForecastResult;
+}
+function CapacityForecastCard({ deviceId }: { deviceId: number }) {
+  const q = useGet<{ items: CapacityEntry[] }>(devices + "/" + deviceId + "/forecast", 60000);
+  return (
+    <Card title="Capacity forecast" flush>
+      <Async q={q}>
+        {(data) =>
+          data.items.length ? (
+            <Table label="Device capacity forecast">
+              <thead>
+                <tr>
+                  <th>Type</th>
+                  <th>Resource</th>
+                  <th className="num">Last</th>
+                  <th className="num">Trend / day</th>
+                  <th>Seasonality</th>
+                  <th className="num">80% (days)</th>
+                  <th className="num">100% (days)</th>
+                  <th>Forecast</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((e) => (
+                  <tr key={e.metric_kind + ":" + e.resource}>
+                    <td>{e.metric_kind}</td>
+                    <td className="mono">{e.resource}</td>
+                    <td className="num mono">{e.forecast.last_pct === null ? "—" : e.forecast.last_pct.toFixed(1) + "%"}</td>
+                    <td className="num mono">{e.forecast.slope_per_day === null ? "—" : (e.forecast.slope_per_day >= 0 ? "+" : "") + e.forecast.slope_per_day.toFixed(2) + "%"}</td>
+                    <td>{e.forecast.seasonality}</td>
+                    <td className="num mono">{e.forecast.days_to_80 === null ? "—" : e.forecast.days_to_80}</td>
+                    <td className="num mono">{e.forecast.days_to_100 === null ? "—" : e.forecast.days_to_100}</td>
+                    <td>{e.forecast.status === "insufficient_data" ? <span className="pill paused">not enough data</span> : e.forecast.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <Empty title="No forecast data yet">
+              Collect at least 24 hours of measured samples to project capacity trends.
+            </Empty>
+          )
+        }
+      </Async>
+    </Card>
+  );
+}
 export function SNMPDevice({ id }: { id: number }) {
   const q = useGet<Device>(devices + "/" + id, 5000);
   const admin = useSession().can("snmp:manage");
@@ -372,6 +436,7 @@ export function SNMPDevice({ id }: { id: number }) {
             )}
           </Card>
           {d.snapshot && <HealthCard health={d.snapshot.health} />}
+          <CapacityForecastCard deviceId={id} />
           <ConfigBackupsCard deviceId={id} />
           <Card
             title="Interfaces"

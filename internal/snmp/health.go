@@ -38,6 +38,7 @@ type Health struct {
 	CPU        *float64     `json:"cpu_pct"`
 	Processors int          `json:"processor_count"`
 	RAM        []MemoryPool `json:"ram_pools"`
+	Disks      []MemoryPool `json:"disk_pools,omitempty"`
 	Chassis    []Chassis    `json:"chassis"`
 	Sensors    []Sensor     `json:"sensors"`
 }
@@ -65,27 +66,28 @@ func readHealth(client *g.GoSNMP, mode string) *Health {
 			h.Processors = 0
 		}
 	}
-	h.RAM = readRAM(client, mode)
+	h.RAM = readStorage(client, mode, hr+"2.1.2")
+	h.Disks = readStorage(client, mode, hr+"2.1.4")
 	h.Chassis = readChassis(client, mode)
 	h.Sensors = readSensors(client, mode)
-	if h.CPU == nil && len(h.RAM)+len(h.Chassis)+len(h.Sensors) == 0 {
+	if h.CPU == nil && len(h.RAM)+len(h.Disks)+len(h.Chassis)+len(h.Sensors) == 0 {
 		return nil
 	}
 	h.Observed = time.Now().UnixMilli()
 	return h
 }
-func readRAM(client *g.GoSNMP, mode string) []MemoryPool {
+func readStorage(client *g.GoSNMP, mode, typeOID string) []MemoryPool {
 	rows, err := walkColumn(client, mode, storage+"2", 128)
 	if err != nil {
 		return nil
 	}
 	var out []MemoryPool
 	for _, r := range rows {
-		if r.pdu.Type != g.ObjectIdentifier || r.pdu.Value != hr+"2.1.2" {
+		if r.pdu.Type != g.ObjectIdentifier || r.pdu.Value != typeOID {
 			continue
 		}
 		if len(out) >= 16 {
-			return nil
+			return out
 		}
 		oids := []string{column(storage, 3, r.index), column(storage, 4, r.index), column(storage, 5, r.index), column(storage, 6, r.index)}
 		p, err := get(client, oids)

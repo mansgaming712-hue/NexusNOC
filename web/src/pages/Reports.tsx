@@ -488,6 +488,220 @@ function ScheduledReportsCard({ monitors }: { monitors: Monitor[] }) {
   );
 }
 
+interface CapacityItem {
+  device_id: number;
+  device_name: string;
+  metric_kind: string;
+  resource: string;
+  forecast: {
+    status: "ok" | "insufficient_data";
+    last_pct: number | null;
+    slope_per_day: number | null;
+    seasonality: string;
+    days_to_80: number | null;
+    days_to_100: number | null;
+    summary: string;
+  };
+}
+
+interface CapacityRuleItem {
+  id: number;
+  name: string;
+  device_id?: number;
+  metric_kind: string;
+  threshold_pct: number;
+  horizon_days: number;
+  alert_severity: string;
+  enabled: boolean;
+}
+
+function CapacityReportCard() {
+  const canWrite = useSession().can("alerts:write");
+  const q = useGet<{ generated_at: number; items: CapacityItem[] }>("/api/v1/reports/capacity");
+  const rulesQ = useGet<CapacityRuleItem[]>("/api/v1/capacity-rules");
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [metricKind, setMetricKind] = useState("any");
+  const [threshold, setThreshold] = useState("80");
+  const [horizon, setHorizon] = useState("30");
+  const [severity, setSeverity] = useState("warning");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await post("/api/v1/capacity-rules", {
+        name: name.trim(),
+        metric_kind: metricKind,
+        threshold_pct: Number(threshold),
+        horizon_days: Number(horizon),
+        alert_severity: severity,
+      });
+      setOpen(false);
+      setName("");
+      rulesQ.reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Could not save rule");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Capacity forecast"
+      right={
+        <div className="row">
+          <DownloadLink className="btn sm" href="/api/v1/reports/capacity?format=csv" name="capacity-report.csv">
+            <Icon name="download" /> CSV
+          </DownloadLink>
+          <DownloadLink className="btn sm" href="/api/v1/reports/capacity?format=pdf" name="capacity-report.pdf">
+            <Icon name="download" /> PDF
+          </DownloadLink>
+          {canWrite && (
+            <button className="btn sm primary" onClick={() => setOpen(true)}>
+              New alert rule
+            </button>
+          )}
+        </div>
+      }
+      flush
+    >
+      <Async q={q}>
+        {(rep) =>
+          rep.items.length === 0 ? (
+            <Empty title="No capacity forecast data yet">
+              Enroll SNMP devices and collect measured interface, CPU, memory or disk samples for at least 24 hours.
+            </Empty>
+          ) : (
+            <Table label="Capacity forecast report">
+              <thead>
+                <tr>
+                  <th>Device</th>
+                  <th>Type</th>
+                  <th>Resource</th>
+                  <th className="num">Last</th>
+                  <th className="num">Trend / day</th>
+                  <th className="num">80% (d)</th>
+                  <th className="num">100% (d)</th>
+                  <th>Forecast</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rep.items.map((e) => (
+                  <tr key={`${e.device_id}:${e.metric_kind}:${e.resource}`}>
+                    <td>
+                      <a href={`#/snmp/${e.device_id}`}>{e.device_name}</a>
+                    </td>
+                    <td>{e.metric_kind}</td>
+                    <td className="mono">{e.resource}</td>
+                    <td className="num mono">{e.forecast.last_pct === null ? DASH : `${e.forecast.last_pct.toFixed(1)}%`}</td>
+                    <td className="num mono">{e.forecast.slope_per_day === null ? DASH : `${e.forecast.slope_per_day >= 0 ? "+" : ""}${e.forecast.slope_per_day.toFixed(2)}%`}</td>
+                    <td className="num mono">{e.forecast.days_to_80 ?? DASH}</td>
+                    <td className="num mono">{e.forecast.days_to_100 ?? DASH}</td>
+                    <td>{e.forecast.status === "insufficient_data" ? <span className="pill paused">not enough data</span> : e.forecast.summary}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )
+        }
+      </Async>
+      {rulesQ.data && rulesQ.data.length > 0 && (
+        <div style={{ padding: "12px 16px", borderTop: "1px solid var(--line)" }}>
+          <h4 style={{ margin: "0 0 8px" }}>Capacity alert rules</h4>
+          <Table label="Capacity alert rules">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Metric</th>
+                <th>Threshold</th>
+                <th>Horizon</th>
+                <th>Severity</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rulesQ.data.map((r) => (
+                <tr key={r.id}>
+                  <td className="name">{r.name}</td>
+                  <td>{r.metric_kind}</td>
+                  <td className="mono">{r.threshold_pct}%</td>
+                  <td className="mono">{r.horizon_days}d</td>
+                  <td>
+                    <Pill status={r.alert_severity} />
+                  </td>
+                  <td>
+                    {canWrite && (
+                      <button
+                        className="btn sm"
+                        onClick={async () => {
+                          await del(`/api/v1/capacity-rules/${r.id}`);
+                          rulesQ.reload();
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      )}
+      {open && (
+        <Modal
+          title="New capacity alert rule"
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button className="btn primary" form="cap-rule-form" disabled={busy}>
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </>
+          }
+        >
+          <form id="cap-rule-form" className="form two" onSubmit={save}>
+            {err && <div className="err field full">{err}</div>}
+            <Field label="Name" full>
+              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Uplink 80% within 30 days" />
+            </Field>
+            <Field label="Metric type">
+              <select value={metricKind} onChange={(e) => setMetricKind(e.target.value)}>
+                <option value="any">Any</option>
+                <option value="interface">Interface</option>
+                <option value="cpu">CPU</option>
+                <option value="memory">Memory</option>
+                <option value="disk">Disk</option>
+              </select>
+            </Field>
+            <Field label="Severity">
+              <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+                <option value="warning">Warning</option>
+                <option value="critical">Critical</option>
+                <option value="info">Info</option>
+              </select>
+            </Field>
+            <Field label="Threshold (%)">
+              <input type="number" min={10} max={100} required value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+            </Field>
+            <Field label="Horizon (days)">
+              <input type="number" min={1} max={365} required value={horizon} onChange={(e) => setHorizon(e.target.value)} />
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
 export function ReportsPage({ path }: { path: string }) {
   const qs = query(path);
   const monitorId = Number(qs.get("monitor") || 0);
@@ -500,6 +714,7 @@ export function ReportsPage({ path }: { path: string }) {
       <PageHead title="Reports" sub="Availability from measured checks only, and evidence you can hand to a provider. Nothing here is estimated." />
       <div className="stack">
         <SLAReportCard />
+        <CapacityReportCard />
         <ScheduledReportsCard monitors={mons.data ?? []} />
         <Card title="Provider evidence">
           <div className="form two">
