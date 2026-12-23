@@ -10,8 +10,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -384,6 +386,105 @@ func (s *Sender) sendMail(ctx context.Context, c Config, m Message) error {
 		return err
 	}
 	if err := qp.Close(); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return cl.Quit()
+}
+
+// SendMailWithAttachment sends an email with a base64-encoded attachment (for
+// example a PDF report), enforcing the same destination policy, TLS, and
+// STARTTLS rules as alert emails.
+func (s *Sender) SendMailWithAttachment(ctx context.Context, c Config, subject, body, filename, contentType string, data []byte) error {
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, c.SMTPHost)
+	if err != nil || len(ips) == 0 {
+		return fmt.Errorf("smtp host: %w", err)
+	}
+	if err := s.Policy.Check(ips[0].IP); err != nil {
+		return err
+	}
+	addr := net.JoinHostPort(ips[0].IP.String(), strconv.Itoa(c.SMTPPort))
+	conn, err := (&net.Dialer{Timeout: s.Timeout, Control: s.Policy.Control}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	var cl *smtp.Client
+	if c.SMTPPort == 465 {
+		tc := tls.Client(conn, smtpTLS(c.SMTPHost))
+		cl, err = smtp.NewClient(tc, c.SMTPHost)
+	} else {
+		cl, err = smtp.NewClient(conn, c.SMTPHost)
+	}
+	if err != nil {
+		_ = conn.Close()
+		return err
+	}
+	defer cl.Close()
+	if c.SMTPPort != 465 {
+		if has, _ := cl.Extension("STARTTLS"); has {
+			if err := cl.StartTLS(smtpTLS(c.SMTPHost)); err != nil {
+				return err
+			}
+		} else if !s.SMTPInsecure {
+			return ErrNoSTARTTLS
+		}
+	}
+	if c.Username != "" {
+		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.Password, c.SMTPHost)); err != nil {
+			return err
+		}
+	}
+	if err := cl.Mail(c.From); err != nil {
+		return err
+	}
+	for _, r := range strings.Split(c.To, ",") {
+		if err := cl.Rcpt(strings.TrimSpace(r)); err != nil {
+			return err
+		}
+	}
+	w, err := cl.Data()
+	if err != nil {
+		return err
+	}
+	var rb [12]byte
+	_, _ = rand.Read(rb[:])
+	boundary := "noctower-" + hex.EncodeToString(rb[:])
+	safeFile := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			return r
+		}
+		return '_'
+	}, filename)
+	if safeFile == "" {
+		safeFile = "report.pdf"
+	}
+	encSubj := mime.QEncoding.Encode("utf-8", strings.NewReplacer("\r", " ", "\n", " ").Replace(subject))
+	encSubj = strings.ReplaceAll(encSubj, "?= =?", "?=\r\n =?")
+	fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=%q\r\nDate: %s\r\n\r\n",
+		c.From, c.To, encSubj, boundary, time.Now().UTC().Format(time.RFC1123Z))
+	fmt.Fprintf(w, "--%s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", boundary)
+	qp := quotedprintable.NewWriter(w)
+	if _, err := io.WriteString(qp, strings.ReplaceAll(body, "\n", "\r\n")+"\r\n"); err != nil {
+		return err
+	}
+	if err := qp.Close(); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "\r\n--%s\r\nContent-Type: %s; name=%q\r\nContent-Disposition: attachment; filename=%q\r\nContent-Transfer-Encoding: base64\r\n\r\n",
+		boundary, contentType, safeFile, safeFile)
+	b64 := base64.StdEncoding.EncodeToString(data)
+	for i := 0; i < len(b64); i += 76 {
+		end := min(i+76, len(b64))
+		if _, err := io.WriteString(w, b64[i:end]+"\r\n"); err != nil {
+			return err
+		}
+	}
+	if _, err := fmt.Fprintf(w, "--%s--\r\n", boundary); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {

@@ -290,6 +290,18 @@ func (s *Server) slaReport(w http.ResponseWriter, r *http.Request) {
 	for _, m := range mons {
 		rows = append(rows, s.computeSLA(r.Context(), m, from, to))
 	}
+	if r.URL.Query().Get("format") == "pdf" {
+		data, err := s.buildSLAPDF(r.Context(), p.TenantID, from, to)
+		if err != nil {
+			internal(w, s, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="sla-report.pdf"`)
+		_, _ = w.Write(data)
+		s.audit(r, "export.sla.pdf", "", "ok")
+		return
+	}
 	if r.URL.Query().Get("format") == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="sla-report.csv"`)
@@ -326,6 +338,19 @@ func (s *Server) ispReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := s.timeRange(r, 24*time.Hour)
+	if r.URL.Query().Get("format") == "pdf" {
+		mid := queryInt(r, "mtr_id", 0, 0, 1<<62)
+		data, err := s.buildISPPDF(ctx, p.TenantID, m.ID, mid, from, to)
+		if err != nil {
+			internal(w, s, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="isp-evidence-report.pdf"`)
+		_, _ = w.Write(data)
+		s.audit(r, "report.isp.pdf", "monitor:"+idStr(m.ID), "ok")
+		return
+	}
 	sla := s.computeSLA(ctx, *m, from, to)
 	roll, err := s.Store.Rollups(ctx, p.TenantID, m.ID, from, to)
 	if err != nil {

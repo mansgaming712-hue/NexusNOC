@@ -64,7 +64,7 @@ var isoKind = map[string]string{
 	"sites": "site", "users": "user", "tokens": "token", "tenants": "tenant", "agents": "agent",
 	"exporters": "exporter", "ticket-integrations": "ticketint",
 	"schedules": "schedule", "overrides": "override", "escalations": "escalation",
-	"devlog-rules": "devlogrule",
+	"devlog-rules": "devlogrule", "report-schedules": "reportsched",
 }
 
 type isoIDs map[string]int64
@@ -115,6 +115,12 @@ var isoBodies = map[string]func(isoIDs) any{
 	"PUT /api/v1/devlog-rules/{id}": func(ids isoIDs) any {
 		return map[string]any{"name": "edited-dlr", "kind": "syslog", "max_severity": 3, "alert_severity": "critical", "device_id": ids["device"], "channel_ids": []int64{ids["channel"]}}
 	},
+	"PUT /api/v1/report-schedules/{id}": func(ids isoIDs) any {
+		return map[string]any{"name": "edited-rs", "kind": "sla", "cadence": "weekly", "email_config": map[string]any{
+			"smtp_host": "smtp.example.com", "smtp_port": 587, "from": "noc@example.com", "to": "ops@example.com",
+		}}
+	},
+	"POST /api/v1/report-schedules/{id}/run": func(isoIDs) any { return map[string]any{} },
 }
 
 // isoCreate classifies every write route that has no {id} in its path. probes are
@@ -196,6 +202,15 @@ var isoCreate = map[string]struct {
 			return map[string]any{"name": "planted-dlr", "kind": "any", "max_severity": 4, "alert_severity": "warning", "escalation_policy_id": ids["escalation"]}
 		},
 	}},
+	"POST /api/v1/report-schedules": {probes: []func(isoIDs) any{
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-rs", "kind": "isp", "cadence": "weekly", "monitor_id": ids["monitor"],
+				"email_config": map[string]any{"smtp_host": "smtp.example.com", "smtp_port": 587, "from": "noc@example.com", "to": "ops@example.com"}}
+		},
+		func(ids isoIDs) any {
+			return map[string]any{"name": "planted-rs", "kind": "sla", "cadence": "weekly", "channel_id": ids["channel"]}
+		},
+	}},
 	"POST /api/v1/maintenance": {probes: []func(isoIDs) any{
 		func(ids isoIDs) any {
 			start := time.Now().Add(time.Hour).UnixMilli()
@@ -253,6 +268,8 @@ var isoControlWant = map[string][]int{
 	// The resolve route runs earlier in table order; the owner's request then finds
 	// the incident and refuses it as resolved (409), which is not a 404.
 	"POST /api/v1/incidents/{id}/tickets": {200, 202, 409},
+	// SMTP host is a documentation domain, so delivery fails cleanly (502) after ownership passes.
+	"POST /api/v1/report-schedules/{id}/run": {200, 502},
 }
 
 // isoListsWithMarker are list routes on which the owning tenant must see its
@@ -263,7 +280,7 @@ var isoListsWithMarker = []string{
 	"/api/v1/snmp/devices", "/api/v1/device-events", "/api/v1/auth/me",
 	"/api/v1/sso", "/api/v1/flows/exporters", "/api/v1/flows/top", "/api/v1/correlation/graph",
 	"/api/v1/ticket-integrations", "/api/v1/ticket-deliveries",
-	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules",
+	"/api/v1/oncall/schedules", "/api/v1/escalations", "/api/v1/devlog-rules", "/api/v1/report-schedules",
 }
 
 func isoTicketSettings() map[string]any {
@@ -379,6 +396,8 @@ func (w *isoWorld) seed(t *testing.T) isoIDs {
 		"steps": []map[string]any{{"delay_min": 5, "target_kind": "schedule", "target_id": ids["schedule"]}}})
 	create("devlogrule", "/api/v1/devlog-rules", map[string]any{"name": tag + " devlogrule", "kind": "any", "max_severity": 4,
 		"alert_severity": "warning", "device_id": ids["device"], "channel_ids": []int64{ids["channel"]}, "escalation_policy_id": ids["escalation"]})
+	create("reportsched", "/api/v1/report-schedules", map[string]any{"name": tag + " reportsched", "kind": "sla", "cadence": "weekly",
+		"email_config": map[string]any{"smtp_host": "smtp.example.com", "smtp_port": 587, "from": "noc@example.com", "to": "ops@example.com"}})
 	// The tenant's single sign-on configuration (one per tenant; the last seed wins).
 	code, b, _ = w.aAdmin.do("PUT", "/api/v1/sso", map[string]any{
 		"saml": map[string]any{},

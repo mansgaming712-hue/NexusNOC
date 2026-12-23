@@ -1,10 +1,12 @@
 import { Table } from "../components/Table";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { ApiError, del, post } from "../lib/api";
 import { useGet } from "../lib/hooks";
+import { useSession } from "../lib/session";
 import { navigate, query } from "../lib/router";
 import { availability, dateTime, pct, DASH } from "../lib/format";
-import type { Incident, Monitor, MTRListItem, Rollup, RouteChange, SLA } from "../lib/types";
-import { Async, DownloadLink, Card, DemoTag, Empty, Field, PageHead, Pill, Seg } from "../components/ui";
+import type { Channel, Incident, Monitor, MTRListItem, Rollup, RouteChange, SLA } from "../lib/types";
+import { Async, DownloadLink, Card, DemoTag, Empty, Field, Modal, PageHead, Pill, Seg } from "../components/ui";
 import { Icon } from "../components/Icons";
 
 type Range = "24h" | "7d" | "30d";
@@ -66,6 +68,9 @@ function SLAReportCard() {
           <RangeSeg value={r} onChange={setR} />
           <DownloadLink className="btn sm" href={`/api/v1/reports/sla?from=${from}&to=${to}&format=csv`} name="sla-report.csv">
             <Icon name="download" /> CSV
+          </DownloadLink>
+          <DownloadLink className="btn sm" href={`/api/v1/reports/sla?from=${from}&to=${to}&format=pdf`} name="sla-report.pdf">
+            <Icon name="download" /> PDF
           </DownloadLink>
         </div>
       }
@@ -299,6 +304,190 @@ function ISPReportView({ monitorId, mtrId }: { monitorId: number; mtrId: number 
   );
 }
 
+interface ReportScheduleItem {
+  id: number;
+  name: string;
+  kind: "sla" | "isp";
+  cadence: "daily" | "weekly" | "monthly";
+  monitor_id?: number;
+  channel_id?: number;
+  has_email?: boolean;
+  last_status: string;
+  last_error: string;
+  next_run_ms: number;
+  enabled: boolean;
+}
+
+function ScheduledReportsCard({ monitors }: { monitors: Monitor[] }) {
+  const s = useSession();
+  const write = s.can("alerts:write");
+  const q = useGet<ReportScheduleItem[]>("/api/v1/report-schedules");
+  const chans = useGet<Channel[]>("/api/v1/channels");
+  const emailChans = (chans.data ?? []).filter((c) => c.kind === "email");
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<"sla" | "isp">("sla");
+  const [cadence, setCadence] = useState<"daily" | "weekly" | "monthly">("weekly");
+  const [monitorId, setMonitorId] = useState("");
+  const [channelId, setChannelId] = useState("");
+  const [err, setErr] = useState("");
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    try {
+      await post("/api/v1/report-schedules", {
+        name,
+        kind,
+        cadence,
+        monitor_id: kind === "isp" && monitorId ? Number(monitorId) : null,
+        channel_id: channelId ? Number(channelId) : null,
+      });
+      setOpen(false);
+      setName("");
+      q.reload();
+    } catch (e2) {
+      setErr((e2 as ApiError).message);
+    }
+  }
+
+  return (
+    <Card
+      title="Scheduled PDF reports"
+      right={
+        write && (
+          <button className="btn sm primary" onClick={() => setOpen(true)}>
+            <Icon name="plus" /> Schedule report
+          </button>
+        )
+      }
+      flush
+    >
+      <Async q={q}>
+        {(list) =>
+          list.length === 0 ? (
+            <Empty title="No scheduled reports">
+              Automatically generate and email daily, weekly, or monthly PDF SLA/ISP reports.
+            </Empty>
+          ) : (
+            <Table label="Scheduled PDF reports">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Report</th>
+                  <th>Cadence</th>
+                  <th>Next run</th>
+                  <th>Last status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((rs) => (
+                  <tr key={rs.id}>
+                    <td className="name">{rs.name}</td>
+                    <td>{rs.kind.toUpperCase()}</td>
+                    <td>{rs.cadence}</td>
+                    <td className="nowrap small">{rs.next_run_ms ? dateTime(rs.next_run_ms) : DASH}</td>
+                    <td className="small">
+                      {rs.last_status ? (
+                        <Pill status={rs.last_status === "sent" ? "up" : "down"}>{rs.last_status}</Pill>
+                      ) : (
+                        <span className="faint">pending</span>
+                      )}
+                    </td>
+                    <td className="nowrap">
+                      {write && (
+                        <div className="row">
+                          <button
+                            className="btn sm ghost"
+                            onClick={async () => {
+                              await post(`/api/v1/report-schedules/${rs.id}/run`, {});
+                              q.reload();
+                            }}
+                          >
+                            Send now
+                          </button>
+                          <button
+                            className="btn sm danger"
+                            onClick={async () => {
+                              await del(`/api/v1/report-schedules/${rs.id}`);
+                              q.reload();
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )
+        }
+      </Async>
+      {open && (
+        <Modal
+          title="Schedule PDF report"
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button className="btn primary" form="rs-form">
+                Save schedule
+              </button>
+            </>
+          }
+        >
+          <form id="rs-form" className="form two" onSubmit={save}>
+            {err && <div className="err field full">{err}</div>}
+            <Field label="Name" full>
+              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekly SLA digest" />
+            </Field>
+            <Field label="Report type">
+              <select value={kind} onChange={(e) => setKind(e.target.value as "sla" | "isp")}>
+                <option value="sla">SLA availability</option>
+                <option value="isp">ISP evidence</option>
+              </select>
+            </Field>
+            <Field label="Cadence">
+              <select value={cadence} onChange={(e) => setCadence(e.target.value as "daily" | "weekly" | "monthly")}>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </Field>
+            {kind === "isp" && (
+              <Field label="Monitor" full>
+                <select required value={monitorId} onChange={(e) => setMonitorId(e.target.value)}>
+                  <option value="">Choose monitor</option>
+                  {monitors.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Email channel" full help={emailChans.length === 0 ? "Create an email notification channel first, or configure SMTP via the API." : undefined}>
+              <select required value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+                <option value="">Choose email channel</option>
+                {emailChans.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
 export function ReportsPage({ path }: { path: string }) {
   const qs = query(path);
   const monitorId = Number(qs.get("monitor") || 0);
@@ -311,6 +500,7 @@ export function ReportsPage({ path }: { path: string }) {
       <PageHead title="Reports" sub="Availability from measured checks only, and evidence you can hand to a provider. Nothing here is estimated." />
       <div className="stack">
         <SLAReportCard />
+        <ScheduledReportsCard monitors={mons.data ?? []} />
         <Card title="Provider evidence">
           <div className="form two">
             <Field label="Monitor">
