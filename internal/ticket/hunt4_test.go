@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A server stopping while an opening is being filed in the first of two

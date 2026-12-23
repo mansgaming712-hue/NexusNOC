@@ -3,7 +3,7 @@ package alert
 import (
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Deleting monitors resolves their incidents (main's retire path) and must

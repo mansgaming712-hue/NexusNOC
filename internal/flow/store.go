@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Enrolment caps.

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 	"github.com/miekg/dns"
 )
 

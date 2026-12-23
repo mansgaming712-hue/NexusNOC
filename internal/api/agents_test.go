@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/agent"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/agent"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // enrolAgent creates an agent through the admin API and enrols it, returning
@@ -132,7 +132,7 @@ func TestAgentAuthAndCredentialIssuance(t *testing.T) {
 	e := newEnv(t)
 	owner := e.setup()
 	ac := e.client()
-	for _, h := range []string{"", "nxn_abc", "nna_wrong", "Basic x"} {
+	for _, h := range []string{"", "nct_abc", "nna_wrong", "Basic x"} {
 		ac.auth = strings.TrimPrefix(h, "Basic ")
 		if code, b, _ := ac.do("GET", "/api/v1/agent/assignments", nil); code != 401 {
 			t.Fatalf("auth %q: %d %v", h, code, b)

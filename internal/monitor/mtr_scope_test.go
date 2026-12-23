@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/mtr"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func TestActiveMTRFollowsTenantScope(t *testing.T) {

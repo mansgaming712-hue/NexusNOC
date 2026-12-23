@@ -15,16 +15,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/config"
-	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/config"
+	"github.com/mansgaming712-hue/noctower/internal/enrich"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/monitor"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 const testPassword = "correct-horse-battery-staple-42"
@@ -298,7 +298,7 @@ func createTenantUser(t *testing.T, owner *client, tenantName, email, role strin
 	code, b, _ := owner.do("POST", "/api/v1/tenants", map[string]string{"name": tenantName})
 	must(t, code, 201, b)
 	tid := strconv.FormatInt(int64(b["id"].(float64)), 10)
-	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": email, "name": "User", "role": role, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": email, "name": "User", "role": role, "password": testPassword}, "X-NocTower-Tenant", tid)
 	must(t, code, 201, b)
 	c, lb := owner.e.login(email, testPassword)
 	if lb["_status"] != float64(200) {
@@ -340,7 +340,7 @@ func TestTenantIsolation(t *testing.T) {
 		t.Errorf("B made a rule on A's monitor: %d %v", code, b)
 	}
 	// A tenant admin cannot switch tenants with the header.
-	_, list, _ = bc.do("GET", "/api/v1/monitors", nil, "X-NexusNOC-Tenant", strconv.FormatInt(int64(mon["tenant_id"].(float64)), 10))
+	_, list, _ = bc.do("GET", "/api/v1/monitors", nil, "X-NocTower-Tenant", strconv.FormatInt(int64(mon["tenant_id"].(float64)), 10))
 	if items, _ := list["items"].([]any); len(items) != 0 {
 		t.Fatalf("tenant header honoured for a non-super admin: %v", list)
 	}
@@ -383,7 +383,7 @@ func TestAPITokenScopes(t *testing.T) {
 	code, b, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})
 	must(t, code, 201, b)
 	tok := b["token"].(string)
-	if !strings.HasPrefix(tok, "nxn_") {
+	if !strings.HasPrefix(tok, "nct_") {
 		t.Fatalf("token format: %q", tok)
 	}
 	tc := e.client()
@@ -444,7 +444,7 @@ func TestMFAFlow(t *testing.T) {
 	if lb["mfa_required"] != true {
 		t.Fatalf("mfa not required: %v", lb)
 	}
-	code, pending, _ := c.do("GET", "/api/v1/auth/me", nil, "X-NexusNOC-Tenant", "900")
+	code, pending, _ := c.do("GET", "/api/v1/auth/me", nil, "X-NocTower-Tenant", "900")
 	must(t, code, 200, pending)
 	if len(pending) != 3 || pending["csrf"] == nil || pending["mfa_pending"] != true || pending["demo"] == nil {
 		t.Fatal("unexpected pending session view")
@@ -603,7 +603,7 @@ func TestMetricsTokenProtects(t *testing.T) {
 	}
 	code, b, _ = c.do("GET", "/metrics", nil, "Authorization", "Bearer metrics-token-123")
 	must(t, code, 200, b)
-	if !strings.Contains(b["raw"].(string), "nexusnoc_probes_total") {
+	if !strings.Contains(b["raw"].(string), "noctower_probes_total") {
 		t.Fatalf("metrics body: %v", b)
 	}
 }
@@ -655,7 +655,7 @@ func TestTenantTargetScope(t *testing.T) {
 	code, b, _ := owner.do("POST", "/api/v1/tenants", map[string]string{"name": "Branch"})
 	must(t, code, 201, b)
 	tid := strconv.FormatInt(int64(b["id"].(float64)), 10)
-	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "br@example.com", "name": "Br", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "br@example.com", "name": "Br", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NocTower-Tenant", tid)
 	must(t, code, 201, b)
 	br, _ := e.login("br@example.com", testPassword)
 
@@ -809,7 +809,7 @@ func TestTenantAdminCannotTouchHigherOrPeerAccounts(t *testing.T) {
 	ta := createTenantUser(t, owner, "T", "ta@example.com", store.RoleTenantAdmin)
 	_, me, _ := ta.do("GET", "/api/v1/auth/me", nil)
 	tid := strconv.FormatInt(int64(me["tenant"].(map[string]any)["id"].(float64)), 10)
-	code, peer, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": "peer@example.com", "name": "Peer", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", tid)
+	code, peer, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": "peer@example.com", "name": "Peer", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NocTower-Tenant", tid)
 	must(t, code, 201, peer)
 	peerID := strconv.FormatInt(int64(peer["id"].(float64)), 10)
 	code, b, _ := ta.do("PUT", "/api/v1/users/"+peerID, map[string]any{"disabled": true})
@@ -831,7 +831,7 @@ func TestTenantAdminCannotTouchHigherOrPeerAccounts(t *testing.T) {
 	// The tenant admin cannot see or revoke a super admin's token in the same tenant.
 	_, ownerMe, _ := owner.do("GET", "/api/v1/auth/me", nil)
 	homeID := strconv.FormatInt(int64(ownerMe["tenant"].(map[string]any)["id"].(float64)), 10)
-	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "home-ta@example.com", "name": "Home", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NexusNOC-Tenant", homeID)
+	code, b, _ = owner.do("POST", "/api/v1/users", map[string]string{"email": "home-ta@example.com", "name": "Home", "role": store.RoleTenantAdmin, "password": testPassword}, "X-NocTower-Tenant", homeID)
 	must(t, code, 201, b)
 	home, _ := e.login("home-ta@example.com", testPassword)
 	code, tok, _ := owner.do("POST", "/api/v1/tokens", map[string]any{"name": "ci", "scopes": []string{string(auth.PermRead)}})

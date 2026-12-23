@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/version"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/version"
 )
 
 var emailRe = regexp.MustCompile(`^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}\.[A-Za-z]{2,}$`)
@@ -57,7 +57,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	}
 	// Setup needs no credentials, so a page reached under another DNS name (DNS rebinding) must not be able to run it.
 	if !s.hostAllowed(r) {
-		fail(w, http.StatusForbidden, "host_not_allowed", "open setup through the NEXUSNOC_PUBLIC_URL host, localhost or the server's IP address")
+		fail(w, http.StatusForbidden, "host_not_allowed", "open setup through the NOCTOWER_PUBLIC_URL host, localhost or the server's IP address")
 		return
 	}
 	var req setupReq
@@ -131,7 +131,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 		CreatedAt: now, ExpiresAt: now + SessionIdle.Milliseconds(), LastSeen: now, IP: s.clientIP(r), UserAgent: ua}); err != nil {
 		return "", err
 	}
-	// Secure follows NEXUSNOC_PUBLIC_URL (https => Secure) or NEXUSNOC_COOKIE_SECURE.
+	// Secure follows NOCTOWER_PUBLIC_URL (https => Secure) or NOCTOWER_COOKIE_SECURE.
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: raw, // #nosec G124 -- Secure is configuration-driven, see above
 		Path: "/", HttpOnly: true, Secure: s.Cfg.CookieSecure,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(SessionAbsolute / time.Second)})
@@ -341,8 +341,10 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if p.Session != nil {
 		_ = s.Store.DeleteSession(r.Context(), p.Session.IDHash)
 	}
-	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
-		HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	for _, name := range []string{CookieName, LegacyCookieName} {
+		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", // #nosec G124 -- clears the cookie; Secure is configuration-driven
+			HttpOnly: true, Secure: s.Cfg.CookieSecure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	}
 	s.auditAccount(r, "auth.logout", "", "ok")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -466,7 +468,7 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) {
 		internal(w, s, err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"secret": secret, "uri": auth.TOTPURI(secret, p.User.Email, "NexusNOC")})
+	writeJSON(w, 200, map[string]any{"secret": secret, "uri": auth.TOTPURI(secret, p.User.Email, "NocTower")})
 }
 
 func (s *Server) mfaEnable(w http.ResponseWriter, r *http.Request) {

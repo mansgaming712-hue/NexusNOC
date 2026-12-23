@@ -1,4 +1,4 @@
-// Package agent is the remote probe agent (`nexusnoc agent`) and the wire
+// Package agent is the remote probe agent (`noctower agent`) and the wire
 // format it shares with the server. See docs/agent-deployment.md.
 package agent
 

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 func sender(t *testing.T) *Sender {
@@ -26,7 +26,7 @@ func TestWebhookSigned(t *testing.T) {
 	var sig, ts string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, _ = io.ReadAll(r.Body)
-		sig, ts = r.Header.Get("X-NexusNOC-Signature"), r.Header.Get("X-NexusNOC-Timestamp")
+		sig, ts = r.Header.Get("X-NocTower-Signature"), r.Header.Get("X-NocTower-Timestamp")
 	}))
 	defer srv.Close()
 	s := sender(t)

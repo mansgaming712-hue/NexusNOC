@@ -116,7 +116,7 @@ func TestCacheOutageAndBudget(t *testing.T) {
 	}
 }
 func TestLivePublicProvider(t *testing.T) {
-	if os.Getenv("NEXUSNOC_TEST_RIPE") != "1" {
+	if os.Getenv("NOCTOWER_TEST_RIPE") != "1" {
 		t.Skip("opt-in public provider check")
 	}
 	p := NewRIPE()

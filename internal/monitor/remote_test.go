@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // remoteSched returns a scheduler without a database holding one agent-run

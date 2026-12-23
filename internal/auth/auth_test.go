@@ -66,7 +66,7 @@ func TestTOTPRFC6238(t *testing.T) {
 	if _, ok := VerifyTOTP(secret, "12345", now); ok {
 		t.Fatal("short code accepted")
 	}
-	if !strings.HasPrefix(TOTPURI(NewTOTPSecret(), "a@b.c", "NexusNOC"), "otpauth://totp/NexusNOC:a@b.c?") {
+	if !strings.HasPrefix(TOTPURI(NewTOTPSecret(), "a@b.c", "NocTower"), "otpauth://totp/NocTower:a@b.c?") {
 		t.Fatal("bad uri")
 	}
 }

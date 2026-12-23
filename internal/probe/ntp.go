@@ -9,7 +9,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // NTP sends one SNTP client request (RFC 4330, mode 3) over UDP/123 and

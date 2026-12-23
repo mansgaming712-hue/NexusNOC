@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/sso"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
 )
 
 const (

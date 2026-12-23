@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func corrDevice(t *testing.T, st *store.Store, tenant int64, name, addr string) int64 {

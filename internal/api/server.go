@@ -1,4 +1,4 @@
-// Package api serves the NexusNOC REST API (/api/v1), the live event stream,
+// Package api serves the NocTower REST API (/api/v1), the live event stream,
 // health and metrics endpoints, and the embedded web UI.
 //
 // Every handler resolves the caller (session cookie or API token), checks the
@@ -24,20 +24,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/config"
-	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
-	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
-	"github.com/mansgaming712-hue/nexusnoc/internal/flow"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/config"
+	"github.com/mansgaming712-hue/noctower/internal/devlog"
+	"github.com/mansgaming712-hue/noctower/internal/discovery"
+	"github.com/mansgaming712-hue/noctower/internal/flow"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/monitor"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/routing"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/snmp"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/ticket"
 )
 
 // Server wires the API to the rest of the system.
@@ -108,12 +108,13 @@ type Server struct {
 
 // Session lifetimes.
 const (
-	SessionIdle     = 12 * time.Hour
-	SessionAbsolute = 7 * 24 * time.Hour
-	CookieName      = "nexusnoc_session"
-	MaxBody         = 1 << 20
-	LockAfter       = 5
-	LockFor         = 15 * time.Minute
+	SessionIdle      = 12 * time.Hour
+	SessionAbsolute  = 7 * 24 * time.Hour
+	CookieName       = "noctower_session"
+	LegacyCookieName = "nexusnoc_session"
+	MaxBody          = 1 << 20
+	LockAfter        = 5
+	LockFor          = 15 * time.Minute
 )
 
 // New builds a server.
@@ -607,7 +608,7 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 	ctx := r.Context()
 	if h := r.Header.Get("Authorization"); h != "" {
 		tok, ok := strings.CutPrefix(h, "Bearer ")
-		if !ok || !strings.HasPrefix(tok, "nxn_") {
+		if !ok || (!strings.HasPrefix(tok, "nct_") && !strings.HasPrefix(tok, "nxn_")) {
 			return nil, "invalid authorization header"
 		}
 		t, err := s.Store.TokenByHash(ctx, auth.HashToken(tok))
@@ -622,6 +623,9 @@ func (s *Server) authenticate(r *http.Request) (*principal, string) {
 		return &principal{User: u, TenantID: t.TenantID, Token: t}, ""
 	}
 	c, err := r.Cookie(CookieName)
+	if err != nil || c.Value == "" {
+		c, err = r.Cookie(LegacyCookieName)
+	}
 	if err != nil || c.Value == "" {
 		return nil, "authentication required"
 	}
@@ -885,7 +889,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Static == nil {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, "NexusNOC API is running. The web UI was not built into this binary (run `make web`).\n")
+		_, _ = io.WriteString(w, "NocTower API is running. The web UI was not built into this binary (run `make web`).\n")
 		return
 	}
 	p := strings.TrimPrefix(r.URL.Path, "/")

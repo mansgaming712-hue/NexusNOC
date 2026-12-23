@@ -9,7 +9,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
+	"github.com/mansgaming712-hue/noctower/internal/snmp"
 )
 
 type discoverySource struct {

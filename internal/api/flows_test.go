@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // flowV5 builds a NetFlow v5 packet with one TCP record.

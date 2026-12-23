@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
 )
 
 func (s *Server) publicStatus(w http.ResponseWriter, r *http.Request) {

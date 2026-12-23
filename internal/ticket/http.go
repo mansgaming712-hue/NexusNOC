@@ -51,7 +51,7 @@ func (c *client) do(ctx context.Context, method, path string, query url.Values, 
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "NexusNOC-tickets/1")
+	req.Header.Set("User-Agent", "NocTower-tickets/1")
 	req.Header.Set("Authorization", c.auth)
 	resp, err := c.hc.Do(req)
 	if err != nil {

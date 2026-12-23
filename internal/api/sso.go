@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/sso"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Single sign-on (docs/sso.md). Each tenant may configure a SAML 2.0 identity
@@ -24,7 +24,7 @@ import (
 // session cookie as a password sign-in.
 
 const (
-	samlStateCookie = "nexusnoc_saml"
+	samlStateCookie = "noctower_saml"
 	samlStateTTL    = 10 * time.Minute
 	maxSSOField     = 1024
 	maxSSOPEM       = 64 << 10
@@ -406,7 +406,7 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 		if gen == nil {
 			gen = sso.GenerateSPKeyPair
 		}
-		key, cert, err := gen("NexusNOC tenant " + idStr(p.TenantID))
+		key, cert, err := gen("NocTower tenant " + idStr(p.TenantID))
 		if err != nil {
 			internal(w, s, err)
 			return
@@ -419,7 +419,7 @@ func (s *Server) ssoPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.SAMLEnabled {
 		if s.Cfg.PublicURL == "" {
-			bad(w, "SAML needs NEXUSNOC_PUBLIC_URL so the identity provider knows where to send users back")
+			bad(w, "SAML needs NOCTOWER_PUBLIC_URL so the identity provider knows where to send users back")
 			return
 		}
 		if _, err := s.samlProvider(ctx, c); err != nil {
@@ -703,12 +703,12 @@ func (s *Server) samlState(r *http.Request, tenantID int64) string {
 }
 
 // The IdP posts the response cross-site, so the SameSite=Strict state cookie
-// is not sent with it. This page re-posts the response from NexusNOC's own
+// is not sent with it. This page re-posts the response from NocTower's own
 // origin, where the cookie is sent, to /acs/complete. continue.js submits it;
 // without JavaScript the user presses the button.
 var samlBounce = template.Must(template.New("bounce").Parse(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Signing in - NexusNOC</title><script src="/api/v1/sso/continue.js" defer></script></head>
+<title>Signing in - NocTower</title><script src="/api/v1/sso/continue.js" defer></script></head>
 <body><form id="sso-form" method="post" action="{{.Action}}">
 <input type="hidden" name="SAMLResponse" value="{{.Response}}">
 <p>Signing you in...</p><noscript><button type="submit">Continue</button></noscript>
@@ -734,7 +734,7 @@ func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
 	// The re-post must carry this origin in its Origin header, which
 	// /acs/complete checks. Under the site-wide "no-referrer" policy browsers
 	// send "Origin: null" with a form POST, so this page uses "same-origin":
-	// the real origin goes to NexusNOC itself and nothing goes elsewhere.
+	// the real origin goes to NocTower itself and nothing goes elsewhere.
 	w.Header().Set("Referrer-Policy", "same-origin")
 	_ = samlBounce.Execute(w, map[string]string{"Action": "/api/v1/sso/saml/" + idStr(id) + "/acs/complete", "Response": resp})
 }

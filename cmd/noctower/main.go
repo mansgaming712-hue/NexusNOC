@@ -1,4 +1,4 @@
-// Command nexusnoc runs the NexusNOC network observability server.
+// Command noctower runs the NocTower network observability server.
 package main
 
 import (
@@ -12,29 +12,28 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/agent"
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/api"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/config"
-	"github.com/mansgaming712-hue/nexusnoc/internal/demo"
-	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
-	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
-	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
-	"github.com/mansgaming712-hue/nexusnoc/internal/version"
-	"github.com/mansgaming712-hue/nexusnoc/web"
+	"github.com/mansgaming712-hue/noctower/internal/agent"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/api"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/config"
+	"github.com/mansgaming712-hue/noctower/internal/demo"
+	"github.com/mansgaming712-hue/noctower/internal/enrich"
+	"github.com/mansgaming712-hue/noctower/internal/ha"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/monitor"
+	"github.com/mansgaming712-hue/noctower/internal/mtr"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/ticket"
+	"github.com/mansgaming712-hue/noctower/internal/version"
+	"github.com/mansgaming712-hue/noctower/web"
 )
 
 func main() {
@@ -47,7 +46,7 @@ func main() {
 	case "serve":
 		err = serve()
 	case "version", "--version", "-v":
-		fmt.Printf("nexusnoc %s (%s, %s)\n", version.Version, version.Commit, version.Date)
+		fmt.Printf("noctower %s (%s, %s)\n", version.Version, version.Commit, version.Date)
 	case "healthcheck":
 		err = healthcheck("/healthz")
 	case "readinesscheck":
@@ -65,24 +64,24 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "nexusnoc:", err)
+		fmt.Fprintln(os.Stderr, "noctower:", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Println(`Usage: nexusnoc [command]
+	fmt.Println(`Usage: noctower [command]
 
 Commands:
   serve            run the server (default)
   agent            run a remote probe agent (see docs/agent-deployment.md)
   migrate          apply database migrations and exit
-  reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NEXUSNOC_NEW_PASSWORD)
+  reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NOCTOWER_NEW_PASSWORD)
   healthcheck      exit 0 if the local server answers /healthz (for container health checks)
   readinesscheck   exit 0 if the local server answers /readyz
   version          print the version
 
-Configuration is read from NEXUSNOC_* environment variables; see docs/configuration.md.`)
+Configuration is read from NOCTOWER_* environment variables; see docs/configuration.md.`)
 }
 
 func logger(level string) *slog.Logger {
@@ -91,11 +90,22 @@ func logger(level string) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: l}))
 }
 
-func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
+func openStore(ctx context.Context, cfg *config.Config, log *slog.Logger) (*store.Store, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	return store.Open(ctx, filepath.Join(cfg.DataDir, "nexusnoc.db"))
+	dbPath, legacy := config.ResolveDBPath(cfg.DataDir)
+	if legacy && log != nil {
+		log.Warn("using legacy nexusnoc.db in data directory; existing data preserved", "path", dbPath)
+	}
+	return store.Open(ctx, dbPath)
+}
+
+func warnDeprecatedEnv(log *slog.Logger, names []string) {
+	for _, old := range names {
+		next := config.NewPrefix + old[len(config.LegacyPrefix):]
+		log.Warn("deprecated environment variable; rename to "+next, "old", old, "new", next)
+	}
 }
 
 func migrate() error {
@@ -103,7 +113,9 @@ func migrate() error {
 	if err != nil {
 		return err
 	}
-	st, err := openStore(context.Background(), cfg)
+	log := logger(cfg.LogLevel)
+	warnDeprecatedEnv(log, cfg.DeprecatedEnv)
+	st, err := openStore(context.Background(), cfg, log)
 	if err != nil {
 		return err
 	}
@@ -119,9 +131,12 @@ func resetPassword(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	pw := os.Getenv("NEXUSNOC_NEW_PASSWORD")
+	pw, legacyPW := config.LookupEnv("NOCTOWER_NEW_PASSWORD")
+	if legacyPW {
+		fmt.Fprintln(os.Stderr, "noctower: warning: NEXUSNOC_NEW_PASSWORD is deprecated; use NOCTOWER_NEW_PASSWORD")
+	}
 	if *email == "" || pw == "" {
-		return errors.New("need -email and NEXUSNOC_NEW_PASSWORD")
+		return errors.New("need -email and NOCTOWER_NEW_PASSWORD")
 	}
 	if err := auth.PasswordPolicy(pw, *email); err != nil {
 		return err
@@ -130,8 +145,10 @@ func resetPassword(args []string) error {
 	if err != nil {
 		return err
 	}
+	log := logger(cfg.LogLevel)
+	warnDeprecatedEnv(log, cfg.DeprecatedEnv)
 	ctx := context.Background()
-	st, err := openStore(ctx, cfg)
+	st, err := openStore(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
@@ -153,7 +170,7 @@ func resetPassword(args []string) error {
 }
 
 func healthcheck(path string) error {
-	addr := os.Getenv("NEXUSNOC_ADDR")
+	addr, _ := config.LookupEnv("NOCTOWER_ADDR")
 	if addr == "" {
 		addr = ":8080"
 	}
@@ -166,7 +183,8 @@ func healthcheck(path string) error {
 	} else if host == "::" {
 		host = "::1"
 	}
-	t, err := config.WebTransport(os.Getenv("NEXUSNOC_PUBLIC_URL"))
+	pubURL, _ := config.LookupEnv("NOCTOWER_PUBLIC_URL")
+	t, err := config.WebTransport(pubURL)
 	if err != nil {
 		return err
 	}
@@ -210,6 +228,7 @@ func serve() error {
 		return fmt.Errorf("configuring HTTPS: %w", err)
 	}
 	log := logger(cfg.LogLevel)
+	warnDeprecatedEnv(log, cfg.DeprecatedEnv)
 	generated, err := cfg.EnsureSecret()
 	if err != nil {
 		return err
@@ -218,7 +237,7 @@ func serve() error {
 		log.Warn(advice)
 	}
 	if generated {
-		log.Warn("no NEXUSNOC_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
+		log.Warn("no NOCTOWER_SECRET_KEY set; generated one and stored it in the data directory. Back it up: encrypted channel credentials and MFA seeds cannot be read without it.", "file", cfg.SecretKeyFile)
 	}
 	// A snapshot copy or partial download that an earlier run stopped in the middle of is a whole database on disk.
 	if err := ha.RemoveStale(cfg.DataDir); err != nil {
@@ -232,7 +251,7 @@ func serve() error {
 		return err
 	}
 
-	st, err := openStore(ctx, cfg)
+	st, err := openStore(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
@@ -252,18 +271,27 @@ func serve() error {
 			return err
 		}
 		defer lab.Close()
-		pw, err := demo.Seed(ctx, st, os.Getenv("NEXUSNOC_DEMO_PASSWORD"), true)
+		demoPW, legacyDemoPW := config.LookupEnv("NOCTOWER_DEMO_PASSWORD")
+		if legacyDemoPW {
+			log.Warn("deprecated environment variable; rename to NOCTOWER_DEMO_PASSWORD", "old", "NEXUSNOC_DEMO_PASSWORD", "new", "NOCTOWER_DEMO_PASSWORD")
+		}
+		pw, err := demo.Seed(ctx, st, demoPW, true)
 		if err != nil {
 			return err
 		}
-		if pw != "" && os.Getenv("NEXUSNOC_DEMO_PASSWORD") == "" {
-			log.Warn("DEMO MODE: demo tenant created", "email", demo.DemoEmail, "password", pw)
-		} else {
-			log.Warn("DEMO MODE: demo tenant active", "email", demo.DemoEmail)
-		}
+		demoEmail := demo.DemoEmail
 		demoUser, err := st.UserByEmail(ctx, demo.DemoEmail)
 		if err != nil {
-			return err
+			demoUser, err = st.UserByEmail(ctx, demo.LegacyDemoEmail)
+			if err != nil {
+				return err
+			}
+			demoEmail = demo.LegacyDemoEmail
+		}
+		if pw != "" && demoPW == "" {
+			log.Warn("DEMO MODE: demo tenant created", "email", demoEmail, "password", pw)
+		} else {
+			log.Warn("DEMO MODE: demo tenant active", "email", demoEmail)
 		}
 		// Only the demo tenant may probe the loopback lab.
 		demoPol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: true, AllowLinkLocal: cfg.AllowLinkLocal})
@@ -367,7 +395,7 @@ func serve() error {
 	start(func() { engine.RunCorrelation(wctx) })
 	errc := make(chan error, 1)
 	go func() {
-		log.Info("NexusNOC listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
+		log.Info("NocTower listening", "addr", cfg.Addr, "transport", cfg.Transport.Mode, "version", version.Version, "demo", cfg.Demo, "ui", web.FS() != nil)
 		var err error
 		if webTLS != nil {
 			err = httpSrv.ListenAndServeTLS("", "")
@@ -407,12 +435,12 @@ func serve() error {
 
 // runAgent runs a remote probe agent. Configuration:
 //
-//	NEXUSNOC_AGENT_SERVER  server URL (https://; http only for loopback)
-//	NEXUSNOC_AGENT_TOKEN   one-time enrolment token, needed on first start only
-//	NEXUSNOC_AGENT_STATE   state directory (credential and result buffer)
+//	NOCTOWER_AGENT_SERVER  server URL (https://; http only for loopback)
+//	NOCTOWER_AGENT_TOKEN   one-time enrolment token, needed on first start only
+//	NOCTOWER_AGENT_STATE   state directory (credential and result buffer)
 //
-// The agent's own destination policy uses the same NEXUSNOC_ALLOW_CIDRS,
-// NEXUSNOC_DENY_CIDRS, NEXUSNOC_ALLOW_LOOPBACK and NEXUSNOC_ALLOW_LINK_LOCAL
+// The agent's own destination policy uses the same NOCTOWER_ALLOW_CIDRS,
+// NOCTOWER_DENY_CIDRS, NOCTOWER_ALLOW_LOOPBACK and NOCTOWER_ALLOW_LINK_LOCAL
 // variables as the server.
 func runAgent() error {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -420,16 +448,32 @@ func runAgent() error {
 	if err != nil {
 		return err
 	}
+	warnDeprecatedEnv(log, cfg.DeprecatedEnv)
 	pol, err := policy.New(policy.Config{Allow: cfg.Allow, Deny: cfg.Deny, AllowLoopback: cfg.AllowLoopback, AllowLinkLocal: cfg.AllowLinkLocal})
 	if err != nil {
 		return err
 	}
-	state := os.Getenv("NEXUSNOC_AGENT_STATE")
+	state, legacyState := config.LookupEnv("NOCTOWER_AGENT_STATE")
+	if legacyState {
+		log.Warn("deprecated environment variable; rename to NOCTOWER_AGENT_STATE", "old", "NEXUSNOC_AGENT_STATE", "new", "NOCTOWER_AGENT_STATE")
+	}
 	if state == "" {
-		state = "nexusnoc-agent"
+		var legacyDir bool
+		state, legacyDir = config.ResolveAgentStateDir()
+		if legacyDir {
+			log.Warn("using legacy nexusnoc-agent state directory; enrolment preserved", "path", state)
+		}
+	}
+	serverURL, legacySrv := config.LookupEnv("NOCTOWER_AGENT_SERVER")
+	if legacySrv {
+		log.Warn("deprecated environment variable; rename to NOCTOWER_AGENT_SERVER", "old", "NEXUSNOC_AGENT_SERVER", "new", "NOCTOWER_AGENT_SERVER")
+	}
+	enrollToken, legacyTok := config.LookupEnv("NOCTOWER_AGENT_TOKEN")
+	if legacyTok {
+		log.Warn("deprecated environment variable; rename to NOCTOWER_AGENT_TOKEN", "old", "NEXUSNOC_AGENT_TOKEN", "new", "NOCTOWER_AGENT_TOKEN")
 	}
 	a, err := agent.New(agent.Config{
-		Server: os.Getenv("NEXUSNOC_AGENT_SERVER"), StateDir: state, EnrollToken: os.Getenv("NEXUSNOC_AGENT_TOKEN"),
+		Server: serverURL, StateDir: state, EnrollToken: enrollToken,
 		Policy: pol, Version: version.Version, Log: log,
 	})
 	if err != nil {
@@ -437,7 +481,7 @@ func runAgent() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("agent starting", "version", version.Version, "server", os.Getenv("NEXUSNOC_AGENT_SERVER"))
+	log.Info("agent starting", "version", version.Version, "server", serverURL)
 	return a.Run(ctx)
 }
 
@@ -478,7 +522,11 @@ func startHA(ctx context.Context, cfg *config.Config, webTLS *tls.Config, log *s
 		}
 	}()
 	log.Warn("high availability: running as standby", "peer", cfg.HAPeer)
-	sb := &ha.Standby{Peer: cfg.HAPeer, Token: cfg.HAToken, DBPath: filepath.Join(cfg.DataDir, "nexusnoc.db"), Sync: cfg.HASync, Check: cfg.HACheck,
+	dbPath, legacy := config.ResolveDBPath(cfg.DataDir)
+	if legacy {
+		log.Warn("using legacy nexusnoc.db in data directory; existing data preserved", "path", dbPath)
+	}
+	sb := &ha.Standby{Peer: cfg.HAPeer, Token: cfg.HAToken, DBPath: dbPath, Sync: cfg.HASync, Check: cfg.HACheck,
 		FailAfter: cfg.HAFailAfter, Client: ha.Client(30 * time.Minute), Log: log}
 	err := sb.Run(ctx)
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

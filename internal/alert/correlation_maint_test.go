@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func (f *corrFixture) maintenance(tenant int64, d time.Duration, monitors ...int64) store.Maintenance {

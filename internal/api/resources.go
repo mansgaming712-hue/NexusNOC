@@ -12,13 +12,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/monitor"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func idStr(id int64) string { return strconv.FormatInt(id, 10) }
@@ -1122,7 +1122,7 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "rate_limited", "tenant notification limit reached")
 		return
 	}
-	d, err := s.Queue.DeliverTest(ctx, p.TenantID, id, notify.Message{Event: "test", Title: "NexusNOC test notification", Severity: "info", Status: "test",
+	d, err := s.Queue.DeliverTest(ctx, p.TenantID, id, notify.Message{Event: "test", Title: "NocTower test notification", Severity: "info", Status: "test",
 		Body: "Sent by " + p.User.Name + " from the channel settings page.", At: time.Now(), Demo: s.Cfg.Demo})
 	if errors.Is(err, alert.ErrTestBusy) {
 		w.Header().Set("Retry-After", "1")
@@ -1420,7 +1420,7 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prefix := strings.ToLower(auth.RandomToken(6))[:8]
-	raw := "nxn_" + prefix + "_" + auth.RandomToken(32)
+	raw := "nct_" + prefix + "_" + auth.RandomToken(32)
 	t := &store.APIToken{TenantID: p.TenantID, UserID: p.User.ID, Name: name, Prefix: prefix, TokenHash: auth.HashToken(raw), Scopes: req.Scopes}
 	if req.ExpiresIn > 0 {
 		t.ExpiresAt = store.Now() + int64(req.ExpiresIn)*24*3600*1000

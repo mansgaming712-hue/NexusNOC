@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/mtr"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func newStore(t *testing.T) (*store.Store, int64) {

@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
 )
 
 // TLS performs a TLS handshake and reports the certificate's validity.

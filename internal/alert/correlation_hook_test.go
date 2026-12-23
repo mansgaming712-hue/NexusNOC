@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func (h *hookRec) has(call string) bool {

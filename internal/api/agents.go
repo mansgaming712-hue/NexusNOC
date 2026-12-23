@@ -9,12 +9,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/agent"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/monitor"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/agent"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/monitor"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Agent limits.
@@ -212,7 +212,11 @@ func (s *Server) touchAgent(ctx context.Context, a *store.Agent, version string)
 
 func (s *Server) agentAssignments(w http.ResponseWriter, r *http.Request) {
 	a := getAgent(r)
-	s.touchAgent(r.Context(), a, r.Header.Get("X-NexusNOC-Agent-Version"))
+	ver := r.Header.Get("X-NocTower-Agent-Version")
+	if ver == "" {
+		ver = r.Header.Get("X-NexusNOC-Agent-Version")
+	}
+	s.touchAgent(r.Context(), a, ver)
 	mons, err := s.Store.AgentMonitors(r.Context(), a.TenantID, a.ID)
 	if err != nil {
 		internal(w, s, err)

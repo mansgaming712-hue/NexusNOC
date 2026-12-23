@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // An incident whose monitor or rule is deleted, or whose rule is disabled, is

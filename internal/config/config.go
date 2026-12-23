@@ -1,4 +1,5 @@
-// Package config reads NexusNOC's settings from environment variables.
+// Package config reads NocTower's settings from environment variables.
+// Legacy NEXUSNOC_* variables continue to work with a deprecation warning.
 // Secrets come only from the environment or from files named by *_FILE
 // variables; they are never written to logs.
 package config
@@ -18,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // Config holds runtime settings.
@@ -65,6 +66,9 @@ type Config struct {
 	CorrelationWindow time.Duration
 	// Ticket integrations (see docs/tickets.md).
 	Tickets TicketEnv
+	// DeprecatedEnv records legacy NEXUSNOC_* variable names that were read
+	// because their NOCTOWER_* replacement was unset or empty.
+	DeprecatedEnv []string `json:"-"`
 }
 
 // TicketEnv holds server-wide ticket-system credentials and switches. A
@@ -81,15 +85,80 @@ type TicketEnv struct {
 	ServiceNowToken    string `json:"-"`
 }
 
-func env(k, def string) string {
-	if v, ok := os.LookupEnv(k); ok && strings.TrimSpace(v) != "" {
-		return strings.TrimSpace(v)
+// LegacyPrefix is the pre-rename environment variable prefix kept for backward compatibility.
+const LegacyPrefix = "NEXUSNOC_"
+
+// NewPrefix is the current environment variable prefix.
+const NewPrefix = "NOCTOWER_"
+
+// LookupEnv reads a NOCTOWER_* environment variable, falling back to the
+// corresponding NEXUSNOC_* variable when the new name is unset or empty.
+// It returns (value, usedLegacy).
+func LookupEnv(name string) (string, bool) {
+	if v, ok := os.LookupEnv(name); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v), false
+	}
+	if suffix, ok := strings.CutPrefix(name, NewPrefix); ok {
+		if v, ok := os.LookupEnv(LegacyPrefix + suffix); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v), true
+		}
+	}
+	return "", false
+}
+
+// ResolveDBPath chooses the SQLite database path inside dataDir.
+// Fresh installs use noctower.db; existing installs with nexusnoc.db keep
+// using it in place so data and WAL files are never lost or split.
+func ResolveDBPath(dataDir string) (path string, legacy bool) {
+	next := filepath.Join(dataDir, "noctower.db")
+	if _, err := os.Stat(next); err == nil {
+		return next, false
+	}
+	old := filepath.Join(dataDir, "nexusnoc.db")
+	if _, err := os.Stat(old); err == nil {
+		return old, true
+	}
+	return next, false
+}
+
+// ResolveAgentStateDir picks the agent state directory when none is configured.
+// Existing nexusnoc-agent directories are reused in place to preserve enrolment.
+func ResolveAgentStateDir() (dir string, legacy bool) {
+	const next, old = "noctower-agent", "nexusnoc-agent"
+	if _, err := os.Stat(next); err == nil {
+		return next, false
+	}
+	if _, err := os.Stat(old); err == nil {
+		return old, true
+	}
+	return next, false
+}
+
+type envReader struct {
+	seen map[string]bool
+	used []string
+}
+
+func (e *envReader) record(name string) {
+	if !e.seen[name] {
+		e.seen[name] = true
+		e.used = append(e.used, name)
+	}
+}
+
+func (e *envReader) str(k, def string) string {
+	v, legacy := LookupEnv(k)
+	if legacy {
+		e.record(LegacyPrefix + strings.TrimPrefix(k, NewPrefix))
+	}
+	if v != "" {
+		return v
 	}
 	return def
 }
 
-func envBool(k string, def bool) (bool, error) {
-	v := env(k, "")
+func (e *envReader) boolVal(k string, def bool) (bool, error) {
+	v := e.str(k, "")
 	if v == "" {
 		return def, nil
 	}
@@ -100,8 +169,8 @@ func envBool(k string, def bool) (bool, error) {
 	return b, nil
 }
 
-func envInt(k string, def, lo, hi int) (int, error) {
-	v := env(k, "")
+func (e *envReader) intVal(k string, def, lo, hi int) (int, error) {
+	v := e.str(k, "")
 	if v == "" {
 		return def, nil
 	}
@@ -112,9 +181,9 @@ func envInt(k string, def, lo, hi int) (int, error) {
 	return n, nil
 }
 
-func list(k string) []string {
+func (e *envReader) list(k string) []string {
 	var out []string
-	for _, s := range strings.Split(env(k, ""), ",") {
+	for _, s := range strings.Split(e.str(k, ""), ",") {
 		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, s)
 		}
@@ -122,26 +191,27 @@ func list(k string) []string {
 	return out
 }
 
-func secretFrom(k string) (string, error) {
-	if f := env(k+"_FILE", ""); f != "" {
+func (e *envReader) secretFrom(k string) (string, error) {
+	if f := e.str(k+"_FILE", ""); f != "" {
 		b, err := os.ReadFile(f) // #nosec G304 -- operator-provided path
 		if err != nil {
 			return "", fmt.Errorf("%s_FILE: %w", k, err)
 		}
 		return strings.TrimSpace(string(b)), nil
 	}
-	return env(k, ""), nil
+	return e.str(k, ""), nil
 }
 
 // Load reads the environment.
 func Load() (*Config, error) {
+	er := &envReader{seen: map[string]bool{}}
 	c := &Config{
-		Addr:      env("NEXUSNOC_ADDR", ":8080"),
-		DataDir:   env("NEXUSNOC_DATA_DIR", "./data"),
-		PublicURL: strings.TrimRight(env("NEXUSNOC_PUBLIC_URL", ""), "/"),
-		LogLevel:  env("NEXUSNOC_LOG_LEVEL", "info"),
-		Allow:     list("NEXUSNOC_ALLOW_CIDRS"),
-		Deny:      list("NEXUSNOC_DENY_CIDRS"),
+		Addr:      er.str("NOCTOWER_ADDR", ":8080"),
+		DataDir:   er.str("NOCTOWER_DATA_DIR", "./data"),
+		PublicURL: strings.TrimRight(er.str("NOCTOWER_PUBLIC_URL", ""), "/"),
+		LogLevel:  er.str("NOCTOWER_LOG_LEVEL", "info"),
+		Allow:     er.list("NOCTOWER_ALLOW_CIDRS"),
+		Deny:      er.list("NOCTOWER_DENY_CIDRS"),
 	}
 	var errs []error
 	var err error
@@ -150,137 +220,143 @@ func Load() (*Config, error) {
 			errs = append(errs, e)
 		}
 	}
-	c.Demo, err = envBool("NEXUSNOC_DEMO", false)
+	c.Demo, err = er.boolVal("NOCTOWER_DEMO", false)
 	add(err)
-	c.AllowLoopback, err = envBool("NEXUSNOC_ALLOW_LOOPBACK", false)
+	c.AllowLoopback, err = er.boolVal("NOCTOWER_ALLOW_LOOPBACK", false)
 	add(err)
-	c.AllowLinkLocal, err = envBool("NEXUSNOC_ALLOW_LINK_LOCAL", false)
+	c.AllowLinkLocal, err = er.boolVal("NOCTOWER_ALLOW_LINK_LOCAL", false)
 	add(err)
-	c.ASNLookup, err = envBool("NEXUSNOC_ASN_LOOKUP", true)
+	c.ASNLookup, err = er.boolVal("NOCTOWER_ASN_LOOKUP", true)
 	add(err)
-	c.SMTPInsecure, err = envBool("NEXUSNOC_SMTP_ALLOW_PLAINTEXT", false)
+	c.SMTPInsecure, err = er.boolVal("NOCTOWER_SMTP_ALLOW_PLAINTEXT", false)
 	add(err)
-	c.LDAPAllowPlaintext, err = envBool("NEXUSNOC_LDAP_ALLOW_PLAINTEXT", false)
+	c.LDAPAllowPlaintext, err = er.boolVal("NOCTOWER_LDAP_ALLOW_PLAINTEXT", false)
 	add(err)
-	c.SNMPWorkers, err = envInt("NEXUSNOC_SNMP_WORKERS", 2, 1, 32)
+	c.SNMPWorkers, err = er.intVal("NOCTOWER_SNMP_WORKERS", 2, 1, 32)
 	add(err)
-	c.Workers, err = envInt("NEXUSNOC_WORKERS", 128, 1, 4096)
+	c.Workers, err = er.intVal("NOCTOWER_WORKERS", 128, 1, 4096)
 	add(err)
-	corr, err := envInt("NEXUSNOC_CORRELATION_WINDOW_S", 120, 0, 3600)
+	corr, err := er.intVal("NOCTOWER_CORRELATION_WINDOW_S", 120, 0, 3600)
 	add(err)
 	if corr > 0 && corr < 10 {
-		add(errors.New("NEXUSNOC_CORRELATION_WINDOW_S must be 0 (off) or 10 to 3600"))
+		add(errors.New("NOCTOWER_CORRELATION_WINDOW_S must be 0 (off) or 10 to 3600"))
 	}
 	c.CorrelationWindow = time.Duration(corr) * time.Second
-	raw, err := envInt("NEXUSNOC_RETENTION_RAW_DAYS", 7, 1, 365)
+	raw, err := er.intVal("NOCTOWER_RETENTION_RAW_DAYS", 7, 1, 365)
 	add(err)
-	agg, err := envInt("NEXUSNOC_RETENTION_AGG_DAYS", 90, 1, 3650)
+	agg, err := er.intVal("NOCTOWER_RETENTION_AGG_DAYS", 90, 1, 3650)
 	add(err)
 	c.RawRetention, c.AggRetention = time.Duration(raw)*24*time.Hour, time.Duration(agg)*24*time.Hour
 	if agg < raw {
-		add(errors.New("NEXUSNOC_RETENTION_AGG_DAYS must be >= NEXUSNOC_RETENTION_RAW_DAYS"))
+		add(errors.New("NOCTOWER_RETENTION_AGG_DAYS must be >= NOCTOWER_RETENTION_RAW_DAYS"))
 	}
 	// The probe ranges are parsed again by policy.New; checking them here stops
 	// a bad value before anything starts and names the variable.
 	if _, perr := policy.New(policy.Config{Allow: c.Allow}); perr != nil {
-		add(fmt.Errorf("NEXUSNOC_ALLOW_CIDRS: %w", perr))
+		add(fmt.Errorf("NOCTOWER_ALLOW_CIDRS: %w", perr))
 	}
 	if _, perr := policy.New(policy.Config{Deny: c.Deny}); perr != nil {
-		add(fmt.Errorf("NEXUSNOC_DENY_CIDRS: %w", perr))
+		add(fmt.Errorf("NOCTOWER_DENY_CIDRS: %w", perr))
 	}
-	c.TrustedProxies = list("NEXUSNOC_TRUSTED_PROXIES")
+	c.TrustedProxies = er.list("NOCTOWER_TRUSTED_PROXIES")
 	for _, p := range c.TrustedProxies {
 		if _, perr := netip.ParsePrefix(p); perr != nil {
 			if _, aerr := netip.ParseAddr(p); aerr != nil {
-				add(fmt.Errorf("NEXUSNOC_TRUSTED_PROXIES: %q is not an address or CIDR", p))
+				add(fmt.Errorf("NOCTOWER_TRUSTED_PROXIES: %q is not an address or CIDR", p))
 			}
 		}
 	}
 	var lvl slog.Level
 	if lerr := lvl.UnmarshalText([]byte(c.LogLevel)); lerr != nil {
-		add(errors.New("NEXUSNOC_LOG_LEVEL must be debug, info, warn or error"))
+		add(errors.New("NOCTOWER_LOG_LEVEL must be debug, info, warn or error"))
 	}
-	c.MetricsToken, err = secretFrom("NEXUSNOC_METRICS_TOKEN")
+	c.MetricsToken, err = er.secretFrom("NOCTOWER_METRICS_TOKEN")
 	add(err)
-	c.SecretKey, err = secretFrom("NEXUSNOC_SECRET_KEY")
+	c.SecretKey, err = er.secretFrom("NOCTOWER_SECRET_KEY")
 	add(err)
-	c.HARole, c.HAPeer = strings.ToLower(env("NEXUSNOC_HA_ROLE", "")), env("NEXUSNOC_HA_PEER", "")
-	c.HAToken, err = secretFrom("NEXUSNOC_HA_TOKEN")
+	c.HARole, c.HAPeer = strings.ToLower(er.str("NOCTOWER_HA_ROLE", "")), er.str("NOCTOWER_HA_PEER", "")
+	c.HAToken, err = er.secretFrom("NOCTOWER_HA_TOKEN")
 	add(err)
-	syncS, err := envInt("NEXUSNOC_HA_SYNC_S", 30, 10, 3600)
+	syncS, err := er.intVal("NOCTOWER_HA_SYNC_S", 30, 10, 3600)
 	add(err)
-	checkS, err := envInt("NEXUSNOC_HA_CHECK_S", 10, 2, 300)
+	checkS, err := er.intVal("NOCTOWER_HA_CHECK_S", 10, 2, 300)
 	add(err)
 	c.HASync, c.HACheck = time.Duration(syncS)*time.Second, time.Duration(checkS)*time.Second
-	c.HAFailAfter, err = envInt("NEXUSNOC_HA_FAILOVER_CHECKS", 3, 2, 60)
+	c.HAFailAfter, err = er.intVal("NOCTOWER_HA_FAILOVER_CHECKS", 3, 2, 60)
 	add(err)
-	add(listenAddr("NEXUSNOC_ADDR", c.Addr))
-	c.SyslogAddr, c.TrapAddr = env("NEXUSNOC_SYSLOG_ADDR", ""), env("NEXUSNOC_TRAP_ADDR", "")
-	add(udpAddr("NEXUSNOC_SYSLOG_ADDR", c.SyslogAddr))
-	add(udpAddr("NEXUSNOC_TRAP_ADDR", c.TrapAddr))
+	add(listenAddr("NOCTOWER_ADDR", c.Addr))
+	c.SyslogAddr, c.TrapAddr = er.str("NOCTOWER_SYSLOG_ADDR", ""), er.str("NOCTOWER_TRAP_ADDR", "")
+	add(udpAddr("NOCTOWER_SYSLOG_ADDR", c.SyslogAddr))
+	add(udpAddr("NOCTOWER_TRAP_ADDR", c.TrapAddr))
 	if c.SyslogAddr != "" && c.SyslogAddr == c.TrapAddr {
-		add(errors.New("NEXUSNOC_SYSLOG_ADDR and NEXUSNOC_TRAP_ADDR must differ"))
+		add(errors.New("NOCTOWER_SYSLOG_ADDR and NOCTOWER_TRAP_ADDR must differ"))
 	}
-	c.FlowListen = list("NEXUSNOC_FLOW_LISTEN")
+	c.FlowListen = er.list("NOCTOWER_FLOW_LISTEN")
 	add(flowListen(c.FlowListen, c.SyslogAddr, c.TrapAddr))
-	c.FlowTopN, err = envInt("NEXUSNOC_FLOW_TOP_N", 200, 10, 5000)
+	c.FlowTopN, err = er.intVal("NOCTOWER_FLOW_TOP_N", 200, 10, 5000)
 	add(err)
 	switch c.HARole {
 	case "":
 	case "primary", "standby":
 		if c.HAPeer == "" {
-			add(errors.New("NEXUSNOC_HA_PEER is required with NEXUSNOC_HA_ROLE"))
+			add(errors.New("NOCTOWER_HA_PEER is required with NOCTOWER_HA_ROLE"))
 		}
 		if len(c.HAToken) < 32 {
-			add(errors.New("NEXUSNOC_HA_TOKEN must be at least 32 characters with NEXUSNOC_HA_ROLE"))
+			add(errors.New("NOCTOWER_HA_TOKEN must be at least 32 characters with NOCTOWER_HA_ROLE"))
 		}
 		if c.SecretKey == "" {
-			add(errors.New("NEXUSNOC_HA_ROLE needs the same NEXUSNOC_SECRET_KEY (or NEXUSNOC_SECRET_KEY_FILE) on both nodes"))
+			add(errors.New("NOCTOWER_HA_ROLE needs the same NOCTOWER_SECRET_KEY (or NOCTOWER_SECRET_KEY_FILE) on both nodes"))
 		}
 	default:
-		add(errors.New("NEXUSNOC_HA_ROLE must be primary or standby"))
+		add(errors.New("NOCTOWER_HA_ROLE must be primary or standby"))
 	}
-	add(c.loadTickets())
+	add(c.loadTickets(er))
+	for _, k := range []string{"NOCTOWER_TLS_MODE", "NOCTOWER_TLS_CERT_FILE", "NOCTOWER_TLS_KEY_FILE", "NOCTOWER_TLS_CA_FILE"} {
+		if _, legacy := LookupEnv(k); legacy {
+			er.record(LegacyPrefix + strings.TrimPrefix(k, NewPrefix))
+		}
+	}
 	c.Transport, err = WebTransport(c.PublicURL)
 	add(err)
 	secure := strings.HasPrefix(c.PublicURL, "https://")
 	if c.PublicURL != "" {
 		u, err := url.Parse(c.PublicURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			add(errors.New("NEXUSNOC_PUBLIC_URL must be an http(s) URL"))
+			add(errors.New("NOCTOWER_PUBLIC_URL must be an http(s) URL"))
 		} else if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(c.PublicURL, "#") {
 			// Links (SAML endpoints, ticket links) are built by appending to it.
-			add(errors.New("NEXUSNOC_PUBLIC_URL must not contain user info, a query or a fragment"))
+			add(errors.New("NOCTOWER_PUBLIC_URL must not contain user info, a query or a fragment"))
 		}
 	}
-	c.CookieSecure, err = envBool("NEXUSNOC_COOKIE_SECURE", secure)
+	c.CookieSecure, err = er.boolVal("NOCTOWER_COOKIE_SECURE", secure)
 	add(err)
 	if c.Transport.Mode == "hybrid-required" && !c.CookieSecure {
 		add(errors.New("hybrid TLS requires secure session cookies"))
 	}
+	c.DeprecatedEnv = er.used
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return c, nil
 }
 
-func (c *Config) loadTickets() error {
+func (c *Config) loadTickets(er *envReader) error {
 	var errs []error
 	t := &c.Tickets
 	var err error
-	t.AllowHTTP, err = envBool("NEXUSNOC_TICKETS_ALLOW_HTTP", false)
+	t.AllowHTTP, err = er.boolVal("NOCTOWER_TICKETS_ALLOW_HTTP", false)
 	errs = append(errs, err)
-	t.JiraURL = strings.TrimRight(env("NEXUSNOC_JIRA_URL", ""), "/")
-	t.JiraUser = env("NEXUSNOC_JIRA_USER", "")
-	t.JiraToken, err = secretFrom("NEXUSNOC_JIRA_TOKEN")
+	t.JiraURL = strings.TrimRight(er.str("NOCTOWER_JIRA_URL", ""), "/")
+	t.JiraUser = er.str("NOCTOWER_JIRA_USER", "")
+	t.JiraToken, err = er.secretFrom("NOCTOWER_JIRA_TOKEN")
 	errs = append(errs, err)
-	t.ServiceNowURL = strings.TrimRight(env("NEXUSNOC_SERVICENOW_URL", ""), "/")
-	t.ServiceNowUser = env("NEXUSNOC_SERVICENOW_USER", "")
-	t.ServiceNowPassword, err = secretFrom("NEXUSNOC_SERVICENOW_PASSWORD")
+	t.ServiceNowURL = strings.TrimRight(er.str("NOCTOWER_SERVICENOW_URL", ""), "/")
+	t.ServiceNowUser = er.str("NOCTOWER_SERVICENOW_USER", "")
+	t.ServiceNowPassword, err = er.secretFrom("NOCTOWER_SERVICENOW_PASSWORD")
 	errs = append(errs, err)
-	t.ServiceNowToken, err = secretFrom("NEXUSNOC_SERVICENOW_TOKEN")
+	t.ServiceNowToken, err = er.secretFrom("NOCTOWER_SERVICENOW_TOKEN")
 	errs = append(errs, err)
-	for _, kv := range [][2]string{{"NEXUSNOC_JIRA_URL", t.JiraURL}, {"NEXUSNOC_SERVICENOW_URL", t.ServiceNowURL}} {
+	for _, kv := range [][2]string{{"NOCTOWER_JIRA_URL", t.JiraURL}, {"NOCTOWER_SERVICENOW_URL", t.ServiceNowURL}} {
 		name, v := kv[0], kv[1]
 		if v == "" {
 			continue
@@ -291,20 +367,20 @@ func (c *Config) loadTickets() error {
 		}
 	}
 	if t.JiraToken != "" && t.JiraURL == "" {
-		errs = append(errs, errors.New("NEXUSNOC_JIRA_TOKEN needs NEXUSNOC_JIRA_URL"))
+		errs = append(errs, errors.New("NOCTOWER_JIRA_TOKEN needs NOCTOWER_JIRA_URL"))
 	}
 	if (t.ServiceNowPassword != "" || t.ServiceNowToken != "") && t.ServiceNowURL == "" {
-		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_PASSWORD and NEXUSNOC_SERVICENOW_TOKEN need NEXUSNOC_SERVICENOW_URL"))
+		errs = append(errs, errors.New("NOCTOWER_SERVICENOW_PASSWORD and NOCTOWER_SERVICENOW_TOKEN need NOCTOWER_SERVICENOW_URL"))
 	}
 	// A user name is only sent with its secret; one set alone would be ignored without a word.
 	if t.JiraUser != "" && t.JiraToken == "" {
-		errs = append(errs, errors.New("NEXUSNOC_JIRA_USER needs NEXUSNOC_JIRA_TOKEN"))
+		errs = append(errs, errors.New("NOCTOWER_JIRA_USER needs NOCTOWER_JIRA_TOKEN"))
 	}
 	if t.ServiceNowUser != "" && t.ServiceNowPassword == "" && t.ServiceNowToken == "" {
-		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_USER needs NEXUSNOC_SERVICENOW_PASSWORD"))
+		errs = append(errs, errors.New("NOCTOWER_SERVICENOW_USER needs NOCTOWER_SERVICENOW_PASSWORD"))
 	}
 	if t.ServiceNowPassword != "" && t.ServiceNowUser == "" {
-		errs = append(errs, errors.New("NEXUSNOC_SERVICENOW_PASSWORD needs NEXUSNOC_SERVICENOW_USER"))
+		errs = append(errs, errors.New("NOCTOWER_SERVICENOW_PASSWORD needs NOCTOWER_SERVICENOW_USER"))
 	}
 	return errors.Join(errs...)
 }
@@ -314,7 +390,7 @@ func (c *Config) loadTickets() error {
 func (c *Config) EnsureSecret() (generated bool, err error) {
 	if c.SecretKey != "" {
 		if len(c.SecretKey) < 32 {
-			return false, errors.New("NEXUSNOC_SECRET_KEY must be at least 32 characters")
+			return false, errors.New("NOCTOWER_SECRET_KEY must be at least 32 characters")
 		}
 		return false, nil
 	}
@@ -389,15 +465,15 @@ func readGeneratedKey(path string) (string, error) {
 // none repeated or shared with the syslog and trap listeners.
 func flowListen(addrs []string, syslog, trap string) error {
 	if len(addrs) > 8 {
-		return errors.New("NEXUSNOC_FLOW_LISTEN takes at most 8 addresses")
+		return errors.New("NOCTOWER_FLOW_LISTEN takes at most 8 addresses")
 	}
 	seen := map[string]bool{}
 	for _, a := range addrs {
-		if err := udpAddr("NEXUSNOC_FLOW_LISTEN", a); err != nil {
+		if err := udpAddr("NOCTOWER_FLOW_LISTEN", a); err != nil {
 			return err
 		}
 		if seen[a] || a == syslog || a == trap {
-			return fmt.Errorf("NEXUSNOC_FLOW_LISTEN address %s is used twice", a)
+			return fmt.Errorf("NOCTOWER_FLOW_LISTEN address %s is used twice", a)
 		}
 		seen[a] = true
 	}

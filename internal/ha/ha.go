@@ -1,4 +1,4 @@
-// Package ha provides active/passive high availability for two NexusNOC nodes.
+// Package ha provides active/passive high availability for two NocTower nodes.
 //
 // The primary serves a consistent database snapshot to the standby over an
 // authenticated HTTPS endpoint. The standby pulls a snapshot on a fixed
@@ -50,7 +50,7 @@ type Status struct {
 func CheckPeerURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-		return errors.New("NEXUSNOC_HA_PEER must be a plain https:// URL of the other node")
+		return errors.New("NOCTOWER_HA_PEER must be a plain https:// URL of the other node")
 	}
 	switch u.Scheme {
 	case "https":
@@ -61,7 +61,7 @@ func CheckPeerURL(raw string) error {
 			return nil
 		}
 	}
-	return errors.New("NEXUSNOC_HA_PEER must use https (http only for a loopback address)")
+	return errors.New("NOCTOWER_HA_PEER must use https (http only for a loopback address)")
 }
 
 // TokenOK compares a presented bearer token with the configured one in
@@ -354,7 +354,7 @@ func (s *Standby) pull(ctx context.Context, prog *progress) error {
 	return nil
 }
 
-// Verify checks that path is an intact NexusNOC database.
+// Verify checks that path is an intact NocTower database.
 func Verify(ctx context.Context, path string) error {
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
 	if err != nil {
@@ -370,7 +370,7 @@ func Verify(ctx context.Context, path string) error {
 	}
 	var n int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('tenants','users','monitors')`).Scan(&n); err != nil || n != 3 {
-		return errors.New("snapshot is not a NexusNOC database")
+		return errors.New("snapshot is not a NocTower database")
 	}
 	return nil
 }
@@ -393,7 +393,7 @@ func StandbyHandler(token string) http.Handler {
 			_ = json.NewEncoder(w).Encode(Status{Role: RoleStandby, Active: false})
 		default:
 			w.Header().Set("Retry-After", "30")
-			http.Error(w, "this NexusNOC node is a standby", http.StatusServiceUnavailable)
+			http.Error(w, "this NocTower node is a standby", http.StatusServiceUnavailable)
 		}
 	})
 }

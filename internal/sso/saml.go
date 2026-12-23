@@ -67,7 +67,7 @@ type ReplayCache interface {
 
 // NewSAMLProvider builds the service provider. keyPEM and certPEM are the
 // service provider's own signing key and certificate; base is the public URL
-// of this NexusNOC server. clock may be nil for the real clock.
+// of this NocTower server. clock may be nil for the real clock.
 func NewSAMLProvider(st SAMLSettings, keyPEM, certPEM, base string, tenantID int64, replay ReplayCache, clock *dsig.Clock) (*SAMLProvider, error) {
 	if replay == nil {
 		return nil, errors.New("a replay cache is required")
@@ -133,7 +133,7 @@ func NewSAMLProvider(st SAMLSettings, keyPEM, certPEM, base string, tenantID int
 
 // ServiceProviderMetadata returns the metadata document for a tenant's
 // service provider. It needs only the service provider's own key pair, so an
-// administrator can register NexusNOC with the IdP before entering the IdP's
+// administrator can register NocTower with the IdP before entering the IdP's
 // details.
 func ServiceProviderMetadata(keyPEM, certPEM, base string, tenantID int64) ([]byte, error) {
 	key, cert, err := parseKeyPair(keyPEM, certPEM)
@@ -161,7 +161,7 @@ func marshalMetadata(sp *saml.ServiceProvider) ([]byte, error) {
 	sp.MetadataOmitValidUntil = true
 	md := sp.Metadata()
 	// The library offers an RSA signing key for encryption too. Identity providers that find one (AD FS, Shibboleth)
-	// encrypt their assertions, which NexusNOC doesn't support, so only the signing key is published.
+	// encrypt their assertions, which NocTower doesn't support, so only the signing key is published.
 	for i := range md.SPSSODescriptors {
 		d := &md.SPSSODescriptors[i]
 		d.KeyDescriptors = slices.DeleteFunc(d.KeyDescriptors, func(k saml.KeyDescriptor) bool { return k.Use == "encryption" })
@@ -329,7 +329,7 @@ func (p *SAMLProvider) identity(a *saml.Assertion) (*Identity, error) {
 	return id, nil
 }
 
-// IdPMetadata is what NexusNOC needs from an identity provider's metadata.
+// IdPMetadata is what NocTower needs from an identity provider's metadata.
 type IdPMetadata struct {
 	EntityID string
 	SSOURL   string
@@ -464,7 +464,7 @@ func GenerateSPKeyPair(commonName string) (keyPEM, certPEM string, err error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: commonName, Organization: []string{"NexusNOC"}},
+		Subject:               pkix.Name{CommonName: commonName, Organization: []string{"NocTower"}},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,

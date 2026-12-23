@@ -31,7 +31,7 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
+	"github.com/mansgaming712-hue/noctower/internal/snmp"
 )
 
 const (

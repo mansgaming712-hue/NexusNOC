@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A monitor pointed at another target (or kind, port, agent, options) measures a different path. Its anomaly

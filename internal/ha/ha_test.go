@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 var token = strings.Repeat("s", 40)
@@ -72,7 +72,7 @@ func primary(t *testing.T) (*httptest.Server, *atomic.Bool) {
 
 func TestStandbyPullsAndTakesOver(t *testing.T) {
 	srv, up := primary(t)
-	db := filepath.Join(t.TempDir(), "nexusnoc.db")
+	db := filepath.Join(t.TempDir(), "noctower.db")
 	sb := &Standby{Peer: srv.URL, Token: token, DBPath: db, Sync: 20 * time.Millisecond, Check: 10 * time.Millisecond, FailAfter: 3}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -183,7 +183,7 @@ func TestTakeoverWhileSnapshotHangs(t *testing.T) {
 		srv.Config.Handler.ServeHTTP(w, r)
 	}))
 	defer wedged.Close()
-	db := filepath.Join(t.TempDir(), "nexusnoc.db")
+	db := filepath.Join(t.TempDir(), "noctower.db")
 	sb := &Standby{Peer: wedged.URL, Token: token, DBPath: db, Sync: 20 * time.Millisecond, Check: 20 * time.Millisecond, FailAfter: 3, Client: Client(30 * time.Minute)}
 	if err := sb.Pull(context.Background()); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestRemoveStaleSnapshotFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	keep := []string{"nexusnoc.db", "nexusnoc.db-wal", "secret.key", ".key-init-123", ".ha-incoming-dir"}
+	keep := []string{"noctower.db", "noctower.db-wal", "secret.key", ".key-init-123", ".ha-incoming-dir"}
 	for _, n := range keep {
 		if strings.HasSuffix(n, "-dir") || strings.HasPrefix(n, ".key-init-") {
 			if err := os.Mkdir(filepath.Join(dir, n), 0o700); err != nil {

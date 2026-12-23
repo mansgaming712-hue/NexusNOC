@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/version"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/version"
 )
 
 func hubEvent(tenantID int64, typ string, data any) hub.Event {
@@ -218,63 +218,63 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n", name, help, name, typ, name, v)
 	}
 	if s.SNMP != nil {
-		line("nexusnoc_snmp_poll_cycles_total", "SNMP collection cycles with a persisted result.", "counter", s.SNMP.M.Polls.Load())
-		line("nexusnoc_snmp_poll_failures_total", "Persisted cycles reporting an unsuccessful SNMP poll.", "counter", s.SNMP.M.Failed.Load())
-		line("nexusnoc_snmp_in_flight", "Devices being polled by SNMP workers.", "gauge", s.SNMP.M.InFlight.Load())
-		line("nexusnoc_snmp_interface_samples_total", "Interface observations committed by SNMP workers.", "counter", s.SNMP.M.InterfaceSamples.Load())
-		line("nexusnoc_snmp_store_errors_total", "SNMP worker database errors.", "counter", s.SNMP.M.StoreErrors.Load())
+		line("noctower_snmp_poll_cycles_total", "SNMP collection cycles with a persisted result.", "counter", s.SNMP.M.Polls.Load())
+		line("noctower_snmp_poll_failures_total", "Persisted cycles reporting an unsuccessful SNMP poll.", "counter", s.SNMP.M.Failed.Load())
+		line("noctower_snmp_in_flight", "Devices being polled by SNMP workers.", "gauge", s.SNMP.M.InFlight.Load())
+		line("noctower_snmp_interface_samples_total", "Interface observations committed by SNMP workers.", "counter", s.SNMP.M.InterfaceSamples.Load())
+		line("noctower_snmp_store_errors_total", "SNMP worker database errors.", "counter", s.SNMP.M.StoreErrors.Load())
 	}
 	if d := s.DevLog; d != nil {
-		line("nexusnoc_device_events_received_total", "Syslog and trap packets received.", "counter", d.M.Received.Load())
-		line("nexusnoc_device_events_stored_total", "Syslog messages and traps stored.", "counter", d.M.Stored.Load())
-		line("nexusnoc_device_events_unknown_source_total", "Packets dropped: source is not an enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
-		line("nexusnoc_device_events_tenant_conflicts_total", "Packets kept from an address enrolled in more than one tenant.", "counter", d.M.Conflicts.Load())
-		line("nexusnoc_device_events_bad_community_total", "Traps dropped for a community that does not match the device.", "counter", d.M.BadCommunity.Load())
-		line("nexusnoc_device_events_unsupported_total", "SNMPv3 traps and informs dropped.", "counter", d.M.Unsupported.Load())
-		line("nexusnoc_device_events_malformed_total", "Packets dropped as unreadable.", "counter", d.M.Malformed.Load())
-		line("nexusnoc_device_events_rate_limited_total", "Packets dropped by the per-source rate limit.", "counter", d.M.RateLimited.Load())
-		line("nexusnoc_device_events_queue_full_total", "Packets dropped because the write queue was full.", "counter", d.M.QueueFull.Load())
-		line("nexusnoc_device_events_store_errors_total", "Failed event batch writes.", "counter", d.M.StoreErrors.Load())
+		line("noctower_device_events_received_total", "Syslog and trap packets received.", "counter", d.M.Received.Load())
+		line("noctower_device_events_stored_total", "Syslog messages and traps stored.", "counter", d.M.Stored.Load())
+		line("noctower_device_events_unknown_source_total", "Packets dropped: source is not an enrolled, in-scope SNMP device.", "counter", d.M.Unknown.Load())
+		line("noctower_device_events_tenant_conflicts_total", "Packets kept from an address enrolled in more than one tenant.", "counter", d.M.Conflicts.Load())
+		line("noctower_device_events_bad_community_total", "Traps dropped for a community that does not match the device.", "counter", d.M.BadCommunity.Load())
+		line("noctower_device_events_unsupported_total", "SNMPv3 traps and informs dropped.", "counter", d.M.Unsupported.Load())
+		line("noctower_device_events_malformed_total", "Packets dropped as unreadable.", "counter", d.M.Malformed.Load())
+		line("noctower_device_events_rate_limited_total", "Packets dropped by the per-source rate limit.", "counter", d.M.RateLimited.Load())
+		line("noctower_device_events_queue_full_total", "Packets dropped because the write queue was full.", "counter", d.M.QueueFull.Load())
+		line("noctower_device_events_store_errors_total", "Failed event batch writes.", "counter", d.M.StoreErrors.Load())
 	}
 	if f := s.Flows; f != nil {
-		line("nexusnoc_flow_packets_received_total", "NetFlow, IPFIX and sFlow packets received.", "counter", f.M.Received.Load())
-		line("nexusnoc_flow_unknown_source_total", "Flow packets dropped: source is not one tenant's enrolled, in-scope exporter.", "counter", f.M.Unknown.Load())
-		line("nexusnoc_flow_rate_limited_total", "Flow packets dropped by the per-exporter rate limit.", "counter", f.M.RateLimited.Load())
-		line("nexusnoc_flow_unsupported_total", "Flow packets in no supported format.", "counter", f.M.Unsupported.Load())
-		line("nexusnoc_flow_malformed_total", "Flow packets with an invalid structure.", "counter", f.M.Malformed.Load())
-		line("nexusnoc_flow_no_template_total", "NetFlow v9 and IPFIX data sets received before their template.", "counter", f.M.NoTemplate.Load())
-		line("nexusnoc_flow_templates_refused_total", "Templates, domains or samplers refused by a cap.", "counter", f.M.TemplatesRefused.Load())
-		line("nexusnoc_flow_records_total", "Flow records counted.", "counter", f.M.Records.Load())
-		line("nexusnoc_flow_records_invalid_total", "Flow records without addresses or counters.", "counter", f.M.Invalid.Load())
-		line("nexusnoc_flow_records_truncated_total", "Flow records past the per-packet cap.", "counter", f.M.Truncated.Load())
-		line("nexusnoc_flow_records_overflow_total", "Flow records dropped because too many minutes were open.", "counter", f.M.Overflow.Load())
-		line("nexusnoc_flow_rows_stored_total", "Per-minute flow rows stored.", "counter", f.M.Rows.Load())
-		line("nexusnoc_flow_store_errors_total", "Failed flow row writes.", "counter", f.M.StoreErrors.Load())
-		line("nexusnoc_flow_listeners", "Running flow listeners.", "gauge", f.Listening.Load())
+		line("noctower_flow_packets_received_total", "NetFlow, IPFIX and sFlow packets received.", "counter", f.M.Received.Load())
+		line("noctower_flow_unknown_source_total", "Flow packets dropped: source is not one tenant's enrolled, in-scope exporter.", "counter", f.M.Unknown.Load())
+		line("noctower_flow_rate_limited_total", "Flow packets dropped by the per-exporter rate limit.", "counter", f.M.RateLimited.Load())
+		line("noctower_flow_unsupported_total", "Flow packets in no supported format.", "counter", f.M.Unsupported.Load())
+		line("noctower_flow_malformed_total", "Flow packets with an invalid structure.", "counter", f.M.Malformed.Load())
+		line("noctower_flow_no_template_total", "NetFlow v9 and IPFIX data sets received before their template.", "counter", f.M.NoTemplate.Load())
+		line("noctower_flow_templates_refused_total", "Templates, domains or samplers refused by a cap.", "counter", f.M.TemplatesRefused.Load())
+		line("noctower_flow_records_total", "Flow records counted.", "counter", f.M.Records.Load())
+		line("noctower_flow_records_invalid_total", "Flow records without addresses or counters.", "counter", f.M.Invalid.Load())
+		line("noctower_flow_records_truncated_total", "Flow records past the per-packet cap.", "counter", f.M.Truncated.Load())
+		line("noctower_flow_records_overflow_total", "Flow records dropped because too many minutes were open.", "counter", f.M.Overflow.Load())
+		line("noctower_flow_rows_stored_total", "Per-minute flow rows stored.", "counter", f.M.Rows.Load())
+		line("noctower_flow_store_errors_total", "Failed flow row writes.", "counter", f.M.StoreErrors.Load())
+		line("noctower_flow_listeners", "Running flow listeners.", "gauge", f.Listening.Load())
 	}
-	line("nexusnoc_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
-	line("nexusnoc_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
-	line("nexusnoc_scheduler_missed_ticks_total", "Scheduled attempts skipped because the previous attempt or the worker pool was busy.", "counter", m.Missed.Load())
-	line("nexusnoc_scheduler_delay_seconds_sum", "Sum of delays between scheduled and actual start.", "counter", float64(m.DelayTotalUS.Load())/1e6)
-	line("nexusnoc_scheduler_delay_seconds_max", "Largest scheduling delay observed.", "gauge", float64(m.DelayMaxUS.Load())/1e6)
-	line("nexusnoc_scheduler_loops", "Running monitor loops.", "gauge", m.Running.Load())
-	line("nexusnoc_scheduler_in_flight", "Probe attempts in progress.", "gauge", m.InFlight.Load())
-	line("nexusnoc_scheduler_workers", "Worker pool size.", "gauge", s.Sched.Workers())
-	line("nexusnoc_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
-	line("nexusnoc_writes_total", "Samples written.", "counter", m.WritesOK.Load())
-	line("nexusnoc_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
-	line("nexusnoc_write_dropped_total", "Samples discarded at capacity, on stale monitor ownership, or after failed shutdown writes.", "counter", m.WriteDropped.Load())
-	line("nexusnoc_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
-	line("nexusnoc_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
-	line("nexusnoc_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())
-	line("nexusnoc_notifications_failed_total", "Notifications that failed after retries.", "counter", s.Queue.Failed.Load())
-	line("nexusnoc_notifications_dropped_total", "Notifications dropped because the queue was full.", "counter", s.Queue.Dropped.Load())
-	line("nexusnoc_notification_queue_depth", "Notifications waiting.", "gauge", s.Queue.Pending())
-	line("nexusnoc_sse_subscribers", "Live event subscribers.", "gauge", s.Hub.Subscribers())
-	line("nexusnoc_sse_dropped_total", "Live events dropped for slow subscribers.", "counter", s.Hub.Dropped.Load())
-	line("nexusnoc_go_goroutines", "Goroutines.", "gauge", runtime.NumGoroutine())
-	line("nexusnoc_go_heap_bytes", "Heap in use.", "gauge", ms.HeapInuse)
-	line("nexusnoc_uptime_seconds", "Process uptime.", "gauge", int(time.Since(s.started).Seconds()))
+	line("noctower_probes_total", "Probe attempts completed.", "counter", m.Probes.Load())
+	line("noctower_probe_failures_total", "Probe attempts that failed.", "counter", m.ProbeFails.Load())
+	line("noctower_scheduler_missed_ticks_total", "Scheduled attempts skipped because the previous attempt or the worker pool was busy.", "counter", m.Missed.Load())
+	line("noctower_scheduler_delay_seconds_sum", "Sum of delays between scheduled and actual start.", "counter", float64(m.DelayTotalUS.Load())/1e6)
+	line("noctower_scheduler_delay_seconds_max", "Largest scheduling delay observed.", "gauge", float64(m.DelayMaxUS.Load())/1e6)
+	line("noctower_scheduler_loops", "Running monitor loops.", "gauge", m.Running.Load())
+	line("noctower_scheduler_in_flight", "Probe attempts in progress.", "gauge", m.InFlight.Load())
+	line("noctower_scheduler_workers", "Worker pool size.", "gauge", s.Sched.Workers())
+	line("noctower_write_queue_depth", "Samples waiting to be written.", "gauge", s.Sched.QueueDepth())
+	line("noctower_writes_total", "Samples written.", "counter", m.WritesOK.Load())
+	line("noctower_write_failures_total", "Sample write attempts that failed (each is retried with backoff).", "counter", m.WritesFailed.Load())
+	line("noctower_write_dropped_total", "Samples discarded at capacity, on stale monitor ownership, or after failed shutdown writes.", "counter", m.WriteDropped.Load())
+	line("noctower_write_pending", "Samples held for retry after a failed write.", "gauge", m.WritePending.Load())
+	line("noctower_write_failing_seconds", "How long sample writes have been failing; 0 when healthy.", "gauge", s.Sched.WriteFailingFor().Seconds())
+	line("noctower_notifications_sent_total", "Notifications delivered.", "counter", s.Queue.Sent.Load())
+	line("noctower_notifications_failed_total", "Notifications that failed after retries.", "counter", s.Queue.Failed.Load())
+	line("noctower_notifications_dropped_total", "Notifications dropped because the queue was full.", "counter", s.Queue.Dropped.Load())
+	line("noctower_notification_queue_depth", "Notifications waiting.", "gauge", s.Queue.Pending())
+	line("noctower_sse_subscribers", "Live event subscribers.", "gauge", s.Hub.Subscribers())
+	line("noctower_sse_dropped_total", "Live events dropped for slow subscribers.", "counter", s.Hub.Dropped.Load())
+	line("noctower_go_goroutines", "Goroutines.", "gauge", runtime.NumGoroutine())
+	line("noctower_go_heap_bytes", "Heap in use.", "gauge", ms.HeapInuse)
+	line("noctower_uptime_seconds", "Process uptime.", "gauge", int(time.Since(s.started).Seconds()))
 }
 
 // slaReport returns availability for every monitor in the tenant.

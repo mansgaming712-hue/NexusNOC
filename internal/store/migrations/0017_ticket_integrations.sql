@@ -11,7 +11,7 @@ CREATE TABLE ticket_integrations (
     settings   TEXT    NOT NULL DEFAULT '{}',
     -- Credentials sealed with AES-256-GCM, bound to "ticket-integration:<id>".
     secret_enc TEXT    NOT NULL DEFAULT '',
-    -- 1: use the server's NEXUSNOC_JIRA_* / NEXUSNOC_SERVICENOW_* credentials.
+    -- 1: use the server's NOCTOWER_JIRA_* / NOCTOWER_SERVICENOW_* credentials.
     use_env    INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,

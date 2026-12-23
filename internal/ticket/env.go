@@ -3,7 +3,7 @@ package ticket
 import "errors"
 
 // EnvCredentials are server-wide credentials read from the environment
-// (NEXUSNOC_JIRA_* and NEXUSNOC_SERVICENOW_*). An integration may use them
+// (NOCTOWER_JIRA_* and NOCTOWER_SERVICENOW_*). An integration may use them
 // only when a super admin turned that on, and they are only ever sent to the
 // base URL configured next to them.
 type EnvCredentials struct {
@@ -39,7 +39,7 @@ func (e EnvCredentials) For(kind string, s Settings) (Settings, Credentials, err
 		}
 		s.Username = e.JiraUser
 		if s.Auth == AuthJiraCloud && e.JiraUser == "" {
-			return s, Credentials{}, permanentf("NEXUSNOC_JIRA_USER is needed for jira cloud")
+			return s, Credentials{}, permanentf("NOCTOWER_JIRA_USER is needed for jira cloud")
 		}
 		return s, Credentials{Token: e.JiraToken}, nil
 	default:
@@ -49,12 +49,12 @@ func (e EnvCredentials) For(kind string, s Settings) (Settings, Credentials, err
 		s.Username = e.ServiceNowUser
 		if s.Auth == AuthOAuth {
 			if e.ServiceNowToken == "" {
-				return s, Credentials{}, permanentf("NEXUSNOC_SERVICENOW_TOKEN is not set")
+				return s, Credentials{}, permanentf("NOCTOWER_SERVICENOW_TOKEN is not set")
 			}
 			return s, Credentials{Token: e.ServiceNowToken}, nil
 		}
 		if e.ServiceNowUser == "" || e.ServiceNowPassword == "" {
-			return s, Credentials{}, permanentf("NEXUSNOC_SERVICENOW_USER and NEXUSNOC_SERVICENOW_PASSWORD are needed for basic auth")
+			return s, Credentials{}, permanentf("NOCTOWER_SERVICENOW_USER and NOCTOWER_SERVICENOW_PASSWORD are needed for basic auth")
 		}
 		return s, Credentials{Password: e.ServiceNowPassword}, nil
 	}

@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/ticket"
 )
 
 // Cross-feature tests for the enterprise features working together: MSP

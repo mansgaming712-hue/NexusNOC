@@ -1,7 +1,7 @@
-// Package sso implements enterprise single sign-on for NexusNOC: SAML 2.0
+// Package sso implements enterprise single sign-on for NocTower: SAML 2.0
 // (service-provider initiated, HTTP-Redirect request, HTTP-POST response) and
 // LDAP / Active Directory password checks, plus the mapping of directory
-// groups to NexusNOC roles.
+// groups to NocTower roles.
 //
 // The package verifies identities only. Sessions, users, tenants and the audit
 // log stay with the API, which decides what an identity may do.
@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/go-ldap/ldap/v3"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
 )
 
 // Identity is a user as asserted by an identity provider.
@@ -24,7 +24,7 @@ type Identity struct {
 	Groups  []string
 }
 
-// GroupRole maps one identity-provider group to a NexusNOC role.
+// GroupRole maps one identity-provider group to a NocTower role.
 type GroupRole struct {
 	Group string
 	Role  string

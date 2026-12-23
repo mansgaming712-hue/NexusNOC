@@ -1,7 +1,7 @@
 // Package discovery runs opt-in active sweeps of an authorized address range.
 //
 // A sweep only touches addresses the destination policy positively
-// authorizes (NEXUSNOC_ALLOW_CIDRS or the tenant's target scope). Each address
+// authorizes (NOCTOWER_ALLOW_CIDRS or the tenant's target scope). Each address
 // gets one ICMP echo and a TCP handshake on a few ports, paced by a fixed
 // rate, and nothing is sent beyond the handshake.
 package discovery
@@ -19,8 +19,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
 )
 
 // Limits.
@@ -41,7 +41,7 @@ var DefaultPorts = []int{22, 80, 443}
 
 var (
 	ErrTooLarge     = errors.New("range too large: at most 1,024 addresses per scan")
-	ErrNotAllowed   = errors.New("no address in this range is authorized for active scanning; add it to NEXUSNOC_ALLOW_CIDRS or the tenant's target scope")
+	ErrNotAllowed   = errors.New("no address in this range is authorized for active scanning; add it to NOCTOWER_ALLOW_CIDRS or the tenant's target scope")
 	ErrBusy         = errors.New("a scan is already running for this tenant")
 	ErrServerBusy   = errors.New("the server is already running its maximum number of scans")
 	ErrWaitTurn     = errors.New("other tenants are waiting for a scan slot; try again in a few minutes")

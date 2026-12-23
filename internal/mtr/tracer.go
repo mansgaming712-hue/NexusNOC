@@ -151,7 +151,7 @@ func (t *ICMPTracer) Round(ctx context.Context, dst net.IP, maxTTL int, timeout 
 		}
 		t.seq++
 		seq := int(t.seq)
-		msg := icmp.Message{Type: typ, Body: &icmp.Echo{ID: t.id, Seq: seq, Data: []byte("NexusNOC-mtr")}}
+		msg := icmp.Message{Type: typ, Body: &icmp.Echo{ID: t.id, Seq: seq, Data: []byte("NocTower-mtr")}}
 		wb, err := msg.Marshal(nil)
 		if err != nil {
 			return nil, err

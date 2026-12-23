@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
 )
 
 // A disabled monitor is not checked any more, so its rule can never see it

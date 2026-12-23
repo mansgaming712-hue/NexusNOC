@@ -13,10 +13,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // AAD is the associated data an integration's sealed credentials are bound to.
@@ -416,7 +416,7 @@ func (w *Worker) handle(ctx context.Context, g *store.TicketIntegration, inc *st
 		if l == nil || l.ExternalKey == "" || l.State != store.TicketOpen {
 			return
 		}
-		text := "NexusNOC: " + strings.TrimSpace(j.message)
+		text := "NocTower: " + strings.TrimSpace(j.message)
 		if j.actor != "" {
 			text += " (" + j.actor + ")"
 		}
@@ -430,9 +430,9 @@ func (w *Worker) handle(ctx context.Context, g *store.TicketIntegration, inc *st
 		}
 		msg := strings.TrimSpace(j.message)
 		if msg == "" {
-			msg = "Incident resolved in NexusNOC."
+			msg = "Incident resolved in NocTower."
 		}
-		text := "NexusNOC: " + msg
+		text := "NocTower: " + msg
 		if j.actor != "" {
 			text += " (" + j.actor + ")"
 		}
@@ -674,12 +674,12 @@ func (w *Worker) event(ctx context.Context, inc *store.Incident, msg string) {
 
 // issue builds the ticket text from the incident and its opening event.
 func (w *Worker) issue(ctx context.Context, inc *store.Incident, correlation string) Issue {
-	summary := "[NexusNOC] " + inc.Title
+	summary := "[NocTower] " + inc.Title
 	if w.Demo {
 		summary = "[DEMO DATA] " + summary
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "NexusNOC incident #%d\n", inc.ID)
+	fmt.Fprintf(&b, "NocTower incident #%d\n", inc.ID)
 	fmt.Fprintf(&b, "Severity: %s\n", inc.Severity)
 	fmt.Fprintf(&b, "Status: %s\n", inc.Status)
 	fmt.Fprintf(&b, "Opened: %s\n", time.UnixMilli(inc.OpenedAt).UTC().Format("2006-01-02 15:04:05 UTC"))
@@ -698,10 +698,10 @@ func (w *Worker) issue(ctx context.Context, inc *store.Incident, correlation str
 		}
 	}
 	if w.PublicURL != "" {
-		fmt.Fprintf(&b, "View in NexusNOC: %s/#/incidents/%d\n", strings.TrimRight(w.PublicURL, "/"), inc.ID)
+		fmt.Fprintf(&b, "View in NocTower: %s/#/incidents/%d\n", strings.TrimRight(w.PublicURL, "/"), inc.ID)
 	}
 	if w.Demo {
-		b.WriteString("This ticket was filed from NexusNOC demo data, not from a real network.\n")
+		b.WriteString("This ticket was filed from NocTower demo data, not from a real network.\n")
 	}
 	return Issue{Correlation: correlation, Summary: summary, Description: b.String(), Severity: inc.Severity}
 }

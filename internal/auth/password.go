@@ -82,7 +82,7 @@ func VerifyPassword(pw, encoded string) (bool, error) {
 
 // dummyHash is verified against when the user does not exist, so login
 // timing does not reveal which emails are registered.
-var dummyHash, _ = HashPassword("nexusnoc-timing-equaliser")
+var dummyHash, _ = HashPassword("noctower-timing-equaliser")
 
 // VerifyDummy burns the same time as a real verification.
 func VerifyDummy(pw string) { _, _ = VerifyPassword(pw, dummyHash) }
@@ -90,7 +90,7 @@ func VerifyDummy(pw string) { _, _ = VerifyPassword(pw, dummyHash) }
 // common is a short list of passwords refused outright.
 var common = map[string]bool{
 	"password": true, "password1": true, "123456789012": true, "qwertyuiop": true, "letmein": true,
-	"administrator": true, "changeme": true, "nexusnoc": true, "admin12345": true, "passw0rd": true,
+	"administrator": true, "changeme": true, "noctower": true, "nexusnoc": true, "admin12345": true, "passw0rd": true,
 }
 
 // PasswordPolicy enforces length (12-128 characters) and refuses common or

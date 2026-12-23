@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 type syncBuf struct {
@@ -162,7 +162,7 @@ func TestJiraCloudLifecycle(t *testing.T) {
 		t.Fatalf("link %+v", l)
 	}
 	is := fj.issue("OPS-1")
-	if got := is.Fields["summary"]; got != "[NexusNOC] core: down >= 1 (now 1) {noformat}injected" {
+	if got := is.Fields["summary"]; got != "[NocTower] core: down >= 1 (now 1) {noformat}injected" {
 		t.Fatalf("summary %q", got)
 	}
 	if p := is.Fields["priority"].(map[string]any)["name"]; p != "Highest" {
@@ -197,7 +197,7 @@ func TestJiraCloudLifecycle(t *testing.T) {
 		t.Fatalf("comments %d transitions %v status %s", len(is.Comments), is.Transitions, is.Status)
 	}
 	c, _ := json.Marshal(is.Comments[1])
-	if !strings.Contains(string(c), "NexusNOC: Rebooting the switch (Alice)") {
+	if !strings.Contains(string(c), "NocTower: Rebooting the switch (Alice)") {
 		t.Fatalf("comment %s", c)
 	}
 	var sent int

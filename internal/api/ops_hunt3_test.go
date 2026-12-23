@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/config"
+	"github.com/mansgaming712-hue/noctower/internal/config"
 )
 
 // A proxy that adds its own X-Forwarded-For line (HAProxy's option forwardfor,

@@ -1,4 +1,4 @@
-// Package policy decides which destinations NexusNOC may send probes to.
+// Package policy decides which destinations NocTower may send probes to.
 //
 // Every probe resolves its target first, checks each resolved address here,
 // and then connects to that exact address. HTTP redirects and DNS answers are
@@ -38,7 +38,7 @@ type Policy struct {
 	// chat and webhook services live on the public internet.
 	scopePublic bool
 	// allowPublic lets public addresses through outside the operator allow
-	// list (ForNotify): NEXUSNOC_ALLOW_CIDRS bounds what may be probed, and
+	// list (ForNotify): NOCTOWER_ALLOW_CIDRS bounds what may be probed, and
 	// must not cut off Slack, Discord, Teams or Telegram.
 	allowPublic bool
 }

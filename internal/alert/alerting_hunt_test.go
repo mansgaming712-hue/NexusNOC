@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // With correlation off, a parent that was down when it was disabled is not

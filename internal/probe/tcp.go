@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // TCP measures the time to complete a TCP three-way handshake. It sends no

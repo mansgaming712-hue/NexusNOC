@@ -17,10 +17,12 @@ import (
 // Box seals and opens values with one key.
 type Box struct{ aead cipher.AEAD }
 
-// MinKeyLen is the minimum length of NEXUSNOC_SECRET_KEY.
+// MinKeyLen is the minimum length of NOCTOWER_SECRET_KEY.
 const MinKeyLen = 32
 
 // New derives an AES-256 key from master with HKDF-SHA256.
+// The HKDF salt ("nexusnoc-secret-box-v1") is intentionally preserved from
+// before the rename to NocTower so existing databases decrypt without loss.
 func New(master string) (*Box, error) {
 	if len(master) < MinKeyLen {
 		return nil, errors.New("secret key must be at least 32 characters")

@@ -2,7 +2,7 @@ package api
 
 import (
 	"errors"
-	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
+	"github.com/mansgaming712-hue/noctower/internal/routing"
 	"net/http"
 	"strconv"
 )

@@ -52,7 +52,7 @@ type LDAPClient struct {
 	Control func(network, address string, c syscall.RawConn) error
 	// Timeout bounds the connection and each operation (default 10 s).
 	Timeout time.Duration
-	// PlaintextAllowed is the server-wide switch (NEXUSNOC_LDAP_ALLOW_PLAINTEXT)
+	// PlaintextAllowed is the server-wide switch (NOCTOWER_LDAP_ALLOW_PLAINTEXT)
 	// without which no configuration may use plain ldap://.
 	PlaintextAllowed bool
 }
@@ -122,7 +122,7 @@ func (c *LDAPClient) ValidateLDAP(s LDAPSettings) error {
 	}
 	if !t.tls && !s.StartTLS {
 		if !s.AllowPlaintext || !c.PlaintextAllowed {
-			return errors.New("plain ldap:// sends passwords in clear text; use ldaps:// or StartTLS (plain LDAP needs NEXUSNOC_LDAP_ALLOW_PLAINTEXT=true and the per-tenant insecure flag)")
+			return errors.New("plain ldap:// sends passwords in clear text; use ldaps:// or StartTLS (plain LDAP needs NOCTOWER_LDAP_ALLOW_PLAINTEXT=true and the per-tenant insecure flag)")
 		}
 	}
 	if s.CACertPEM != "" {

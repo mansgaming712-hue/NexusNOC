@@ -3,8 +3,8 @@ package api
 import (
 	"context"
 	"fmt"
-	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/routing"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 	"strconv"
 	"testing"
 	"time"

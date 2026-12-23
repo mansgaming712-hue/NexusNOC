@@ -3,8 +3,8 @@ package monitor
 import (
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A DNS check contacts its resolver, not its query name. A resolver the destination policy refuses, or one with a

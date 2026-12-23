@@ -17,12 +17,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 type capture struct {
@@ -267,7 +267,7 @@ func TestQueueUsesTenantNotificationPolicy(t *testing.T) {
 	if q.Sender.Policy != base {
 		t.Fatal("the shared sender must not be changed")
 	}
-	// NEXUSNOC_ALLOW_CIDRS bounds probes, not posts to public chat services.
+	// NOCTOWER_ALLOW_CIDRS bounds probes, not posts to public chat services.
 	allowed, _ := policy.New(policy.Config{Allow: []string{"10.0.0.0/8"}})
 	for _, aq := range []*Queue{{Sender: &notify.Sender{Policy: allowed}}, {Sender: &notify.Sender{Policy: base}, PolicyFor: func(int64) *policy.Policy { return allowed }}} {
 		if err := aq.sender(1).Policy.Check(net.ParseIP("52.1.2.3")); err != nil {

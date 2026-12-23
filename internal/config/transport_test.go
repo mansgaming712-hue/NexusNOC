@@ -8,20 +8,20 @@ import (
 
 func TestWebTransportConfiguration(t *testing.T) {
 	for _, name := range []string{"MODE", "CERT_FILE", "KEY_FILE", "CA_FILE"} {
-		t.Setenv("NEXUSNOC_TLS_"+name, "")
+		t.Setenv("NOCTOWER_TLS_"+name, "")
 	}
 	if tr, err := WebTransport("http://localhost"); err != nil || tr.Mode != "http" {
 		t.Fatal(tr, err)
 	}
-	t.Setenv("NEXUSNOC_TLS_CERT_FILE", "missing-cert")
+	t.Setenv("NOCTOWER_TLS_CERT_FILE", "missing-cert")
 	if _, err := WebTransport("https://localhost"); err == nil {
 		t.Fatal("certificate silently ignored")
 	}
-	t.Setenv("NEXUSNOC_TLS_MODE", "hybrid-required")
+	t.Setenv("NOCTOWER_TLS_MODE", "hybrid-required")
 	if _, err := WebTransport("https://localhost"); err == nil {
 		t.Fatal("missing key accepted")
 	}
-	t.Setenv("NEXUSNOC_TLS_KEY_FILE", "missing-key")
+	t.Setenv("NOCTOWER_TLS_KEY_FILE", "missing-key")
 	for _, url := range []string{"http://localhost", "https://", "https://user:password@localhost"} {
 		if _, err := WebTransport(url); err == nil {
 			t.Fatalf("accepted %q", url)
@@ -31,7 +31,7 @@ func TestWebTransportConfiguration(t *testing.T) {
 	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEXUSNOC_TLS_CA_FILE", path)
+	t.Setenv("NOCTOWER_TLS_CA_FILE", path)
 	tr, err := WebTransport("https://noc.example.test:8443")
 	if err != nil || tr.ServerName != "noc.example.test" {
 		t.Fatal(tr, err)
@@ -42,7 +42,7 @@ func TestWebTransportConfiguration(t *testing.T) {
 	if _, err := tr.ServerTLS(); err == nil {
 		t.Fatal("accepted missing keypair")
 	}
-	t.Setenv("NEXUSNOC_TLS_MODE", "hybird-required")
+	t.Setenv("NOCTOWER_TLS_MODE", "hybird-required")
 	if _, err := WebTransport("https://localhost"); err == nil {
 		t.Fatal("accepted unknown TLS mode")
 	}
@@ -50,17 +50,17 @@ func TestWebTransportConfiguration(t *testing.T) {
 
 func TestCertificateEnablesHybridAndPlainHTTPAdvice(t *testing.T) {
 	for _, name := range []string{"MODE", "CERT_FILE", "KEY_FILE", "CA_FILE"} {
-		t.Setenv("NEXUSNOC_TLS_"+name, "")
+		t.Setenv("NOCTOWER_TLS_"+name, "")
 	}
-	t.Setenv("NEXUSNOC_TLS_CERT_FILE", "tls.crt")
-	t.Setenv("NEXUSNOC_TLS_KEY_FILE", "tls.key")
+	t.Setenv("NOCTOWER_TLS_CERT_FILE", "tls.crt")
+	t.Setenv("NOCTOWER_TLS_KEY_FILE", "tls.key")
 	if tr, err := WebTransport("https://noc.example.test"); err != nil || tr.Mode != "hybrid-required" {
 		t.Fatalf("a certificate without a mode must select hybrid HTTPS: %+v %v", tr, err)
 	}
 	if tr, _ := WebTransport("https://noc.example.test"); tr.PlainHTTPAdvice(":8443", "https://noc.example.test") != "" {
 		t.Fatal("hybrid listener warned about plain HTTP")
 	}
-	t.Setenv("NEXUSNOC_TLS_MODE", "http")
+	t.Setenv("NOCTOWER_TLS_MODE", "http")
 	if _, err := WebTransport("https://noc.example.test"); err == nil {
 		t.Fatal("explicit http mode accepted a certificate")
 	}

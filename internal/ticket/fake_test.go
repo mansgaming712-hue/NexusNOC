@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// fakeJira imitates the parts of the Jira REST API (v2 and v3) NexusNOC uses.
+// fakeJira imitates the parts of the Jira REST API (v2 and v3) NocTower uses.
 type fakeJira struct {
 	t   *testing.T
 	srv *httptest.Server

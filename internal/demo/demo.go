@@ -26,9 +26,9 @@ import (
 
 	"github.com/miekg/dns"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Ports used by the lab (loopback only).
@@ -81,7 +81,7 @@ func addr(port int) string { return "127.0.0.1:" + strconv.Itoa(port) }
 func (l *Lab) http(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("NexusNOC demo lab: healthy\n"))
+		_, _ = w.Write([]byte("NocTower demo lab: healthy\n"))
 	})
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
 		// Latency drifts between ~80 and ~450 ms, with occasional spikes.
@@ -160,7 +160,7 @@ func (l *Lab) dns(ctx context.Context) error {
 		m := new(dns.Msg)
 		m.SetReply(q)
 		for _, qq := range q.Question {
-			if qq.Qtype == dns.TypeA && qq.Name == "lab.nexusnoc.test." {
+			if qq.Qtype == dns.TypeA && qq.Name == "lab.noctower.test." {
 				m.Answer = append(m.Answer, &dns.A{Hdr: dns.RR_Header{Name: qq.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60}, A: net.ParseIP("192.0.2.10")})
 			} else {
 				m.Rcode = dns.RcodeNameError
@@ -185,8 +185,8 @@ func (l *Lab) tls(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "lab.nexusnoc.test"},
-		DNSNames: []string{"lab.nexusnoc.test"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "lab.noctower.test"},
+		DNSNames: []string{"lab.noctower.test"}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(20*24*time.Hour + time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
@@ -205,13 +205,18 @@ func (l *Lab) tls(ctx context.Context) error {
 }
 
 // DemoEmail is the demo administrator's login.
-const DemoEmail = "demo@nexusnoc.local"
+const (
+	DemoEmail       = "demo@noctower.local"
+	LegacyDemoEmail = "demo@nexusnoc.local"
+)
 
-// Seed creates the demo tenant, admin, monitors, rules and an MTR target once.
-// It returns the generated password when the admin was created now ("" if it
-// already existed). password may be supplied by the operator.
+// ExistingDemoEmail returns the demo user's email if a demo tenant is already
+// seeded (under either the current or legacy domain), or "".
 func Seed(ctx context.Context, st *store.Store, password string, withMTR bool) (string, error) {
 	if _, err := st.UserByEmail(ctx, DemoEmail); err == nil {
+		return "", nil
+	}
+	if _, err := st.UserByEmail(ctx, LegacyDemoEmail); err == nil {
 		return "", nil
 	}
 	if password == "" {
@@ -246,8 +251,8 @@ func Seed(ctx context.Context, st *store.Store, password string, withMTR bool) (
 	flakyHTTP := mk("Checkout API (flaky)", "http", "http://127.0.0.1:"+strconv.Itoa(HTTPPort)+"/flaky", 0, 3, map[string]string{"expect_status": "200"}, "web")
 	mk("Database port", "tcp", "127.0.0.1", TCPPort, 5, nil, "db")
 	flakyTCP := mk("Cache node (goes down on purpose)", "tcp", "127.0.0.1", FlakyPort, 2, nil, "db")
-	mk("Internal DNS", "dns", "lab.nexusnoc.test", 0, 10, map[string]string{"server": "127.0.0.1:" + strconv.Itoa(DNSPort), "type": "A", "expect": "192.0.2.10"}, "dns")
-	certMon := mk("Lab TLS certificate", "tls", "127.0.0.1", TLSPort, 60, map[string]string{"server_name": "lab.nexusnoc.test", "allow_untrusted": "true"}, "tls")
+	mk("Internal DNS", "dns", "lab.noctower.test", 0, 10, map[string]string{"server": "127.0.0.1:" + strconv.Itoa(DNSPort), "type": "A", "expect": "192.0.2.10"}, "dns")
+	certMon := mk("Lab TLS certificate", "tls", "127.0.0.1", TLSPort, 60, map[string]string{"server_name": "lab.noctower.test", "allow_untrusted": "true"}, "tls")
 
 	rule := func(name string, mon *store.Monitor, metric, op string, th float64, window, forCount int, sev string) {
 		r := &store.Rule{TenantID: t.ID, Name: name, Metric: metric, Op: op, Threshold: th, Window: window, ForCount: forCount, Severity: sev, CooldownS: 300, Enabled: true}

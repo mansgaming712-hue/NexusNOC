@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/config"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
-	"github.com/mansgaming712-hue/nexusnoc/internal/ticket"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/config"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/ticket"
 )
 
 // miniJira is a small fake of the Jira Cloud REST API.
@@ -387,7 +387,7 @@ func TestTicketValidation(t *testing.T) {
 			t.Errorf("%s: %d %v", name, code, b)
 		}
 	}
-	// http is refused unless NEXUSNOC_TICKETS_ALLOW_HTTP is set.
+	// http is refused unless NOCTOWER_TICKETS_ALLOW_HTTP is set.
 	e.api.Cfg.Tickets.AllowHTTP = false
 	if code, b, _ := owner.do("POST", "/api/v1/ticket-integrations", jiraReq(j.srv.URL, "t")); code != 400 || !strings.Contains(fmt.Sprint(b), "https") {
 		t.Fatalf("http accepted: %d %v", code, b)
@@ -465,13 +465,13 @@ func TestTicketServerCredentials(t *testing.T) {
 	if code, b, _ := owner.do("POST", "/api/v1/ticket-integrations", envReq(other.srv.URL)); code != 400 {
 		t.Fatalf("server credentials sent elsewhere: %d %v", code, b)
 	}
-	code, b, _ := owner.do("POST", "/api/v1/ticket-integrations", envReq(j.srv.URL), "X-NexusNOC-Tenant", strconv.FormatInt(e.tenantID("Gamma"), 10))
+	code, b, _ := owner.do("POST", "/api/v1/ticket-integrations", envReq(j.srv.URL), "X-NocTower-Tenant", strconv.FormatInt(e.tenantID("Gamma"), 10))
 	must(t, code, 201, b)
 	if b["use_env"] != true || b["credentials_configured"] != true {
 		t.Fatalf("%v", b)
 	}
 	ids := strconv.FormatInt(int64(b["id"].(float64)), 10)
-	code, b, _ = owner.do("POST", "/api/v1/ticket-integrations/"+ids+"/test", nil, "X-NexusNOC-Tenant", strconv.FormatInt(e.tenantID("Gamma"), 10))
+	code, b, _ = owner.do("POST", "/api/v1/ticket-integrations/"+ids+"/test", nil, "X-NocTower-Tenant", strconv.FormatInt(e.tenantID("Gamma"), 10))
 	must(t, code, 200, b)
 	if b["status"] != "sent" {
 		t.Fatalf("%v", b)

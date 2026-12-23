@@ -1,4 +1,4 @@
-module github.com/mansgaming712-hue/nexusnoc
+module github.com/mansgaming712-hue/noctower
 
 go 1.26.12
 

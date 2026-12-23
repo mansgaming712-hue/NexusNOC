@@ -1,5 +1,5 @@
 // Package ticket opens, comments on and resolves tickets in Jira and
-// ServiceNow for NexusNOC incidents.
+// ServiceNow for NocTower incidents.
 //
 // A Provider speaks to one ticket system. The Worker turns incident changes
 // into provider calls on a bounded, sharded queue so the alert engine never
@@ -24,7 +24,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // Kinds of ticket system.

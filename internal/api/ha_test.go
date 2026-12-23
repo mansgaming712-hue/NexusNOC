@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
+	"github.com/mansgaming712-hue/noctower/internal/ha"
 )
 
 func TestHAEndpoints(t *testing.T) {
@@ -41,7 +41,7 @@ func TestHAEndpoints(t *testing.T) {
 		}
 	}
 	// A session cookie or API token is not the HA token.
-	if code, _ := get("/api/v1/ha/status", "nxn_x"); code != 401 {
+	if code, _ := get("/api/v1/ha/status", "nct_x"); code != 401 {
 		t.Fatalf("other credential: %d", code)
 	}
 	code, b := get("/api/v1/ha/status", tok)

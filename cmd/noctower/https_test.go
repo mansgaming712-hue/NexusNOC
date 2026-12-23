@@ -65,14 +65,14 @@ func TestHybridLoginSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEXUSNOC_DATA_DIR", filepath.Join(tmp, "data"))
-	t.Setenv("NEXUSNOC_PUBLIC_URL", base)
-	t.Setenv("NEXUSNOC_ADDR", addr)
-	t.Setenv("NEXUSNOC_TLS_MODE", "hybrid-required")
-	t.Setenv("NEXUSNOC_TLS_CERT_FILE", certPath)
-	t.Setenv("NEXUSNOC_TLS_KEY_FILE", keyPath)
-	t.Setenv("NEXUSNOC_TLS_CA_FILE", certPath)
-	t.Setenv("NEXUSNOC_DEMO", "false")
+	t.Setenv("NOCTOWER_DATA_DIR", filepath.Join(tmp, "data"))
+	t.Setenv("NOCTOWER_PUBLIC_URL", base)
+	t.Setenv("NOCTOWER_ADDR", addr)
+	t.Setenv("NOCTOWER_TLS_MODE", "hybrid-required")
+	t.Setenv("NOCTOWER_TLS_CERT_FILE", certPath)
+	t.Setenv("NOCTOWER_TLS_KEY_FILE", keyPath)
+	t.Setenv("NOCTOWER_TLS_CA_FILE", certPath)
+	t.Setenv("NOCTOWER_DEMO", "false")
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(pemCert)
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}, DisableKeepAlives: true}

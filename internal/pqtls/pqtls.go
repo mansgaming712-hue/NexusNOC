@@ -1,4 +1,4 @@
-// Package pqtls holds the TLS key exchange settings shared by every NexusNOC TLS connection.
+// Package pqtls holds the TLS key exchange settings shared by every NocTower TLS connection.
 //
 // Outbound connections (webhooks, chat and email notifications, routing providers, HTTP and TLS checks) offer
 // hybrid post-quantum key exchange first and fall back to classical groups only when the peer doesn't support a
@@ -16,7 +16,7 @@ var Preferred = []tls.CurveID{
 	tls.X25519, tls.CurveP256, tls.CurveP384,
 }
 
-// hybrid are the post-quantum hybrid key exchanges NexusNOC recognises.
+// hybrid are the post-quantum hybrid key exchanges NocTower recognises.
 var hybrid = map[tls.CurveID]bool{tls.X25519MLKEM768: true, tls.SecP256r1MLKEM768: true, tls.SecP384r1MLKEM1024: true}
 
 // Client returns an outbound TLS configuration that prefers hybrid post-quantum key exchange.

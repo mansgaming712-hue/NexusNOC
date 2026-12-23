@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/stats"
+	"github.com/mansgaming712-hue/noctower/internal/stats"
 )
 
 // Window is how many recent rounds feed the per-hop statistics.

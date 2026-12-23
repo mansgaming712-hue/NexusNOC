@@ -99,7 +99,7 @@ func TestErrorMessagesReachTheRightTracer(t *testing.T) {
 	}
 	defer other.Close()
 	send := func(id, seq int) {
-		probe, _ := (&icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: id, Seq: seq, Data: []byte("NexusNOC-mtr")}}).Marshal(nil)
+		probe, _ := (&icmp.Message{Type: ipv4.ICMPTypeEcho, Body: &icmp.Echo{ID: id, Seq: seq, Data: []byte("NocTower-mtr")}}).Marshal(nil)
 		quoted := append([]byte{0x45, 0, 0, 40, 0, 0, 0, 0, 1, 1, 0, 0, 127, 0, 0, 1, 127, 0, 0, 1}, probe...)
 		b, _ := (&icmp.Message{Type: ipv4.ICMPTypeTimeExceeded, Body: &icmp.TimeExceeded{Data: quoted}}).Marshal(nil)
 		if _, err := other.WriteTo(b, &net.IPAddr{IP: loopback}); err != nil {

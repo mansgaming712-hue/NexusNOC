@@ -8,14 +8,14 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/flow"
+	"github.com/mansgaming712-hue/noctower/internal/flow"
 )
 
 // maxFlowRange is the longest time range a flow report covers.
 const maxFlowRange = 31 * 24 * time.Hour
 
 // flowAllowed reports whether a tenant may enrol an exporter at a: the
-// address must be positively authorized by NEXUSNOC_ALLOW_CIDRS or the
+// address must be positively authorized by NOCTOWER_ALLOW_CIDRS or the
 // tenant's target scope, the same rule as SNMP devices.
 func (s *Server) flowAllowed(t int64, a netip.Addr) bool {
 	return s.policy(t).CheckManaged(net.IP(a.AsSlice())) == nil
@@ -105,7 +105,7 @@ func (s *Server) createFlowExporter(w http.ResponseWriter, r *http.Request) {
 	}
 	t := getP(r).TenantID
 	if !s.flowAllowed(t, addr) {
-		fail(w, 403, "destination_denied", "a flow exporter needs an address explicitly allowed by NEXUSNOC_ALLOW_CIDRS or inside the tenant's target scope")
+		fail(w, 403, "destination_denied", "a flow exporter needs an address explicitly allowed by NOCTOWER_ALLOW_CIDRS or inside the tenant's target scope")
 		return
 	}
 	id, err := flow.Create(r.Context(), s.Store.DB, t, name, addr, in.SamplingRate, time.Now().UnixMilli())

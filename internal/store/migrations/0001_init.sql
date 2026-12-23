@@ -1,4 +1,4 @@
--- NexusNOC schema v1. Every tenant-owned table carries tenant_id and every
+-- NocTower schema v1. Every tenant-owned table carries tenant_id and every
 -- query filters on it.
 
 CREATE TABLE tenants (

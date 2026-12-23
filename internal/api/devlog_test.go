@@ -11,8 +11,8 @@ import (
 
 	"github.com/gosnmp/gosnmp"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/devlog"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func TestDeviceEvents(t *testing.T) {

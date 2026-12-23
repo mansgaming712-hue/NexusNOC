@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/alert"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/alert"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // withAlerts answers 503 when the server runs without an alert engine.
@@ -26,7 +26,7 @@ func (s *Server) invalidateCorrelation(tenantID int64) {
 
 type correlationSettingsView struct {
 	store.CorrelationSettings
-	// Stored is false while the tenant uses the server default (NEXUSNOC_CORRELATION_WINDOW_S).
+	// Stored is false while the tenant uses the server default (NOCTOWER_CORRELATION_WINDOW_S).
 	Stored bool           `json:"stored"`
 	Limits map[string]int `json:"limits"`
 }

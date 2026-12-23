@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/discovery"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 func fakeScanProbe(_ context.Context, a netip.Addr, _ []int, _ *policy.Policy, _ time.Duration) discovery.Hit {

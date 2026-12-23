@@ -2,7 +2,7 @@
 """Draw the README demo GIF, MP4 and preview PNG from snapshots of a running demo.
 
 Input is the JSON-lines file written by capture.sh: one line per poll, holding the
-real /api/v1/overview and /api/v1/mtr/{id} responses of a NexusNOC instance in demo
+real /api/v1/overview and /api/v1/mtr/{id} responses of a NocTower instance in demo
 mode. Every number drawn comes from those responses; nothing is generated here.
 
 The frames are a drawing of the API data, not a screenshot of the web UI, and every
@@ -110,9 +110,9 @@ def frame(snap: dict, hist: dict[int, list[float | None]], t0: int, speed: int, 
     if symbol is not None:
         img.paste(symbol, (x, 26), symbol)
         x += 52
-    d.text((x, 30), "Nexus", font=F["title"], fill=TEXT)
-    d.text((x + d.textlength("Nexus", font=F["title"]), 30), "NOC", font=F["title"], fill=ACCENT)
-    pill(d, x + int(d.textlength("NexusNOC", font=F["title"])) + 14, 36, "DEMO MODE", AMBER)
+    d.text((x, 30), "Noc", font=F["title"], fill=TEXT)
+    d.text((x + d.textlength("Noc", font=F["title"]), 30), "Tower", font=F["title"], fill=ACCENT)
+    pill(d, x + int(d.textlength("NocTower", font=F["title"])) + 14, 36, "DEMO MODE", AMBER)
     ts = datetime.fromtimestamp(ov["generated_at"] / 1000, tz=timezone.utc)
     el = (ov["generated_at"] - t0) / 1000
     right = f"{ts:%H:%M:%S} UTC  ·  t+{el:.0f} s  ·  played back {speed}× faster"
@@ -199,7 +199,7 @@ def frame(snap: dict, hist: dict[int, list[float | None]], t0: int, speed: int, 
     d.text((qx0 + 18, 612), "Loopback lab: one hop. Real paths show every router.", font=F["s"], fill=MUTED)
 
     # Honesty footer, on every frame
-    foot = ("Demo mode: real measurements from NexusNOC's built-in local lab on loopback, drawn from its API. "
+    foot = ("Demo mode: real measurements from NocTower's built-in local lab on loopback, drawn from its API. "
             "Not a screenshot of the web UI.")
     d.text((40, 676), foot, font=F["s"], fill=MUTED)
     return img

@@ -10,12 +10,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/enrich"
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/enrich"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/mtr"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // MTRStatus is the live state of one MTR target.

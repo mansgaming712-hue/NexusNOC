@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Wrong codes sent to turn two-factor off count toward the account lockout like wrong codes at sign-in, so a stolen
@@ -102,7 +102,7 @@ func TestRefusedSAMLSignInKeepsLockout(t *testing.T) {
 
 	// A super admin in tenant A outranks the tenant admin who configured A's IdP.
 	code, b, _ := se.owner.do("POST", "/api/v1/users", map[string]string{"email": "boss@a.example", "name": "Boss", "role": "super_admin", "password": testPassword},
-		"X-NexusNOC-Tenant", idStr(se.aID))
+		"X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 201, b)
 	idpA := se.configureSAML(t, se.a)
 	lock("boss@a.example")
@@ -169,7 +169,7 @@ func TestRoleRouteMatrix(t *testing.T) {
 	for role, tenant := range roles {
 		email := strings.ReplaceAll(role, "_", "") + "@example.com"
 		code, b, _ := owner.do("POST", "/api/v1/users", map[string]string{"email": email, "name": role, "role": role, "password": testPassword},
-			"X-NexusNOC-Tenant", idStr(tenant))
+			"X-NocTower-Tenant", idStr(tenant))
 		must(t, code, 201, b)
 		c, lb := e.login(email, testPassword)
 		if lb["_status"] != float64(200) {

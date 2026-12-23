@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/ha"
+	"github.com/mansgaming712-hue/noctower/internal/ha"
 )
 
 // haAllowed authenticates the peer node. HA endpoints don't exist unless the

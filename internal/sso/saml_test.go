@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/sso"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
 )
 
 type memReplay struct {
@@ -465,7 +465,7 @@ func TestNewSAMLProviderValidation(t *testing.T) {
 }
 
 // The metadata document describes what the service provider can do: identity providers that read an encryption key from
-// it (AD FS, Shibboleth) encrypt their assertions, which NexusNOC doesn't support, and those that keep an uploaded copy
+// it (AD FS, Shibboleth) encrypt their assertions, which NocTower doesn't support, and those that keep an uploaded copy
 // (SimpleSAMLphp, Shibboleth) stop trusting it at validUntil.
 func TestSAMLMetadataOffersNoEncryptionAndNeverExpires(t *testing.T) {
 	key, cert := spKeys(t)

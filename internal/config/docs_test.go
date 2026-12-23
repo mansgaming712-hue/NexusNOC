@@ -14,7 +14,7 @@ func TestEveryVariableDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`"(NEXUSNOC_[A-Z0-9_]*[A-Z0-9])"`)
+	re := regexp.MustCompile(`"(NOCTOWER_[A-Z0-9_]*[A-Z0-9])"`)
 	for _, f := range []string{"config.go", "transport.go"} {
 		src, err := os.ReadFile(f)
 		if err != nil {

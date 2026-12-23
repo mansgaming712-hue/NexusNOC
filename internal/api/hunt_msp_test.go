@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // auditActions counts the action/outcome pairs of a tenant's audit log that start with prefix and whose actor

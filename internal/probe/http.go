@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
 )
 
 // HTTP performs one GET or HEAD request and reports status and phase timings.
@@ -126,7 +126,7 @@ func (p *HTTP) Probe(ctx context.Context) Result {
 	if err != nil {
 		return Fail(err)
 	}
-	req.Header.Set("User-Agent", "NexusNOC-probe/1 (+https://github.com/mansgaming712-hue/nexusnoc)")
+	req.Header.Set("User-Agent", "NocTower-probe/1 (+https://github.com/mansgaming712-hue/noctower)")
 	start := time.Now()
 	resp, err := p.client.Do(req)
 	if err != nil {

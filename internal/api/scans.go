@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/discovery"
+	"github.com/mansgaming712-hue/noctower/internal/discovery"
 )
 
 type scanHit struct {

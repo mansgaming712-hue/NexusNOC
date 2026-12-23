@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A monitor older than the raw retention period gets its SLA from 5-minute rollups. Rollups lag the clock by up

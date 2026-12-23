@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/version"
+	"github.com/mansgaming712-hue/noctower/internal/version"
 )
 
 var paramRe = regexp.MustCompile(`\{(\w+)\}`)
@@ -70,13 +70,13 @@ func (s *Server) openapi(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"openapi": "3.1.0",
-		"info": map[string]any{"title": "NexusNOC API", "version": version.Version, "license": map[string]any{"name": "Apache-2.0", "identifier": "Apache-2.0"},
-			"description": "Session cookie auth needs the X-CSRF-Token header on writes. API tokens use Authorization: Bearer nxn_…; a token's effective rights are its scopes intersected with its owner's role."},
+		"info": map[string]any{"title": "NocTower API", "version": version.Version, "license": map[string]any{"name": "Apache-2.0", "identifier": "Apache-2.0"},
+			"description": "Session cookie auth needs the X-CSRF-Token header on writes. API tokens use Authorization: Bearer nct_…; a token's effective rights are its scopes intersected with its owner's role."},
 		"servers": []any{map[string]any{"url": "/"}},
 		"components": map[string]any{
 			"securitySchemes": map[string]any{
 				"metricsBearer": map[string]any{"type": "http", "scheme": "bearer", "description": "Dedicated Prometheus scrape credential"},
-				"haBearer":      map[string]any{"type": "http", "scheme": "bearer", "description": "Shared high-availability token (NEXUSNOC_HA_TOKEN) between the primary and the standby"},
+				"haBearer":      map[string]any{"type": "http", "scheme": "bearer", "description": "Shared high-availability token (NOCTOWER_HA_TOKEN) between the primary and the standby"},
 				"agentBearer":   map[string]any{"type": "http", "scheme": "bearer", "description": "Probe agent credential (nna_…) obtained by enrolment"},
 				"session":       map[string]any{"type": "apiKey", "in": "cookie", "name": CookieName},
 				"token":         map[string]any{"type": "http", "scheme": "bearer"},

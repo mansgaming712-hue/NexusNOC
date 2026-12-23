@@ -28,8 +28,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
 )
 
 // Kinds of channel.
@@ -92,7 +92,7 @@ func Validate(kind string, c Config) error {
 	return nil
 }
 
-// Errors whose text NexusNOC wrote itself, so it may be shown to a tenant as is.
+// Errors whose text NocTower wrote itself, so it may be shown to a tenant as is.
 var (
 	ErrNoSTARTTLS = errors.New("smtp server does not offer STARTTLS")
 	ErrRedirect   = errors.New("redirects are not followed")
@@ -222,12 +222,12 @@ func (s *Sender) postJSON(ctx context.Context, rawURL string, body any, headers 
 		return ErrBadURL
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "NexusNOC-notify/1")
+	req.Header.Set("User-Agent", "NocTower-notify/1")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if sig, ok := headers["X-NexusNOC-Signature"]; ok && sig == "" {
-		req.Header.Set("X-NexusNOC-Signature", "")
+	if sig, ok := headers["X-NocTower-Signature"]; ok && sig == "" {
+		req.Header.Set("X-NocTower-Signature", "")
 	}
 	resp, err := s.client().Do(req)
 	if err != nil {
@@ -295,9 +295,9 @@ func (s *Sender) Send(ctx context.Context, kind string, c Config, m Message) err
 	case KindWebhook:
 		body, _ := json.Marshal(m)
 		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		h := map[string]string{"X-NexusNOC-Event": m.Event, "X-NexusNOC-Timestamp": ts}
+		h := map[string]string{"X-NocTower-Event": m.Event, "X-NocTower-Timestamp": ts}
 		if c.Secret != "" {
-			h["X-NexusNOC-Signature"] = "sha256=" + Sign(c.Secret, ts, body)
+			h["X-NocTower-Signature"] = "sha256=" + Sign(c.Secret, ts, body)
 		}
 		return s.postJSON(ctx, c.URL, json.RawMessage(body), h)
 	case KindSlack:

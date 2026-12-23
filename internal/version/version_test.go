@@ -12,7 +12,7 @@ import (
 func TestVersionStatedEverywhere(t *testing.T) {
 	for _, c := range []struct{ file, pattern string }{
 		{"../../Dockerfile", `(?m)^ARG VERSION=(\S+)$`},
-		{"../../deploy/helm/nexusnoc/Chart.yaml", `(?m)^appVersion: "?([^"\s]+)"?$`},
+		{"../../deploy/helm/noctower/Chart.yaml", `(?m)^appVersion: "?([^"\s]+)"?$`},
 		{"../../web/package.json", `(?m)^  "version": "([^"]+)",$`},
 	} {
 		b, err := os.ReadFile(c.file)

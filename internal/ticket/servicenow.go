@@ -79,7 +79,7 @@ func (n *serviceNow) Create(ctx context.Context, is Issue) (Ref, error) {
 		"short_description":   Truncate(OneLine(is.Summary), snowShortMax),
 		"description":         snowText(is.Description),
 		"correlation_id":      is.Correlation,
-		"correlation_display": "NexusNOC",
+		"correlation_display": "NocTower",
 	}
 	if p := n.s.Priority[is.Severity]; p != "" {
 		body["impact"], body["urgency"] = p, p

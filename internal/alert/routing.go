@@ -3,7 +3,7 @@ package alert
 import (
 	"context"
 	"fmt"
-	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
+	"github.com/mansgaming712-hue/noctower/internal/routing"
 	"strings"
 	"time"
 )

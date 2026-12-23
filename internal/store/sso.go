@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// SSOGroupRole maps an identity-provider group to a NexusNOC role.
+// SSOGroupRole maps an identity-provider group to a NocTower role.
 type SSOGroupRole struct {
 	Group string `json:"group"`
 	Role  string `json:"role"`

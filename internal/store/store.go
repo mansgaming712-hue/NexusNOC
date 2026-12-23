@@ -1,4 +1,4 @@
-// Package store is NexusNOC's persistence layer on SQLite (pure Go driver).
+// Package store is NocTower's persistence layer on SQLite (pure Go driver).
 //
 // All queries are parameterized. Every method that touches tenant-owned data
 // takes a tenant ID and filters on it; there is no "all tenants" read path

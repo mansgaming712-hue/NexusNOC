@@ -32,8 +32,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Correlation window bounds and defaults.

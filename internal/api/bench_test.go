@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // benchEnv makes a tenant with n monitors and 24 h of one-minute samples each.

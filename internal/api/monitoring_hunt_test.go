@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A monitor created before the first sample ever stored (every monitor of a fresh install) has all of its raw

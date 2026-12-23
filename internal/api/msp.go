@@ -7,21 +7,24 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Managed service provider (MSP) layer.
 //
 // A tenant can be an MSP with customer (child) tenants. Its msp_admin and
 // msp_operator users may act inside those customers, and only those, by
-// switching tenant: per request with the X-NexusNOC-Tenant header, or for the
+// switching tenant: per request with the X-NocTower-Tenant header, or for the
 // whole browser session with POST /api/v1/auth/tenant. Switching needs a
 // session whose user has two-factor authentication turned on and verified.
 // Super admins keep their existing switch into any tenant.
 
 // TenantHeader selects the tenant a single request acts in.
-const TenantHeader = "X-NexusNOC-Tenant"
+const (
+	TenantHeader       = "X-NocTower-Tenant"
+	LegacyTenantHeader = "X-NexusNOC-Tenant"
+)
 
 // errTenantDenied is authenticate's reason when the requested tenant is not one the caller may enter.
 const errTenantDenied = "tenant not found"
@@ -63,7 +66,11 @@ func (s *Server) sessionTenant(ctx context.Context, r *http.Request, u *store.Us
 	if !sess.MFAOK || !canSwitch(u.Role) {
 		return home, true
 	}
-	if v := r.Header.Get(TenantHeader); v != "" {
+	v := r.Header.Get(TenantHeader)
+	if v == "" {
+		v = r.Header.Get(LegacyTenantHeader)
+	}
+	if v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || !s.canEnter(ctx, u, sess, id) {
 			return 0, false

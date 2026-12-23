@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/hub"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/hub"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // A child whose root incident was resolved without RootResolved running (a
@@ -200,7 +200,7 @@ func TestCorrelationRootRecoveryRacesAttach(t *testing.T) {
 	}
 }
 
-// With correlation off on the server (NEXUSNOC_CORRELATION_WINDOW_S=0) the
+// With correlation off on the server (NOCTOWER_CORRELATION_WINDOW_S=0) the
 // original single-parent suppression holds exactly: no incident, no
 // notification, an alert.suppressed event naming the parent, and no sweep
 // work afterwards.

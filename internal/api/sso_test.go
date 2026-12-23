@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/sso"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 var (
@@ -153,7 +153,7 @@ func (se *ssoEnv) startSAML(t *testing.T, c *client, tenantID int64) string {
 }
 
 // finishSAML posts a response like a browser: to the ACS (cross-site) and on
-// to /acs/complete from NexusNOC's own page. It returns the final redirect.
+// to /acs/complete from NocTower's own page. It returns the final redirect.
 func (se *ssoEnv) finishSAML(t *testing.T, c *client, tenantID int64, samlResponse string) string {
 	t.Helper()
 	resp, page := c.form("/api/v1/sso/saml/"+idStr(tenantID)+"/acs", url.Values{"SAMLResponse": {samlResponse}}, false)
@@ -332,7 +332,7 @@ func TestSSORoleMappingEscalation(t *testing.T) {
 	}
 	// A super admin may map super_admin; a tenant admin can't then resave it as is.
 	cfg["group_roles"] = []map[string]string{{"group": "admins", "role": "super_admin"}}
-	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 200, b)
 	if b["max_role"] != "super_admin" {
 		t.Fatalf("max_role %v", b["max_role"])
@@ -352,7 +352,7 @@ func TestSSODomainsOnlyBySuperAdmin(t *testing.T) {
 	cfg["domains"] = []string{"a.example"}
 	code, b, _ := se.a.do("PUT", "/api/v1/sso", cfg)
 	must(t, code, 403, b)
-	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 200, b)
 	// The tenant admin can save other settings: omitted or unchanged domains are fine.
 	delete(cfg, "domains")
@@ -369,11 +369,11 @@ func TestSSODomainsOnlyBySuperAdmin(t *testing.T) {
 	must(t, code, 403, b)
 	// One domain, one tenant.
 	cfg["domains"] = []string{"a.example"}
-	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.bID))
+	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.bID))
 	must(t, code, 409, b)
 	for _, d := range []string{"localhost", "a..example", "-a.example", "a.example/x", "a b.example"} {
 		cfg["domains"] = []string{d}
-		code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.bID))
+		code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.bID))
 		must(t, code, 400, b)
 	}
 }
@@ -389,7 +389,7 @@ func TestSSOConfigCrossTenant(t *testing.T) {
 	code, b, _ = se.b.do("DELETE", "/api/v1/sso", nil)
 	must(t, code, 404, b)
 	// A tenant admin can't reach another tenant with the super admin's header.
-	code, b, _ = se.b.do("DELETE", "/api/v1/sso", nil, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ = se.b.do("DELETE", "/api/v1/sso", nil, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 404, b)
 	if _, err := se.st.SSOConfig(context.Background(), se.aID); err != nil {
 		t.Fatal("A's config was touched")
@@ -759,7 +759,7 @@ func TestSSODiscover(t *testing.T) {
 	idp, _ := ssotest.NewIdP("https://idp.example.test/metadata")
 	cfg := samlConfig(idp)
 	cfg["domains"] = []string{"a.example"}
-	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ = se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 200, b)
 	for _, id := range []string{"someone@A.example", "a.example", se.aSlug} {
 		code, b, _ = c.do("POST", "/api/v1/sso/discover", map[string]string{"identifier": id})
@@ -1010,7 +1010,7 @@ func TestSSOJITRespectsOtherTenantsDomains(t *testing.T) {
 	idpB, _ := ssotest.NewIdP("https://idp.example.test/metadata")
 	cfgB := samlConfig(idpB)
 	cfgB["domains"] = []string{"b-corp.example"}
-	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfgB, "X-NexusNOC-Tenant", idStr(se.bID))
+	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfgB, "X-NocTower-Tenant", idStr(se.bID))
 	must(t, code, 200, b)
 	// Tenant A's admin runs an IdP with no domain restriction.
 	idp := se.configureSAML(t, se.a)
@@ -1038,7 +1038,7 @@ func TestSSOJITRespectsOtherTenantsDomains(t *testing.T) {
 // Browsers send "Origin: null" with a form POST made under the "no-referrer"
 // policy every other response carries, which /acs/complete refuses. The
 // bounce page must therefore use a policy under which the re-post carries
-// NexusNOC's own origin.
+// NocTower's own origin.
 func TestSAMLBouncePageReferrerPolicy(t *testing.T) {
 	se := newSSOEnv(t)
 	se.configureSAML(t, se.a)

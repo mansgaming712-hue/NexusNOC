@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
 )
 
 const providerName = "RIPEstat / RIPE RIS"
@@ -87,7 +87,7 @@ func (r *RIPE) Lookup(ctx context.Context, q Query) (Result, error) {
 	if err != nil {
 		return Result{}, ErrInvalid
 	}
-	req.Header.Set("User-Agent", "NexusNOC/0.3 passive routing (github.com/mansgaming712-hue/NexusNOC)")
+	req.Header.Set("User-Agent", "NocTower/0.3 passive routing (github.com/mansgaming712-hue/NocTower)")
 	req.Header.Set("Accept", "application/json")
 	resp, err := r.client.Do(req)
 	if err != nil {

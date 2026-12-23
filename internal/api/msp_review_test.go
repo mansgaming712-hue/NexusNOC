@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/auth"
 )
 
 // An MSP admin's live stream inside a customer must stop soon after the MSP loses that customer, not a minute later.

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/routing"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/routing"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 type evidenceProvider struct{ at time.Time }

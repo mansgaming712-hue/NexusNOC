@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/mtr"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/mtr"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Samples written long after they were measured (an agent's offline buffer, writes retried after a database

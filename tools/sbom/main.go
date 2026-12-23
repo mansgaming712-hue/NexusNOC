@@ -1,4 +1,4 @@
-// Command sbom prints a CycloneDX 1.5 JSON bill of materials for NexusNOC:
+// Command sbom prints a CycloneDX 1.5 JSON bill of materials for NocTower:
 // the Go modules linked into the binary (from `go list -deps`) and the npm
 // packages bundled into the web UI (from web/package-lock.json, runtime only).
 // It needs nothing beyond the Go toolchain.
@@ -50,7 +50,7 @@ func main() {
 		"version":      1,
 		"metadata": map[string]any{
 			"timestamp": time.Now().UTC().Format(time.RFC3339),
-			"component": map[string]any{"type": "application", "name": "nexusnoc", "version": version,
+			"component": map[string]any{"type": "application", "name": "noctower", "version": version,
 				"licenses": []any{map[string]any{"license": map[string]any{"id": "Apache-2.0"}}}},
 		},
 		"components": comps,
@@ -64,7 +64,7 @@ func main() {
 
 // goModules lists the modules of packages actually compiled into the binary.
 func goModules() ([]component, error) {
-	out, err := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}", "./cmd/nexusnoc").Output()
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}", "./cmd/noctower").Output()
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}

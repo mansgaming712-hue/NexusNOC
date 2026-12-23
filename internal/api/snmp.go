@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/snmp"
+	"github.com/mansgaming712-hue/noctower/internal/snmp"
 )
 
 // A decoder error can contain an untrusted field name. Keep credential errors generic.

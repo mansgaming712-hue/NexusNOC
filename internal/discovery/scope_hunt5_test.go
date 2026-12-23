@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
 )
 
 // Narrowing a tenant's target scope restarts its checks and MTR targets under the new scope. A scan that is

@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/sso/ssotest"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/sso/ssotest"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // Only a super admin sets a tenant's sign-in domains, which also limit the emails its identity provider may assert.
@@ -17,7 +17,7 @@ func TestSSODeleteKeepsSuperAdminDomains(t *testing.T) {
 	idp, _ := ssotest.NewIdP("https://idp.example.test/metadata")
 	cfg := samlConfig(idp)
 	cfg["domains"] = []string{"a.example"}
-	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 200, b)
 
 	code, b, _ = se.a.do("DELETE", "/api/v1/sso", nil)
@@ -30,7 +30,7 @@ func TestSSODeleteKeepsSuperAdminDomains(t *testing.T) {
 	}
 
 	// A super admin may delete it, and a tenant admin may delete a configuration without domains.
-	code, b, _ = se.owner.do("DELETE", "/api/v1/sso", nil, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ = se.owner.do("DELETE", "/api/v1/sso", nil, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 204, b)
 	delete(cfg, "domains")
 	code, b, _ = se.a.do("PUT", "/api/v1/sso", cfg)
@@ -46,7 +46,7 @@ func TestCreateUserRespectsOtherTenantsDomains(t *testing.T) {
 	idp, _ := ssotest.NewIdP("https://idp.example.test/metadata")
 	cfg := samlConfig(idp)
 	cfg["domains"] = []string{"a-corp.example"}
-	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfg, "X-NexusNOC-Tenant", idStr(se.aID))
+	code, b, _ := se.owner.do("PUT", "/api/v1/sso", cfg, "X-NocTower-Tenant", idStr(se.aID))
 	must(t, code, 200, b)
 
 	user := map[string]string{"email": "newhire@A-Corp.example", "name": "New", "role": "viewer", "password": testPassword}
@@ -59,7 +59,7 @@ func TestCreateUserRespectsOtherTenantsDomains(t *testing.T) {
 	code, b, _ = se.a.do("POST", "/api/v1/users", user)
 	must(t, code, 201, b)
 	user["email"] = "other@a-corp.example"
-	code, b, _ = se.owner.do("POST", "/api/v1/users", user, "X-NexusNOC-Tenant", idStr(se.bID))
+	code, b, _ = se.owner.do("POST", "/api/v1/users", user, "X-NocTower-Tenant", idStr(se.bID))
 	must(t, code, 201, b)
 	// Unclaimed domains are unaffected.
 	user["email"] = "someone@unclaimed.example"

@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/devlog"
+	"github.com/mansgaming712-hue/noctower/internal/devlog"
 )
 
 // deviceEvents lists the syslog messages and SNMP traps received from the

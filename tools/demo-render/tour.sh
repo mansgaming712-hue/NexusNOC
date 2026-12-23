@@ -1,18 +1,18 @@
 #!/bin/bash
 # Record the README feature tour in a real Chromium window and convert it to a GIF and MP4.
 # The tour uses the labelled demo, a throwaway local Net-SNMP agent, NetFlow v5 sent from loopback and
-# a public RIPE routing watch (set NEXUSNOC_TEST_RIPE= to leave the routing scene out).
-# Usage: tools/demo-render/tour.sh [OUT_DIR]. Needs bin/nexusnoc (make build), npm deps in web/,
+# a public RIPE routing watch (set NOCTOWER_TEST_RIPE= to leave the routing scene out).
+# Usage: tools/demo-render/tour.sh [OUT_DIR]. Needs bin/noctower (make build), npm deps in web/,
 # Net-SNMP (snmpd, snmpget), ffmpeg and network access to stat.ripe.net.
-# Set NEXUSNOC_E2E_CHROMIUM to use a Chromium other than the one Playwright downloaded.
+# Set NOCTOWER_E2E_CHROMIUM to use a Chromium other than the one Playwright downloaded.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$(mkdir -p "${1:-$ROOT/.github/assets/demo}" && cd "${1:-$ROOT/.github/assets/demo}" && pwd)
-SNMPD=${NEXUSNOC_TEST_SNMPD:-$(command -v snmpd || echo /usr/sbin/snmpd)}
+SNMPD=${NOCTOWER_TEST_SNMPD:-$(command -v snmpd || echo /usr/sbin/snmpd)}
 cd "$ROOT/web"
 rm -rf test-results/tour-*
-NEXUSNOC_TOUR=1 NEXUSNOC_TEST_SNMPD="$SNMPD" NEXUSNOC_TEST_RIPE=${NEXUSNOC_TEST_RIPE-1} \
-  NEXUSNOC_E2E_FLOW_LISTEN=${NEXUSNOC_E2E_FLOW_LISTEN:-127.0.0.1:20555} \
+NOCTOWER_TOUR=1 NOCTOWER_TEST_SNMPD="$SNMPD" NOCTOWER_TEST_RIPE=${NOCTOWER_TEST_RIPE-1} \
+  NOCTOWER_E2E_FLOW_LISTEN=${NOCTOWER_E2E_FLOW_LISTEN:-127.0.0.1:20555} \
   npx playwright test e2e/tour.spec.ts --project desktop --trace off --reporter line
 FRAMES=$(dirname "$(find test-results -path '*tour*' -name fps.txt | head -1)")
 test -d "$FRAMES"

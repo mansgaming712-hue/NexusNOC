@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/notify"
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/secret"
-	"github.com/mansgaming712-hue/nexusnoc/internal/store"
+	"github.com/mansgaming712-hue/noctower/internal/notify"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/secret"
+	"github.com/mansgaming712-hue/noctower/internal/store"
 )
 
 // ChannelAAD is the associated data a channel's sealed config is bound to.
@@ -240,7 +240,7 @@ func (q *Queue) sender(tenantID int64) *notify.Sender {
 }
 
 // describe turns a delivery error into text a tenant may see. Only text
-// NexusNOC chose is passed through: an HTTP status, an SMTP reply code, a TLS
+// NocTower chose is passed through: an HTTP status, an SMTP reply code, a TLS
 // failure or one of notify's own errors. Network failures are reported by
 // kind only, since the exact dial error (refused, reset, unreachable) would
 // let a tenant map ports on hosts it cannot otherwise probe, and anything

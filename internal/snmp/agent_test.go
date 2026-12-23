@@ -15,12 +15,12 @@ import (
 	"time"
 )
 
-// Set NEXUSNOC_TEST_SNMPD to an absolute Net-SNMP agent binary to enable.
+// Set NOCTOWER_TEST_SNMPD to an absolute Net-SNMP agent binary to enable.
 // The isolated agent has a generated credential, loopback-only access and a private state directory.
 func TestNetSNMP(t *testing.T) {
-	bin := os.Getenv("NEXUSNOC_TEST_SNMPD")
+	bin := os.Getenv("NOCTOWER_TEST_SNMPD")
 	if bin == "" {
-		t.Skip("set NEXUSNOC_TEST_SNMPD for the loopback integration")
+		t.Skip("set NOCTOWER_TEST_SNMPD for the loopback integration")
 	}
 	runAgent := func(t *testing.T, version string) {
 		tmp := t.TempDir()
@@ -38,7 +38,7 @@ func TestNetSNMP(t *testing.T) {
 			return hex.EncodeToString(b)
 		}
 		cred := Credential{Version: version}
-		conf := fmt.Sprintf("agentaddress udp:127.0.0.1:%d\nsysName NexusNOC-loopback\n", port)
+		conf := fmt.Sprintf("agentaddress udp:127.0.0.1:%d\nsysName NocTower-loopback\n", port)
 		fixture, err := filepath.Abs("testdata/lldp_agent.py")
 		if err != nil {
 			t.Fatal(err)
@@ -84,7 +84,7 @@ func TestNetSNMP(t *testing.T) {
 					break
 				}
 			}
-			if err != nil || snap.Name != "NexusNOC-loopback" || snap.Uptime == nil || len(snap.Interfaces) == 0 {
+			if err != nil || snap.Name != "NocTower-loopback" || snap.Uptime == nil || len(snap.Interfaces) == 0 {
 				t.Fatalf("v%s %s observation failed (%v), interfaces %d", version, mode, err, len(snap.Interfaces))
 			}
 			if len(snap.Neighbors) != 1 || snap.Neighbors[0].Name != "Fixture neighbor" || snap.Neighbors[0].LocalPort != 2 || snap.Neighbors[0].ChassisID != hex.EncodeToString([]byte("fixture-chassis")) {
@@ -109,7 +109,7 @@ func TestNetSNMP(t *testing.T) {
 			t.Logf("v%s %s read %d interfaces, %d with octet counters", version, mode, len(snap.Interfaces), count)
 		}
 	}
-	versions := os.Getenv("NEXUSNOC_TEST_SNMP_VERSIONS")
+	versions := os.Getenv("NOCTOWER_TEST_SNMP_VERSIONS")
 	if versions == "" {
 		versions = "2c,3"
 	}

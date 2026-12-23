@@ -19,14 +19,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mansgaming712-hue/nexusnoc/internal/policy"
-	"github.com/mansgaming712-hue/nexusnoc/internal/pqtls"
-	"github.com/mansgaming712-hue/nexusnoc/internal/probe"
+	"github.com/mansgaming712-hue/noctower/internal/policy"
+	"github.com/mansgaming712-hue/noctower/internal/pqtls"
+	"github.com/mansgaming712-hue/noctower/internal/probe"
 )
 
 // Config configures an agent.
 type Config struct {
-	// Server is the base URL of the NexusNOC server. It must be https://,
+	// Server is the base URL of the NocTower server. It must be https://,
 	// except http://localhost style loopback addresses for testing.
 	Server string
 	// StateDir holds the credential and the result buffer.
@@ -174,7 +174,7 @@ func (a *Agent) do(ctx context.Context, method, path string, body, out any, auth
 		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-NexusNOC-Agent-Version", a.cfg.Version)
+	req.Header.Set("X-NocTower-Agent-Version", a.cfg.Version)
 	if authed {
 		req.Header.Set("Authorization", "Bearer "+a.cred)
 	}
