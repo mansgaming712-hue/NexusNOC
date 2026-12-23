@@ -61,3 +61,27 @@ func TestPreferredListsHybridFirstAndIsCopied(t *testing.T) {
 		t.Fatal("empty state reported as post-quantum")
 	}
 }
+
+func TestHybridOnlyServerRefusesClassicalClients(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.TLS = &tls.Config{
+		MinVersion:       tls.VersionTLS13,
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}
+	srv.StartTLS()
+	defer srv.Close()
+	roots := srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+
+	for _, classical := range []tls.CurveID{tls.X25519, tls.CurveP256} {
+		cfg := &tls.Config{
+			RootCAs:          roots,
+			ServerName:       "example.com",
+			MinVersion:       tls.VersionTLS13,
+			CurvePreferences: []tls.CurveID{classical},
+		}
+		if c, err := tls.Dial("tcp", srv.Listener.Addr().String(), cfg); err == nil {
+			_ = c.Close()
+			t.Fatalf("hybrid-only server accepted classical-only client %v", classical)
+		}
+	}
+}

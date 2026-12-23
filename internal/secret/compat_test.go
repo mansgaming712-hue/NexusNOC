@@ -49,3 +49,29 @@ func TestLegacyHKDFSaltDecrypts(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestSealOpenBytesRoundTrip(t *testing.T) {
+	box, err := New("0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pt := []byte("binary-payload-\x00\xff-archive")
+	ct, err := box.SealBytes(pt, "noctower-backup-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := box.OpenBytes(ct, "noctower-backup-v1")
+	if err != nil {
+		t.Fatalf("OpenBytes: %v", err)
+	}
+	if string(got) != string(pt) {
+		t.Fatalf("round-trip mismatch")
+	}
+	if _, err := box.OpenBytes(ct, "wrong-aad"); err == nil {
+		t.Fatal("expected AAD mismatch failure")
+	}
+	ct[len(ct)-1] ^= 0x01
+	if _, err := box.OpenBytes(ct, "noctower-backup-v1"); err == nil {
+		t.Fatal("expected tamper failure")
+	}
+}

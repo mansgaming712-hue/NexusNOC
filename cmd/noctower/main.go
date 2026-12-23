@@ -20,6 +20,7 @@ import (
 	"github.com/mansgaming712-hue/noctower/internal/alert"
 	"github.com/mansgaming712-hue/noctower/internal/api"
 	"github.com/mansgaming712-hue/noctower/internal/auth"
+	"github.com/mansgaming712-hue/noctower/internal/backup"
 	"github.com/mansgaming712-hue/noctower/internal/config"
 	"github.com/mansgaming712-hue/noctower/internal/demo"
 	"github.com/mansgaming712-hue/noctower/internal/enrich"
@@ -55,6 +56,10 @@ func main() {
 		err = runAgent()
 	case "migrate":
 		err = migrate()
+	case "backup":
+		err = runBackup(os.Args[2:])
+	case "restore":
+		err = runRestore(os.Args[2:])
 	case "reset-password":
 		err = resetPassword(os.Args[2:])
 	case "help", "-h", "--help":
@@ -76,6 +81,8 @@ Commands:
   serve            run the server (default)
   agent            run a remote probe agent (see docs/agent-deployment.md)
   migrate          apply database migrations and exit
+  backup           create an AES-256-GCM encrypted snapshot archive: backup -out noctower.bak
+  restore          restore an encrypted snapshot archive: restore -in noctower.bak [-force]
   reset-password   set a user's password: reset-password -email user@example.com (reads the new password from NOCTOWER_NEW_PASSWORD)
   healthcheck      exit 0 if the local server answers /healthz (for container health checks)
   readinesscheck   exit 0 if the local server answers /readyz
@@ -122,6 +129,70 @@ func migrate() error {
 	defer st.Close()
 	v, _ := st.SchemaVersion(context.Background())
 	fmt.Println("schema version", v)
+	return nil
+}
+
+func runBackup(args []string) error {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	out := fs.String("out", "", "output encrypted archive path")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *out == "" {
+		return errors.New("need -out <path>")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if _, err := cfg.EnsureSecret(); err != nil {
+		return err
+	}
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	log := logger(cfg.LogLevel)
+	warnDeprecatedEnv(log, cfg.DeprecatedEnv)
+	st, err := openStore(context.Background(), cfg, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	m, err := backup.Create(context.Background(), st.DB, box, *out)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("encrypted backup written to %s (schema %d, %d bytes db)\n", *out, m.SchemaVersion, m.DBSize)
+	return nil
+}
+
+func runRestore(args []string) error {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	in := fs.String("in", "", "input encrypted archive path")
+	force := fs.Bool("force", false, "overwrite existing database file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *in == "" {
+		return errors.New("need -in <path>")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if _, err := cfg.EnsureSecret(); err != nil {
+		return err
+	}
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	m, err := backup.Restore(context.Background(), box, *in, cfg.DataDir, *force)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("restored noctower.db into %s (version %s, schema %d)\n", cfg.DataDir, m.Version, m.SchemaVersion)
 	return nil
 }
 

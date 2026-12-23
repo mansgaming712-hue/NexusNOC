@@ -3,6 +3,7 @@
 package secret
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -73,4 +74,34 @@ func (b *Box) Open(sealed, aad string) (string, error) {
 		return "", errors.New("decryption failed (wrong key or tampered value)")
 	}
 	return string(pt), nil
+}
+
+var binaryMagic = []byte("NTBK1\x00")
+
+// SealBytes encrypts arbitrary binary data (such as backup archives) with
+// AES-256-GCM, prepending a version magic header and a random nonce.
+func (b *Box) SealBytes(plaintext []byte, aad string) ([]byte, error) {
+	nonce := make([]byte, b.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, len(binaryMagic)+len(nonce)+len(plaintext)+b.aead.Overhead())
+	out = append(out, binaryMagic...)
+	out = append(out, nonce...)
+	out = b.aead.Seal(out, nonce, plaintext, []byte(aad))
+	return out, nil
+}
+
+// OpenBytes decrypts binary data produced by SealBytes with the same aad.
+func (b *Box) OpenBytes(ciphertext []byte, aad string) ([]byte, error) {
+	ns := b.aead.NonceSize()
+	if len(ciphertext) < len(binaryMagic)+ns+b.aead.Overhead() || !bytes.Equal(ciphertext[:len(binaryMagic)], binaryMagic) {
+		return nil, errors.New("malformed encrypted archive")
+	}
+	rest := ciphertext[len(binaryMagic):]
+	pt, err := b.aead.Open(nil, rest[:ns], rest[ns:], []byte(aad))
+	if err != nil {
+		return nil, errors.New("decryption failed (wrong key or tampered archive)")
+	}
+	return pt, nil
 }

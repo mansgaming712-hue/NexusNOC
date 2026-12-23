@@ -215,9 +215,10 @@ shows the cryptography in use on a running instance.
 
 ## Secrets
 
-- Notification credentials, MFA seeds, the LDAP service password and the SAML signing key are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
+- Notification credentials, MFA seeds, the LDAP service password, the SAML signing key, scheduled report SMTP credentials, on-call contact addresses, and network device SSH backup credentials and stored running configurations are sealed with AES-256-GCM. The key is derived with HKDF-SHA256 from
   `NOCTOWER_SECRET_KEY` (at least 32 characters) or from a random key generated into the data volume. Each value is
   bound to its owner with additional data, so a sealed value can't be moved to another row.
+- `noctower backup -out <file>` creates an AES-256-GCM encrypted SQLite snapshot archive (`VACUUM INTO` + `tar.gz`, excluding `secret.key`), and `noctower restore -in <file> [-force]` decrypts, validates archive paths and SQLite integrity, and restores it. The live database file is not whole-file encrypted.
 - The API never returns stored credentials; the UI shows that one is set and lets you replace it.
 - Secrets can come from files (`*_FILE`) so they stay out of the environment listing.
 - Logs don't contain passwords, tokens or credentials.
@@ -234,8 +235,9 @@ shows the cryptography in use on a running instance.
 - GitHub Actions are pinned to commit SHAs; Dependabot watches Go modules, npm, Actions and the Docker base images.
 - Releases come with `SHA256SUMS` and a CycloneDX SBOM.
 
-## Results of the 0.1.0 audit
+## Results of the 0.4.0 audit
 
-The maintainers' 0.1.0 self-audit (2026-11-29) found: gosec 0 open findings (18 reviewed suppressions with reasons),
-`npm audit` 0 vulnerabilities including development dependencies, secret scan clean. `govulncheck` couldn't reach its
-database from the build environment and runs in CI instead. These results describe 0.1.0, not 0.2.0.
+See [SECURITY-AUDIT.md](SECURITY-AUDIT.md) for the v0.4.0 audit results: `govulncheck` 0 vulnerabilities,
+`npm audit --omit=dev` 0 vulnerabilities, `scripts/secret-scan.sh` clean across 275 commits, `gitleaks` 1 historical
+test-fixture false positive (`internal/api/api_test.go:30`), all Phase 2 routes covered by `TestCrossTenantRouteMatrix`,
+all secret-at-rest columns AES-256-GCM sealed, encrypted backup/restore CLI verified, and hybrid PQ TLS refusal verified.
