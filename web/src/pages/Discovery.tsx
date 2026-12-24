@@ -75,9 +75,9 @@ export function ScheduledScans(){
  }
  return <Card title="Scheduled rescans">
   <form onSubmit={add} className="form two">
-   <Field label="Authorized CIDR"><input name="cidr" required maxLength={50} placeholder="192.0.2.0/24"/></Field>
+   <Field label="Scheduled CIDR"><input name="cidr" required maxLength={50} placeholder="192.0.2.0/24"/></Field>
    <Field label="Every (hours)"><input name="interval_hours" type="number" min={1} max={720} defaultValue={24}/></Field>
-   <Field label="TCP ports"><input name="ports" maxLength={60} placeholder="22, 80, 443"/></Field>
+   <Field label="Scheduled TCP ports"><input name="ports" maxLength={60} placeholder="22, 80, 443"/></Field>
    <button className="btn">Add schedule</button>
   </form>
   {err && <p role="alert">{err}</p>}
