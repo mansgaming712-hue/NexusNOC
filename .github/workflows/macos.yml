@@ -1,0 +1,24 @@
+# macOS build and tests, kept out of the push-blocking ci workflow because GitHub-hosted
+# macOS runners are often unavailable ("job was not acquired by Runner"). Runs weekly and on demand.
+name: macos
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  platform:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - run: go build ./cmd/noctower
+      - run: go test -count=1 ./internal/store ./internal/auth ./internal/config

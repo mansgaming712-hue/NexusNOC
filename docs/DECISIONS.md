@@ -152,3 +152,10 @@ offsets so weekend positions near window boundaries do not bias the slope.
 Playwright Chromium is not installed in the local Windows cache (`%LOCALAPPDATA%\ms-playwright`), so the existing
 recorded tour GIF/MP4 in `.github/assets/demo/` is retained for v0.4.0 rather than failing or fabricating assets.
 Chromium Playwright E2E verification runs on GitHub Actions Linux CI.
+
+## D-024 macOS CI job moved out of the push-blocking workflow
+
+GitHub-hosted macOS runners repeatedly never picked up the `platform (macos-latest)` job ("The job was not acquired by
+Runner of type hosted even after multiple attempts"), which cancelled it after 15 minutes and turned `ci` red on
+every push although all other jobs passed. The macOS build and tests now live in `.github/workflows/macos.yml`, run
+weekly and on demand (`workflow_dispatch`). The Windows platform job stays in `ci` with a 30-minute timeout.

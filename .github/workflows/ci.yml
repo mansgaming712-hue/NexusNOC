@@ -107,12 +107,15 @@ jobs:
           bash scripts/kind-smoke.sh standard
           bash scripts/kind-smoke.sh restricted
 
+  # macOS runs in macos.yml (weekly and on demand): GitHub-hosted macOS runners are often unavailable,
+  # and a job that never gets a runner would turn every push red.
   platform:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: {persist-credentials: false}
